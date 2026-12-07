@@ -1,7 +1,7 @@
 ---
 kind: product
-parents: [record-and-replay]
-related: [plugin-names, witness-command-type, default-plugins]
+parents: [ganzir-log/follow-a-running-application, ganzir-log/find-out-what-went-wrong, ganzir-log/send-logs-to-existing-tools, ganzir-log/compare-two-runs, ganzir-log/readable-plugins-without-logging-code, ganzir-config/change-settings-while-running]
+related: [plugin-names, witness-command-type, default-plugins, record-and-replay]
 evidence:
   - claim: line-shape
     tier: test
@@ -19,18 +19,37 @@ evidence:
     tier: test
     at: crates/ganzir-log-sim/tests/app.rs::real_app_snapshots_both_formats
     asserts: "A simulated application's text and JSON output match the complete text and JSONL fixtures."
+  - claim: live-levels
+    tier: test
+    at: crates/ganzir-log/tests/live.rs::live_edits_update_stdout_and_file_independently
+    asserts: "The stdout and file captures admit debug lines at different times after live edits."
 ---
 
 # The deterministic log line format
-
-The renderer produces the versioned text and JSON representations from serde data. It never falls back to Rust Debug. Use the tracing facade in adapters and record primitives or use `%`. The `?` formatter hands the subscriber Debug text, which it records as a quoted string. Installing the Tokio log sets the process tracing subscriber.
-
 
 ## Scope
 
 Covers the Ganzir log family's line format, level selection and Witness wiring. The serialization requirement applies to the Messages and Commands recorded by this Witness.
 
 ## Decision
+
+| Format or behaviour | Stories served |
+| --- | --- |
+| [Text head](#the-text-head), [RID](#rid-from-a-reply), and [Cancel and Late lines](#cancel-and-late-lines) | [Follow a running application](../stories/follow-a-running-application.md) and [find out what went wrong](../stories/find-out-what-went-wrong.md) by following a Request and its cause across lines. |
+| [Serialized payloads](#serialized-payloads), [NAME](#name), [tail](#the-tail), and [Result](#result) | [Readable plugins without logging code](../stories/readable-plugins-without-logging-code.md) and [find out what went wrong](../stories/find-out-what-went-wrong.md). The log displays readable Message and Command payloads without requiring a log call for each one. |
+| [Digests](#digest-over), [startup lines](#the-startup-lines), and [Witness routing](#running-the-log) | [Find out what went wrong](../stories/find-out-what-went-wrong.md) by identifying the instance and plugin, and recovering long values when digesting is enabled. |
+| [JSON](#json) and [format versioning](#defaults-and-versioning) | [Send logs to existing tools](../stories/send-logs-to-existing-tools.md) with structured records, instance ids, and a versioned schema. |
+| [Output defaults](#defaults-and-versioning) and [separate thresholds](#output-levels) | [Follow a running application](../stories/follow-a-running-application.md) with readable terminal output and [find out what went wrong](../stories/find-out-what-went-wrong.md) using a more detailed file. |
+| [Deterministic rendering](#deterministic-rendering) | [Compare two runs](../stories/compare-two-runs.md) using the same inputs to the renderer. |
+| [Live level changes](#output-levels) | [Change settings while running](../../../../ganzir-config/docs/design-basis/stories/change-settings-while-running.md) by adjusting stdout and file thresholds during a run. |
+
+### Serialized payloads
+
+The renderer produces the versioned text and JSON representations from serde data and has no Rust `Debug` fallback. Adapters can record primitives or use `%` through tracing. The `?` formatter passes Debug text to the subscriber, which records it as a quoted string.
+
+### Deterministic rendering
+
+With the same record inputs, format, and digest history, the renderer produces the same output. Simulation captures use a clock that starts at zero and advances one millisecond per read, so repeated simulations with the same records and clock reads can be compared byte for byte.
 
 ### The text head
 
@@ -140,6 +159,8 @@ Cancel and Cancellation lines carry the Request type's name in the `request` fie
 
 ### Running the log
 
+Installing the Tokio log sets the process tracing subscriber.
+
 The log Witness attaches through the existing runtime interface. It registers
 the plugin roster with its sink before the first delivery and writes the run
 and roster lines to each destination that admits info. The first-party runtimes carry the instance id in a tracing
@@ -149,14 +170,6 @@ routes each event by its nearest instance span and resolves its plugin from
 that instance's roster. Events outside an instance go to the default sink.
 Routing spans remain available at every configured level.
 
-Each destination has its own live level. `[log] level` controls stdout and
-`file-level` controls the file. The log filters Witness lines and tracing
-events by level alone, within its own layer and outputs. It avoids
-tracing-subscriber's per-layer filtering, `reload` and `EnvFilter`. Clippy
-enforces these restrictions through [`clippy.toml`](../../../../../clippy.toml), where
-the lint reasons cite the tracing issues. The log ignores the value of
-`RUST_LOG` and checks for its presence only to warn at startup.
-
 The Tokio and simulation sinks share this layer and renderer. A sink writes
 each destination in its chosen format and keeps that destination's digest
 history. The run and roster lines are exempt from `digest-over` so the
@@ -165,8 +178,19 @@ follows the first successful reference written when the destination admits info.
 Tracing fields recorded through the formatting interface are quoted in text,
 including values made entirely of bare characters.
 
+### Output levels
+
+Each destination has its own live level. `[log] level` controls stdout and
+`file-level` controls the file. The log filters Witness lines and tracing
+events by level alone, within its own layer and outputs. It avoids
+tracing-subscriber's per-layer filtering, `reload` and `EnvFilter`. Clippy
+enforces these restrictions through [`clippy.toml`](../../../../../clippy.toml), where
+the lint reasons cite the tracing issues. The log ignores the value of
+`RUST_LOG` and checks for its presence only to warn at startup.
+
 ## Not promised
 
+- A log is not a recording. It need not hold everything a run needs to be reproduced; reconstructing a run from a log is best effort. Use a recording to reproduce a run exactly.
 - Concurrent Adapters may emit records in different orders across runs.
 - Digest reports can collide when distinct values have the same recorded prefix and byte length.
 - Text identifies an instance through its run line and destination. A stream that mixes instances needs JSON to identify the instance of each record.
@@ -208,3 +232,4 @@ Do the full line snapshots and generated payload checks still match format 1? A 
 - **Late line** (test). The Late line retains the RID without a duration. [Source](../../../tests/snapshots.rs)
 - **No debug** (test). The negative control demonstrates the generated-payload checker rejects Debug-formatted text. [Source](../../../tests/no_rust.rs)
 - **Installed Witness output** (test). A simulated application’s text and JSON output match the complete text and JSONL fixtures. [Source](../../../../ganzir-log-sim/tests/app.rs)
+- **Live levels** (test). The stdout and file captures admit debug lines at different times after live edits. [Source](../../../tests/live.rs)

@@ -13,6 +13,9 @@ keywords = ["logging", "tracing", "replay"]
 categories = ["development-tools::debugging", "no-std"]
 include.workspace = true
 
+[package.metadata.design-basis]
+uses = ["ganzir-config"]
+
 [dependencies]
 # `serde` on the kernel encodes `Reply` as the `REPLY_TOKEN` newtype.
 ganzir = { workspace = true, features = ["serde"] }
