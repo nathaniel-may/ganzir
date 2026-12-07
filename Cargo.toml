@@ -20,6 +20,7 @@ members = [
     "crates/ganzir-signal-tokio",
     "examples/quickstart",
     "examples/release-check",
+    "examples/plugin-template",
 ]
 
 [workspace.package]

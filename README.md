@@ -231,6 +231,7 @@ Report a security problem, or anything that should not be public, privately thro
 
 **Further reading.**
 
+- [Plugin template](examples/plugin-template/README.md)
 - [Changelog](CHANGELOG.md)
 - [Glossary](docs/design-basis/glossary.md)
 - [Design basis](docs/design-basis/README.md)

@@ -1,0 +1,19 @@
+[package]
+name = "ganzir-plugin-template"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+ganzir = { path = "../../crates/ganzir" }
+ganzir-ecosystem-sim = { path = "../../crates/ganzir-ecosystem-sim" }
+ganzir-macros = { path = "../../crates/ganzir-macros" }
+ganzir-requests = { path = "../../crates/ganzir-requests" }
+
+[dev-dependencies]
+ganzir-sim = { path = "../../crates/ganzir-sim" }
+ganzir-test = { path = "../../crates/ganzir-test" }
+
+[lints.rust]
+unsafe_code = "forbid"
