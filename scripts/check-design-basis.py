@@ -34,15 +34,14 @@ RETAINED_CITATIONS = {
 }
 CHILDREN = {
     "architecture": ("architecture", {"Scope", "Test", "Cases", "Rejected", "Evidence"}),
-    # Cost is optional: a product leaf has one only when its shape asks
-    # something of the application and library authors it serves.
+    # Include Cost only when the shape asks something of the people in its parent stories.
     "product": ("product", {
         "Scope", "Decision", "Not promised", "Stability", "Rejected", "Test", "Cases", "Evidence",
     }),
     "stories": ("story", {"Scope", "Unsupported shapes", "Product"}),
     "mitigations": ("mitigation", {"Scope", "Coverage", "Evidence"}),
 }
-CRATE_CHILDREN = {"architecture", "product"}
+CRATE_CHILDREN = {"architecture", "product", "stories"}
 CRATE_PARENT_KINDS = {"story", "product", "principle"}
 GROUPS = {
     "goals.md": {"Scope", "Test", "Cases"},
@@ -402,7 +401,7 @@ def main():
             continue
         crate, directory = parts[1], parts[4]
         if len(parts) != 6 or directory not in CRATE_CHILDREN:
-            report(path, "crate design basis requires a leaf directly under architecture/ or product/")
+            report(path, "crate design basis requires a node directly under architecture/, product/ or stories/")
         elif not re.fullmatch(CRATE, crate):
             report(path, f"invalid crate identifier {crate!r}")
         else:
@@ -494,19 +493,28 @@ def main():
     }
     crate_parents = TopologicalSorter()
     for slug, (path, parents, related) in nodes.items():
-        allowed = parent_kinds[kinds[slug]]
+        kind = kinds[slug]
+        allowed = parent_kinds[kind]
         crate, separator, _ = slug.partition("/")
-        if separator:
+        if separator and kind != "story":
             allowed = allowed | CRATE_PARENT_KINDS
-            if not any("/" not in dest and kinds.get(dest) in CRATE_PARENT_KINDS for dest in parents):
-                report(path, f"{slug} requires a top-level story, product or principle parent")
+            if not any(
+                kinds.get(dest) == "story"
+                or ("/" not in dest and kinds.get(dest) in CRATE_PARENT_KINDS)
+                for dest in parents
+            ):
+                report(path, f"{slug} requires a story or a top-level product or principle parent")
         elif allowed and not parents:
             report(path, f"{slug} requires a parent")
         for dest in parents:
             if not can_reference(path, dest):
                 continue
             crate_parent = "/" in dest
-            if dest == slug or dest not in nodes or (not crate_parent and kinds[dest] not in allowed):
+            if (
+                dest == slug or dest not in nodes
+                or (crate_parent and kind == "story")
+                or (not crate_parent and kinds[dest] not in allowed)
+            ):
                 report(path, f"invalid parent {slug} -> {dest}")
             elif crate_parent:
                 crate_parents.add(slug, dest)
