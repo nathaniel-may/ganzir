@@ -63,9 +63,19 @@ evidence:
     asserts: "A front Message waits fewer than twice the flow count times the quantum deliveries."
 ```
 
-A node in its own file takes its kebab-case slug from the filename without its extension. In the grouped goal, principle and risk files, the node’s heading is its slug, such as `## downstream-control`. Put the human-readable name on the first line beneath the heading, followed by `parents` and `related` where applicable. Node slugs are globally unique across kinds. Use a level-two heading with the claim slug for a separately citable claim within a leaf. Claim names are unique within their node and can be reused in other nodes. Rank can change without changing a slug. Rename a slug only when necessary and update every citation in the same change.
+A node in its own file takes its kebab-case slug from the filename without its extension. In the grouped goal, principle and risk files, the node’s heading is its slug, such as `## downstream-control`. Put the human-readable name on the first line beneath the heading, followed by `parents` and `related` where applicable. Top-level node slugs are unique across kinds. Use a level-two heading with the claim slug for a separately citable claim within a leaf. Claim names are unique within their node and can be reused in other nodes. Rank can change without changing a slug. Rename a slug only when necessary and update every citation in the same change.
 
 Cite Markdown with a relative link to the file or heading fragment. In Rust, rustdoc, shell and Python, use `design-basis:<slug>` or `design-basis:<slug>#<claim>`. Run `python3 -I scripts/check-design-basis.py` from the repository root after editing a node or citation.
+
+## Crate-scoped subtrees
+
+Use `crates/<crate>/docs/design-basis/` for choices that apply to one crate. The checker discovers these subtrees from tracked files. Each subtree holds product and architecture leaves in flat `product/` and `architecture/` directories, with the required sections listed above. Goals, principles, stories, risks and mitigations live in the top-level tree.
+
+A leaf's slug is unique within its crate. Cite it as `design-basis:<crate>/<slug>` or `design-basis:<crate>/<slug>#<claim>`. A bare slug in a citation always names a top-level node. In `parents` and `related`, use bare slugs for top-level nodes and qualified identifiers of the form `<crate>/<slug>` for leaves in the same crate. Each crate leaf needs at least one top-level story, product or principle parent. A crate architecture leaf may also have a top-level goal parent.
+
+A crate can cite or link to its own leaves and to top-level nodes. Every citation or link to a crate leaf must come from within that crate's directory. Use repository-relative links to leaves. A crate leaf's `related` link to a top-level node is one-way. Related links within a crate still require a reverse link.
+
+Use the top-level [glossary](glossary.md) and define terms specific to one crate in that crate's leaves. An evidence `at:` path can point anywhere in the repository. A choice that binds every plugin belongs in a top-level principle and requires a maintainer's decision.
 
 ## Evidence
 

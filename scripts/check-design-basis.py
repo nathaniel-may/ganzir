@@ -2,6 +2,8 @@
 """Check links, rules and evidence in the repository's design basis."""
 
 from collections import Counter
+from graphlib import CycleError, TopologicalSorter
+from html.parser import HTMLParser
 import json
 from pathlib import Path
 import re
@@ -13,6 +15,8 @@ from urllib.parse import unquote, urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 BASIS = ROOT / "docs/design-basis"
 SLUG = r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*"
+CRATE = r"[A-Za-z0-9_-]+"
+NODE_ID = rf"(?:{CRATE}/)?{SLUG}"
 ANCHOR = re.compile(r'<a (?:id|name)="([^"]+)"></a>')
 HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$", re.MULTILINE)
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})([^\n]*)$", re.MULTILINE)
@@ -20,7 +24,8 @@ INLINE = re.compile(r"(`+).*?\1")
 ESCAPED = re.compile(rf"\\([{re.escape(string.punctuation)}])")
 LINK_START = re.compile(r"(?<!\\)\[")
 REFERENCE_START = re.compile(r"^ {0,3}\[", re.MULTILINE)
-CITATION = re.compile(rf"\bdesign-basis:({SLUG})(?:#({SLUG}))?(?![a-z0-9-])")
+RUSTDOC_PREFIX = re.compile(r"^[ \t]*//(?:!|/(?!/))[ \t]?|^[ \t]*\*[ \t]?", re.MULTILINE)
+CITATION = re.compile(rf"\bdesign-basis:({NODE_ID})(?:#({SLUG}))?(?![a-z0-9-])")
 LEGACY_CITATION = re.compile(r"\bADR-?(\d{4})\b")
 # The migration excludes Cargo metadata.
 # Remove this entry when the Cargo description drops the reference.
@@ -37,6 +42,8 @@ CHILDREN = {
     "stories": ("story", {"Scope", "Unsupported shapes", "Product"}),
     "mitigations": ("mitigation", {"Scope", "Coverage", "Evidence"}),
 }
+CRATE_CHILDREN = {"architecture", "product"}
+CRATE_PARENT_KINDS = {"story", "product", "principle"}
 GROUPS = {
     "goals.md": {"Scope", "Test", "Cases"},
     "principles.md": {"Scope", "Test", "Cases"},
@@ -146,6 +153,16 @@ def markdown_links(source):
             yield dest[0]
 
 
+class HtmlLinks(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.destinations = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag in {"a", "area"}:
+            self.destinations.extend(value for name, value in attrs if name == "href" and value)
+
+
 def group_entries(name, source):
     """Return group items and validate the headings that introduce them."""
     headings = list(HEADING.finditer(source))
@@ -199,7 +216,7 @@ def frontmatter(text):
         raise ValueError("frontmatter requires kind, parents, related and evidence")
     for key in ("parents", "related"):
         value = metadata[key]
-        if not re.fullmatch(rf"\[(?:{SLUG}(?:, {SLUG})*)?\]", value):
+        if not re.fullmatch(rf"\[(?:{NODE_ID}(?:, {NODE_ID})*)?\]", value):
             raise ValueError(f"invalid {key} list {value!r}")
         metadata[key] = value[1:-1].split(", ") if value != "[]" else []
     if (evidence and metadata["evidence"]) or (not evidence and metadata["evidence"] != "[]"):
@@ -242,6 +259,7 @@ def evidence_problem(row):
 
 def main():
     errors = []
+    forbidden = set()
     nodes = {}
     identities = {}
     claims = {}
@@ -258,7 +276,7 @@ def main():
         errors.append(f"{path.relative_to(ROOT)}: {message}")
 
     def identity(slug, path):
-        if not re.fullmatch(SLUG, slug):
+        if not re.fullmatch(SLUG, slug.rsplit("/", 1)[-1]):
             report(path, f"invalid slug {slug!r}")
         elif slug in identities:
             report(path, f"duplicate slug {slug!r}, also in {identities[slug].relative_to(ROOT)}")
@@ -326,33 +344,49 @@ def main():
             ):
                 report(path, f"{slug} must have a passing and a failing case")
 
-    for directory, (kind, required) in CHILDREN.items():
-        for path in sorted((BASIS / directory).glob("*.md")):
-            try:
-                meta, evidence, body = frontmatter(path.read_text())
-            except ValueError as error:
-                report(path, str(error))
-                continue
-            slug = path.stem
-            if meta["kind"] != kind:
-                report(path, f"expected kind {kind}, got {meta['kind']!r}")
-            register(slug, path, meta["parents"], meta["related"], kind)
-            headings = HEADING.findall(body)
-            local_claims = {title for level, title in headings
-                            if level == "##" and re.fullmatch(SLUG, title)}
-            claims[slug] = local_claims
-            fragments = Counter(heading_fragment(title) for _, title in headings)
-            fragments.update(ANCHOR.findall(body))
-            for claim in sorted(local_claims):
-                if fragments[claim] > 1:
-                    report(path, f"duplicate claim fragment {claim!r} in {slug}")
-            if kind != "story" and not evidence:
-                report(path, f"{slug} needs evidence or an explicit gap")
-            for row in evidence:
-                problem = evidence_problem(row)
-                if problem:
-                    report(path, problem)
-            rule(path, body, required, slug)
+    leaves = [
+        (path, directory, path.stem)
+        for directory in CHILDREN
+        for path in sorted((BASIS / directory).glob("*.md"))
+    ]
+    for path in markdown:
+        parts = path.relative_to(ROOT).parts
+        if len(parts) < 5 or parts[0] != "crates" or parts[2:4] != ("docs", "design-basis"):
+            continue
+        crate, directory = parts[1], parts[4]
+        if len(parts) != 6 or directory not in CRATE_CHILDREN:
+            report(path, "crate design basis requires a leaf directly under architecture/ or product/")
+        elif not re.fullmatch(CRATE, crate):
+            report(path, f"invalid crate identifier {crate!r}")
+        else:
+            leaves.append((path, directory, f"{crate}/{path.stem}"))
+
+    for path, directory, slug in leaves:
+        kind, required = CHILDREN[directory]
+        try:
+            meta, evidence, body = frontmatter(path.read_text())
+        except ValueError as error:
+            report(path, str(error))
+            continue
+        if meta["kind"] != kind:
+            report(path, f"expected kind {kind}, got {meta['kind']!r}")
+        register(slug, path, meta["parents"], meta["related"], kind)
+        headings = HEADING.findall(body)
+        local_claims = {title for level, title in headings
+                        if level == "##" and re.fullmatch(SLUG, title)}
+        claims[slug] = local_claims
+        fragments = Counter(heading_fragment(title) for _, title in headings)
+        fragments.update(ANCHOR.findall(body))
+        for claim in sorted(local_claims):
+            if fragments[claim] > 1:
+                report(path, f"duplicate claim fragment {claim!r} in {slug}")
+        if kind != "story" and not evidence:
+            report(path, f"{slug} needs evidence or an explicit gap")
+        for row in evidence:
+            problem = evidence_problem(row)
+            if problem:
+                report(path, problem)
+        rule(path, body, required, slug)
 
     # Grouped items cite node locations with Markdown links. A fragment in
     # a different file can name a claim even when it matches a node slug.
@@ -360,6 +394,20 @@ def main():
         (path.resolve(), slug if path.parent == BASIS else ""): slug
         for slug, (path, _, _) in nodes.items()
     }
+
+    crate_locations = {
+        path: slug for (path, _), slug in locations.items() if "/" in slug
+    }
+
+    def can_reference(path, dest):
+        crate, separator, _ = dest.partition("/")
+        if separator and dest in nodes and not path.is_relative_to(ROOT / "crates" / crate):
+            if (path, dest) not in forbidden:
+                target = nodes[dest][0].relative_to(ROOT)
+                report(path, f"cannot reference crate node {dest} in {target} from outside crates/{crate}/")
+                forbidden.add((path, dest))
+            return False
+        return True
 
     def resolve_node_links(path, slug, field, links):
         destinations = []
@@ -386,20 +434,58 @@ def main():
         "story": {"goal", "principle"}, "product": {"story"}, "risk": {"goal"},
         "mitigation": {"risk"}, "assumption": set(),
     }
+    crate_parents = TopologicalSorter()
     for slug, (path, parents, related) in nodes.items():
         allowed = parent_kinds[kinds[slug]]
-        if allowed and not parents:
+        crate, separator, _ = slug.partition("/")
+        if separator:
+            allowed = allowed | CRATE_PARENT_KINDS
+            if not any("/" not in dest and kinds.get(dest) in CRATE_PARENT_KINDS for dest in parents):
+                report(path, f"{slug} requires a top-level story, product or principle parent")
+        elif allowed and not parents:
             report(path, f"{slug} requires a parent")
         for dest in parents:
-            if dest not in nodes or kinds[dest] not in allowed:
+            if not can_reference(path, dest):
+                continue
+            same_crate = separator and dest.startswith(f"{crate}/")
+            if dest == slug or dest not in nodes or (not same_crate and kinds[dest] not in allowed):
                 report(path, f"invalid parent {slug} -> {dest}")
+            elif same_crate:
+                crate_parents.add(slug, dest)
         for dest in related:
+            if not can_reference(path, dest):
+                continue
             if dest == slug or dest not in nodes:
                 report(path, f"invalid related link {slug} -> {dest}")
-            elif slug not in nodes[dest][2]:
+            elif (not separator or "/" in dest) and slug not in nodes[dest][2]:
                 report(path, f"related link {slug} -> {dest} has no reverse")
 
+    try:
+        crate_parents.prepare()
+    except CycleError as error:
+        cycle = error.args[1]
+        report(nodes[cycle[0]][0], "cycle in crate parents: " + ", ".join(cycle))
+
+    def check_crate_links(path, source, *, include_markdown):
+        html = HtmlLinks()
+        html.feed(INLINE.sub("code", source))
+        links = html.destinations
+        if include_markdown:
+            links.extend(ESCAPED.sub(r"\1", raw) for raw in markdown_links(source))
+        for link in dict.fromkeys(links):
+            try:
+                parsed = urlsplit(link)
+                if parsed.scheme or parsed.netloc or not parsed.path:
+                    continue
+                target = (path.parent / unquote(parsed.path)).resolve()
+            except (OSError, ValueError, RuntimeError):
+                continue
+            if target in crate_locations:
+                can_reference(path, crate_locations[target])
+
     for path, source in markdown.items():
+        if crate_locations:
+            check_crate_links(path, source, include_markdown=False)
         for raw in dict.fromkeys(markdown_links(source)):
             link = ESCAPED.sub(r"\1", raw)
             parsed = urlsplit(link)
@@ -407,6 +493,8 @@ def main():
                 continue
             relative = unquote(parsed.path)
             target = (path.parent / relative).resolve() if relative else path
+            if target in crate_locations and not can_reference(path, crate_locations[target]):
+                continue
             if not target.exists():
                 report(path, f"broken link {link!r}")
                 continue
@@ -424,14 +512,32 @@ def main():
                     report(path, f"broken source anchor {link!r}")
 
     for path in paths:
-        if path.name == "check-design-basis.py" or not path.is_file():
+        if path == ROOT / "scripts/check-design-basis.py" or not path.is_file():
             continue
-        if path.suffix not in {".md", ".rs", ".sh", ".py", ".yml", ".yaml", ".toml"} and path.name != "CODEOWNERS":
+        check_top_level = path.name != "check-design-basis.py" and (
+            path.suffix in {".md", ".rs", ".sh", ".py", ".yml", ".yaml", ".toml"}
+            or path.name == "CODEOWNERS"
+        )
+        if not check_top_level and not crate_locations:
             continue
-        source = path.read_text()
+        try:
+            source = path.read_text()
+        except UnicodeDecodeError:
+            if check_top_level:
+                raise
+            continue
         for slug, claim in CITATION.findall(source):
+            if not check_top_level and "/" not in slug:
+                continue
+            if not can_reference(path, slug):
+                continue
             if slug not in nodes or (claim and claim not in claims.get(slug, set())):
                 report(path, f"unknown citation design-basis:{slug}" + (f"#{claim}" if claim else ""))
+        if crate_locations and path not in markdown:
+            link_source = RUSTDOC_PREFIX.sub("", source) if path.suffix == ".rs" else source
+            check_crate_links(path, visible_markdown(link_source), include_markdown=True)
+        if not check_top_level:
+            continue
         retained = list(RETAINED_CITATIONS.get(path.relative_to(ROOT).as_posix(), ()))
         for number, line in enumerate(source.splitlines(), 1):
             ids = tuple(int(found) for found in LEGACY_CITATION.findall(line))
