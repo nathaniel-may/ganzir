@@ -1,0 +1,59 @@
+pub mod ganzir_config_live
+pub use ganzir_config_live::LiveConfigurable
+pub use ganzir_config_live::RejectReason
+pub use ganzir_config_live::SectionName
+pub enum ganzir_config_live::ConfigCommand
+pub ganzir_config_live::ConfigCommand::Unwatch
+pub ganzir_config_live::ConfigCommand::Watch
+pub struct ganzir_config_live::ConfigRejected
+pub ganzir_config_live::ConfigRejected::reason: ganzir_configurable::reject::RejectReason
+impl ganzir::message::Fact for ganzir_config_live::ConfigRejected
+impl ganzir::message::Message for ganzir_config_live::ConfigRejected
+pub type ganzir_config_live::ConfigRejected::Paired = ganzir_config_live::ConfigRejected
+pub const ganzir_config_live::ConfigRejected::KIND: ganzir::message::Kind
+pub const ganzir_config_live::ConfigRejected::NAME: &'static str
+pub struct ganzir_config_live::FileLogic<U>
+impl<M, U> ganzir::plugin::Logic<M> for ganzir_config_live::FileLogic<U> where U: ganzir_config_live::Publish<M>, M: ganzir::message::Messages + ganzir::message::Contains<ganzir_config_live::FileOutcome<U>> + ganzir::message::Contains<ganzir_config_live::ConfigRejected> + ganzir::message::Contains<ganzir_config_live::TakesEffectOnRestart>
+pub fn ganzir_config_live::FileLogic<U>::wire(&mut ganzir::plugin::Wiring<'_, Self, M>)
+impl<U: core::clone::Clone + core::fmt::Debug + core::cmp::Eq + 'static> ganzir::plugin::LogicDefinition for ganzir_config_live::FileLogic<U>
+pub type ganzir_config_live::FileLogic<U>::Command = ganzir_config_live::ConfigCommand
+pub type ganzir_config_live::FileLogic<U>::Outcome = ganzir_config_live::FileOutcome<U>
+pub fn ganzir_config_live::FileLogic<U>::name() -> alloc::borrow::Cow<'static, str>
+impl<U> core::default::Default for ganzir_config_live::FileLogic<U>
+pub fn ganzir_config_live::FileLogic<U>::default() -> Self
+pub struct ganzir_config_live::FileOutcome<U>(pub core::result::Result<ganzir_configurable::file_changes::FileChanges<U>, ganzir_configurable::reject::RejectReason>)
+impl<U: core::clone::Clone + core::fmt::Debug + core::cmp::Eq + 'static> ganzir::message::Message for ganzir_config_live::FileOutcome<U>
+pub type ganzir_config_live::FileOutcome<U>::Paired = ganzir_config_live::FileOutcome<U>
+pub const ganzir_config_live::FileOutcome<U>::KIND: ganzir::message::Kind
+pub const ganzir_config_live::FileOutcome<U>::NAME: &'static str
+impl<U: core::clone::Clone + core::fmt::Debug + core::cmp::Eq + 'static> ganzir::message::Outcome for ganzir_config_live::FileOutcome<U>
+pub struct ganzir_config_live::LiveConfig<P: ganzir_configurable::LiveConfigurable>
+pub ganzir_config_live::LiveConfig::section: alloc::string::String
+pub ganzir_config_live::LiveConfig::values: <P as ganzir_configurable::LiveConfigurable>::Live
+impl<P: ganzir_configurable::LiveConfigurable> ganzir_config_live::LiveConfig<P>
+pub fn ganzir_config_live::LiveConfig<P>::values_for(&self, &str) -> core::option::Option<&<P as ganzir_configurable::LiveConfigurable>::Live>
+impl<P: ganzir_configurable::LiveConfigurable + 'static> ganzir::message::Fact for ganzir_config_live::LiveConfig<P>
+impl<P: ganzir_configurable::LiveConfigurable + 'static> ganzir::message::Message for ganzir_config_live::LiveConfig<P>
+pub type ganzir_config_live::LiveConfig<P>::Paired = ganzir_config_live::LiveConfig<P>
+pub const ganzir_config_live::LiveConfig<P>::KIND: ganzir::message::Kind
+pub const ganzir_config_live::LiveConfig<P>::NAME: &'static str
+impl<P: ganzir_configurable::LiveConfigurable> core::clone::Clone for ganzir_config_live::LiveConfig<P>
+pub fn ganzir_config_live::LiveConfig<P>::clone(&self) -> Self
+impl<P: ganzir_configurable::LiveConfigurable> core::cmp::Eq for ganzir_config_live::LiveConfig<P>
+impl<P: ganzir_configurable::LiveConfigurable> core::cmp::PartialEq for ganzir_config_live::LiveConfig<P>
+pub fn ganzir_config_live::LiveConfig<P>::eq(&self, &Self) -> bool
+impl<P: ganzir_configurable::LiveConfigurable> core::fmt::Debug for ganzir_config_live::LiveConfig<P>
+pub fn ganzir_config_live::LiveConfig<P>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<P: ganzir_configurable::LiveConfigurable> serde_core::ser::Serialize for ganzir_config_live::LiveConfig<P> where <P as ganzir_configurable::LiveConfigurable>::Live: serde_core::ser::Serialize
+pub fn ganzir_config_live::LiveConfig<P>::serialize<S: serde_core::ser::Serializer>(&self, S) -> core::result::Result<<S as serde_core::ser::Serializer>::Ok, <S as serde_core::ser::Serializer>::Error>
+pub struct ganzir_config_live::TakesEffectOnRestart
+pub ganzir_config_live::TakesEffectOnRestart::key: alloc::string::String
+pub ganzir_config_live::TakesEffectOnRestart::section: alloc::string::String
+impl ganzir::message::Fact for ganzir_config_live::TakesEffectOnRestart
+impl ganzir::message::Message for ganzir_config_live::TakesEffectOnRestart
+pub type ganzir_config_live::TakesEffectOnRestart::Paired = ganzir_config_live::TakesEffectOnRestart
+pub const ganzir_config_live::TakesEffectOnRestart::KIND: ganzir::message::Kind
+pub const ganzir_config_live::TakesEffectOnRestart::NAME: &'static str
+pub trait ganzir_config_live::Publish<M: ganzir::message::Messages>: core::clone::Clone + core::fmt::Debug + core::cmp::Eq + 'static
+pub fn ganzir_config_live::Publish::publish(&self, &mut ganzir::plugin::Out<M, ganzir_config_live::FileLogic<Self>>)
+pub fn ganzir_config_live::file_plugin<U, A>(A) -> (ganzir_config_live::FileLogic<U>, A) where U: core::clone::Clone + core::fmt::Debug + core::cmp::Eq + 'static, A: ganzir::adapter::AdapterFor<ganzir_config_live::FileLogic<U>>

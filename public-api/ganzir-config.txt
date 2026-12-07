@@ -1,0 +1,235 @@
+pub mod ganzir_config
+pub use ganzir_config::Configurable
+pub use ganzir_config::Derived
+pub use ganzir_config::FieldPath
+pub use ganzir_config::FileChanges
+pub use ganzir_config::InvalidTimeLimit
+pub use ganzir_config::LiveConfigurable
+pub use ganzir_config::NoLive
+pub use ganzir_config::RejectReason
+pub use ganzir_config::SecretRef
+pub use ganzir_config::SectionName
+pub use ganzir_config::SectionSchema
+pub use ganzir_config::TimeLimit
+pub use ganzir_config::config_section
+pub mod ganzir_config::typed
+#[non_exhaustive] pub enum ganzir_config::typed::RegistrationError
+pub ganzir_config::typed::RegistrationError::DriverSection
+pub ganzir_config::typed::RegistrationError::DriverSection::plugin: &'static str
+pub ganzir_config::typed::RegistrationError::KeyOwnedTwice
+pub ganzir_config::typed::RegistrationError::KeyOwnedTwice::key: &'static str
+pub ganzir_config::typed::RegistrationError::KeyOwnedTwice::section: alloc::string::String
+pub ganzir_config::typed::RegistrationError::SectionTwice
+pub ganzir_config::typed::RegistrationError::SectionTwice::section: alloc::string::String
+impl core::error::Error for ganzir_config::typed::RegistrationError
+impl core::fmt::Display for ganzir_config::typed::RegistrationError
+pub fn ganzir_config::typed::RegistrationError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ganzir_config::typed::BoundFile<E, R: ganzir_config::typed::Registrations>
+impl<E: ganzir_run::DriverDefaults, R: ganzir_config::typed::Routes> ganzir_config::typed::BoundFile<E, R>
+pub fn ganzir_config::typed::BoundFile<E, R>::reload(&mut self, core::result::Result<ganzir_config::Document, ganzir_config::LoadError>) -> core::result::Result<ganzir_configurable::file_changes::FileChanges<<R as ganzir_config::typed::Routes>::Update>, ganzir_configurable::reject::RejectReason>
+impl<E, R: ganzir_config::typed::Registrations + core::fmt::Debug> core::fmt::Debug for ganzir_config::typed::BoundFile<E, R>
+pub fn ganzir_config::typed::BoundFile<E, R>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ganzir_config::typed::Declared<P: ganzir_configurable::section::SectionSchema>
+pub ganzir_config::typed::Declared::config: <P as ganzir_configurable::Configurable>::Config
+pub ganzir_config::typed::Declared::live: <P as ganzir_configurable::LiveConfigurable>::Live
+pub ganzir_config::typed::Declared::name: alloc::string::String
+impl<P: ganzir_configurable::section::SectionSchema> core::clone::Clone for ganzir_config::typed::Declared<P>
+pub fn ganzir_config::typed::Declared<P>::clone(&self) -> Self
+impl<P: ganzir_configurable::section::SectionSchema> core::cmp::Eq for ganzir_config::typed::Declared<P>
+impl<P: ganzir_configurable::section::SectionSchema> core::cmp::PartialEq for ganzir_config::typed::Declared<P>
+pub fn ganzir_config::typed::Declared<P>::eq(&self, &Self) -> bool
+impl<P: ganzir_configurable::section::SectionSchema> core::fmt::Debug for ganzir_config::typed::Declared<P>
+pub fn ganzir_config::typed::Declared<P>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ganzir_config::typed::Registration<P>
+impl<P> ganzir_config::typed::Registration<P>
+pub fn ganzir_config::typed::Registration<P>::name(&self) -> &str
+impl<P: ganzir_configurable::section::SectionSchema> ganzir_config::typed::Registrations for ganzir_config::typed::Registration<P>
+pub type ganzir_config::typed::Registration<P>::Snapshot = ganzir_config::typed::Declared<P>
+impl<P> core::fmt::Debug for ganzir_config::typed::Registration<P>
+pub fn ganzir_config::typed::Registration<P>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ganzir_config::typed::RestartOnly<P, U>
+impl<P, U> core::fmt::Debug for ganzir_config::typed::RestartOnly<P, U>
+pub fn ganzir_config::typed::RestartOnly<P, U>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<P, U> ganzir_config::typed::Routes for ganzir_config::typed::RestartOnly<P, U> where P: ganzir_configurable::section::SectionSchema<Live = ganzir_configurable::NoLive>, <P as ganzir_configurable::Configurable>::Config: core::marker::Send
+pub type ganzir_config::typed::RestartOnly<P, U>::Update = U
+impl<P: ganzir_configurable::section::SectionSchema<Live = ganzir_configurable::NoLive>, U> ganzir_config::typed::Registrations for ganzir_config::typed::RestartOnly<P, U>
+pub type ganzir_config::typed::RestartOnly<P, U>::Snapshot = ganzir_config::typed::Declared<P>
+pub struct ganzir_config::typed::Section<P: ganzir_configurable::section::SectionSchema, U>
+impl<P: ganzir_configurable::section::SectionSchema, U> ganzir_config::typed::Section<P, U>
+pub fn ganzir_config::typed::Section<P, U>::name(&self) -> &str
+impl<P, U> ganzir_config::typed::Routes for ganzir_config::typed::Section<P, U> where P: ganzir_configurable::section::SectionSchema, <P as ganzir_configurable::Configurable>::Config: core::marker::Send
+pub type ganzir_config::typed::Section<P, U>::Update = U
+impl<P: ganzir_configurable::section::SectionSchema, U> core::fmt::Debug for ganzir_config::typed::Section<P, U>
+pub fn ganzir_config::typed::Section<P, U>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<P: ganzir_configurable::section::SectionSchema, U> ganzir_config::typed::Registrations for ganzir_config::typed::Section<P, U>
+pub type ganzir_config::typed::Section<P, U>::Snapshot = ganzir_config::typed::Declared<P>
+pub struct ganzir_config::typed::Snapshot<E, S>
+impl<E, S> ganzir_config::typed::Snapshot<E, S>
+pub fn ganzir_config::typed::Snapshot<E, S>::driver_config(&self) -> &ganzir_config::DriverConfig
+pub fn ganzir_config::typed::Snapshot<E, S>::into_sections(self) -> S
+pub fn ganzir_config::typed::Snapshot<E, S>::sections(&self) -> &S
+impl<E: ganzir_run::DriverDefaults, S> ganzir_config::typed::Snapshot<E, S>
+pub fn ganzir_config::typed::Snapshot<E, S>::driver(&self) -> ganzir::driver::DriverSettings<E>
+impl<E, S: core::clone::Clone> core::clone::Clone for ganzir_config::typed::Snapshot<E, S>
+pub fn ganzir_config::typed::Snapshot<E, S>::clone(&self) -> Self
+impl<E, S: core::cmp::Eq> core::cmp::Eq for ganzir_config::typed::Snapshot<E, S>
+impl<E, S: core::cmp::PartialEq> core::cmp::PartialEq for ganzir_config::typed::Snapshot<E, S>
+pub fn ganzir_config::typed::Snapshot<E, S>::eq(&self, &Self) -> bool
+impl<E, S: core::fmt::Debug> core::fmt::Debug for ganzir_config::typed::Snapshot<E, S>
+pub fn ganzir_config::typed::Snapshot<E, S>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ganzir_config::typed::Startup<E, R: ganzir_config::typed::Registrations>
+impl<E, R: ganzir_config::typed::Routes> ganzir_config::typed::Startup<E, R>
+pub fn ganzir_config::typed::Startup<E, R>::assemble<A, F>(self, impl core::ops::function::FnOnce(&ganzir_config::typed::Snapshot<E, <R as ganzir_config::typed::Registrations>::Snapshot>) -> core::result::Result<A, F>) -> core::result::Result<(A, ganzir_config::typed::BoundFile<E, R>), F>
+impl<E, R: ganzir_config::typed::Registrations + core::fmt::Debug> core::fmt::Debug for ganzir_config::typed::Startup<E, R>
+pub fn ganzir_config::typed::Startup<E, R>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ganzir_config::typed::TypedLoader<E, R>
+impl<E: ganzir_run::DriverDefaults, R: ganzir_config::typed::Registrations> ganzir_config::typed::TypedLoader<E, R>
+pub fn ganzir_config::typed::TypedLoader<E, R>::load(&self, core::option::Option<&std::path::Path>) -> core::result::Result<ganzir_config::typed::Snapshot<E, <R as ganzir_config::typed::Registrations>::Snapshot>, ganzir_config::LoadError>
+pub fn ganzir_config::typed::TypedLoader<E, R>::load_document(&self, ganzir_config::Document) -> core::result::Result<ganzir_config::typed::Snapshot<E, <R as ganzir_config::typed::Registrations>::Snapshot>, ganzir_config::LoadError>
+pub fn ganzir_config::typed::TypedLoader<E, R>::new(R) -> core::result::Result<Self, ganzir_config::typed::RegistrationError>
+impl<E: ganzir_run::DriverDefaults, R: ganzir_config::typed::Routes> ganzir_config::typed::TypedLoader<E, R>
+pub fn ganzir_config::typed::TypedLoader<E, R>::start(self, core::option::Option<&std::path::Path>) -> core::result::Result<ganzir_config::typed::Startup<E, R>, ganzir_config::LoadError>
+pub fn ganzir_config::typed::TypedLoader<E, R>::start_document(self, ganzir_config::Document) -> core::result::Result<ganzir_config::typed::Startup<E, R>, ganzir_config::LoadError>
+impl<E, R: core::fmt::Debug> core::fmt::Debug for ganzir_config::typed::TypedLoader<E, R>
+pub fn ganzir_config::typed::TypedLoader<E, R>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub trait ganzir_config::typed::Registrations
+pub type ganzir_config::typed::Registrations::Snapshot: core::fmt::Debug
+impl ganzir_config::typed::Registrations for ()
+pub type ()::Snapshot = ()
+impl<A: ganzir_config::typed::Registrations, B: ganzir_config::typed::Registrations, C: ganzir_config::typed::Registrations, D: ganzir_config::typed::Registrations, F: ganzir_config::typed::Registrations, G: ganzir_config::typed::Registrations, H: ganzir_config::typed::Registrations, I: ganzir_config::typed::Registrations> ganzir_config::typed::Registrations for (A, B, C, D, F, G, H, I)
+pub type (A, B, C, D, F, G, H, I)::Snapshot = (<A as ganzir_config::typed::Registrations>::Snapshot, <B as ganzir_config::typed::Registrations>::Snapshot, <C as ganzir_config::typed::Registrations>::Snapshot, <D as ganzir_config::typed::Registrations>::Snapshot, <F as ganzir_config::typed::Registrations>::Snapshot, <G as ganzir_config::typed::Registrations>::Snapshot, <H as ganzir_config::typed::Registrations>::Snapshot, <I as ganzir_config::typed::Registrations>::Snapshot)
+impl<A: ganzir_config::typed::Registrations, B: ganzir_config::typed::Registrations, C: ganzir_config::typed::Registrations, D: ganzir_config::typed::Registrations, F: ganzir_config::typed::Registrations, G: ganzir_config::typed::Registrations, H: ganzir_config::typed::Registrations> ganzir_config::typed::Registrations for (A, B, C, D, F, G, H)
+pub type (A, B, C, D, F, G, H)::Snapshot = (<A as ganzir_config::typed::Registrations>::Snapshot, <B as ganzir_config::typed::Registrations>::Snapshot, <C as ganzir_config::typed::Registrations>::Snapshot, <D as ganzir_config::typed::Registrations>::Snapshot, <F as ganzir_config::typed::Registrations>::Snapshot, <G as ganzir_config::typed::Registrations>::Snapshot, <H as ganzir_config::typed::Registrations>::Snapshot)
+impl<A: ganzir_config::typed::Registrations, B: ganzir_config::typed::Registrations, C: ganzir_config::typed::Registrations, D: ganzir_config::typed::Registrations, F: ganzir_config::typed::Registrations, G: ganzir_config::typed::Registrations> ganzir_config::typed::Registrations for (A, B, C, D, F, G)
+pub type (A, B, C, D, F, G)::Snapshot = (<A as ganzir_config::typed::Registrations>::Snapshot, <B as ganzir_config::typed::Registrations>::Snapshot, <C as ganzir_config::typed::Registrations>::Snapshot, <D as ganzir_config::typed::Registrations>::Snapshot, <F as ganzir_config::typed::Registrations>::Snapshot, <G as ganzir_config::typed::Registrations>::Snapshot)
+impl<A: ganzir_config::typed::Registrations, B: ganzir_config::typed::Registrations, C: ganzir_config::typed::Registrations, D: ganzir_config::typed::Registrations, F: ganzir_config::typed::Registrations> ganzir_config::typed::Registrations for (A, B, C, D, F)
+pub type (A, B, C, D, F)::Snapshot = (<A as ganzir_config::typed::Registrations>::Snapshot, <B as ganzir_config::typed::Registrations>::Snapshot, <C as ganzir_config::typed::Registrations>::Snapshot, <D as ganzir_config::typed::Registrations>::Snapshot, <F as ganzir_config::typed::Registrations>::Snapshot)
+impl<A: ganzir_config::typed::Registrations, B: ganzir_config::typed::Registrations, C: ganzir_config::typed::Registrations, D: ganzir_config::typed::Registrations> ganzir_config::typed::Registrations for (A, B, C, D)
+pub type (A, B, C, D)::Snapshot = (<A as ganzir_config::typed::Registrations>::Snapshot, <B as ganzir_config::typed::Registrations>::Snapshot, <C as ganzir_config::typed::Registrations>::Snapshot, <D as ganzir_config::typed::Registrations>::Snapshot)
+impl<A: ganzir_config::typed::Registrations, B: ganzir_config::typed::Registrations, C: ganzir_config::typed::Registrations> ganzir_config::typed::Registrations for (A, B, C)
+pub type (A, B, C)::Snapshot = (<A as ganzir_config::typed::Registrations>::Snapshot, <B as ganzir_config::typed::Registrations>::Snapshot, <C as ganzir_config::typed::Registrations>::Snapshot)
+impl<A: ganzir_config::typed::Registrations, B: ganzir_config::typed::Registrations> ganzir_config::typed::Registrations for (A, B)
+pub type (A, B)::Snapshot = (<A as ganzir_config::typed::Registrations>::Snapshot, <B as ganzir_config::typed::Registrations>::Snapshot)
+impl<A: ganzir_config::typed::Registrations> ganzir_config::typed::Registrations for (A)
+pub type (A)::Snapshot = (<A as ganzir_config::typed::Registrations>::Snapshot)
+impl<P: ganzir_configurable::section::SectionSchema, U> ganzir_config::typed::Registrations for ganzir_config::typed::Section<P, U>
+pub type ganzir_config::typed::Section<P, U>::Snapshot = ganzir_config::typed::Declared<P>
+impl<P: ganzir_configurable::section::SectionSchema<Live = ganzir_configurable::NoLive>, U> ganzir_config::typed::Registrations for ganzir_config::typed::RestartOnly<P, U>
+pub type ganzir_config::typed::RestartOnly<P, U>::Snapshot = ganzir_config::typed::Declared<P>
+impl<P: ganzir_configurable::section::SectionSchema> ganzir_config::typed::Registrations for ganzir_config::typed::Registration<P>
+pub type ganzir_config::typed::Registration<P>::Snapshot = ganzir_config::typed::Declared<P>
+pub trait ganzir_config::typed::Routes: ganzir_config::typed::Registrations
+pub type ganzir_config::typed::Routes::Update
+impl<A: ganzir_config::typed::Routes, B: ganzir_config::typed::Routes<Update = <A as ganzir_config::typed::Routes>::Update>, C: ganzir_config::typed::Routes<Update = <A as ganzir_config::typed::Routes>::Update>, D: ganzir_config::typed::Routes<Update = <A as ganzir_config::typed::Routes>::Update>, F: ganzir_config::typed::Routes<Update = <A as ganzir_config::typed::Routes>::Update>, G: ganzir_config::typed::Routes<Update = <A as ganzir_config::typed::Routes>::Update>, H: ganzir_config::typed::Routes<Update = <A as ganzir_config::typed::Routes>::Update>, I: ganzir_config::typed::Routes<Update = <A as ganzir_config::typed::Routes>::Update>> ganzir_config::typed::Routes for (A, B, C, D, F, G, H, I)
+pub type (A, B, C, D, F, G, H, I)::Update = <A as ganzir_config::typed::Routes>::Update
+impl<A: ganzir_config::typed::Routes, B: ganzir_config::typed::Routes<Update = <A as ganzir_config::typed::Routes>::Update>, C: ganzir_config::typed::Routes<Update = <A as ganzir_config::typed::Routes>::Update>, D: ganzir_config::typed::Routes<Update = <A as ganzir_config::typed::Routes>::Update>, F: ganzir_config::typed::Routes<Update = <A as ganzir_config::typed::Routes>::Update>, G: ganzir_config::typed::Routes<Update = <A as ganzir_config::typed::Routes>::Update>, H: ganzir_config::typed::Routes<Update = <A as ganzir_config::typed::Routes>::Update>> ganzir_config::typed::Routes for (A, B, C, D, F, G, H)
+pub type (A, B, C, D, F, G, H)::Update = <A as ganzir_config::typed::Routes>::Update
+impl<A: ganzir_config::typed::Routes, B: ganzir_config::typed::Routes<Update = <A as ganzir_config::typed::Routes>::Update>, C: ganzir_config::typed::Routes<Update = <A as ganzir_config::typed::Routes>::Update>, D: ganzir_config::typed::Routes<Update = <A as ganzir_config::typed::Routes>::Update>, F: ganzir_config::typed::Routes<Update = <A as ganzir_config::typed::Routes>::Update>, G: ganzir_config::typed::Routes<Update = <A as ganzir_config::typed::Routes>::Update>> ganzir_config::typed::Routes for (A, B, C, D, F, G)
+pub type (A, B, C, D, F, G)::Update = <A as ganzir_config::typed::Routes>::Update
+impl<A: ganzir_config::typed::Routes, B: ganzir_config::typed::Routes<Update = <A as ganzir_config::typed::Routes>::Update>, C: ganzir_config::typed::Routes<Update = <A as ganzir_config::typed::Routes>::Update>, D: ganzir_config::typed::Routes<Update = <A as ganzir_config::typed::Routes>::Update>, F: ganzir_config::typed::Routes<Update = <A as ganzir_config::typed::Routes>::Update>> ganzir_config::typed::Routes for (A, B, C, D, F)
+pub type (A, B, C, D, F)::Update = <A as ganzir_config::typed::Routes>::Update
+impl<A: ganzir_config::typed::Routes, B: ganzir_config::typed::Routes<Update = <A as ganzir_config::typed::Routes>::Update>, C: ganzir_config::typed::Routes<Update = <A as ganzir_config::typed::Routes>::Update>, D: ganzir_config::typed::Routes<Update = <A as ganzir_config::typed::Routes>::Update>> ganzir_config::typed::Routes for (A, B, C, D)
+pub type (A, B, C, D)::Update = <A as ganzir_config::typed::Routes>::Update
+impl<A: ganzir_config::typed::Routes, B: ganzir_config::typed::Routes<Update = <A as ganzir_config::typed::Routes>::Update>, C: ganzir_config::typed::Routes<Update = <A as ganzir_config::typed::Routes>::Update>> ganzir_config::typed::Routes for (A, B, C)
+pub type (A, B, C)::Update = <A as ganzir_config::typed::Routes>::Update
+impl<A: ganzir_config::typed::Routes, B: ganzir_config::typed::Routes<Update = <A as ganzir_config::typed::Routes>::Update>> ganzir_config::typed::Routes for (A, B)
+pub type (A, B)::Update = <A as ganzir_config::typed::Routes>::Update
+impl<A: ganzir_config::typed::Routes> ganzir_config::typed::Routes for (A)
+pub type (A)::Update = <A as ganzir_config::typed::Routes>::Update
+impl<P, U> ganzir_config::typed::Routes for ganzir_config::typed::RestartOnly<P, U> where P: ganzir_configurable::section::SectionSchema<Live = ganzir_configurable::NoLive>, <P as ganzir_configurable::Configurable>::Config: core::marker::Send
+pub type ganzir_config::typed::RestartOnly<P, U>::Update = U
+impl<P, U> ganzir_config::typed::Routes for ganzir_config::typed::Section<P, U> where P: ganzir_configurable::section::SectionSchema, <P as ganzir_configurable::Configurable>::Config: core::marker::Send
+pub type ganzir_config::typed::Section<P, U>::Update = U
+pub fn ganzir_config::typed::plugin<P: ganzir_configurable::section::SectionSchema + ganzir::plugin::LogicDefinition>() -> ganzir_config::typed::Registration<P>
+pub fn ganzir_config::typed::plugin_as<P: ganzir_configurable::section::SectionSchema>(impl core::convert::Into<alloc::string::String>) -> ganzir_config::typed::Registration<P>
+pub fn ganzir_config::typed::restart_only<P, U>(impl core::convert::Into<alloc::string::String>) -> ganzir_config::typed::RestartOnly<P, U> where P: ganzir_configurable::section::SectionSchema<Live = ganzir_configurable::NoLive>, <P as ganzir_configurable::Configurable>::Config: core::marker::Send
+pub fn ganzir_config::typed::section<P, U>(impl core::convert::Into<alloc::string::String>, fn(alloc::string::String, <P as ganzir_configurable::LiveConfigurable>::Live) -> U) -> ganzir_config::typed::Section<P, U> where P: ganzir_configurable::section::SectionSchema, <P as ganzir_configurable::Configurable>::Config: core::marker::Send
+#[non_exhaustive] pub enum ganzir_config::DeriveFailure<E>
+pub ganzir_config::DeriveFailure::Exit
+pub ganzir_config::DeriveFailure::Exit::code: core::option::Option<i32>
+pub ganzir_config::DeriveFailure::NotUtf8
+pub ganzir_config::DeriveFailure::Parse(E)
+pub ganzir_config::DeriveFailure::Spawn(std::io::error::Error)
+#[non_exhaustive] pub enum ganzir_config::LoadError
+pub ganzir_config::LoadError::Invalid
+pub ganzir_config::LoadError::Invalid::at: ganzir_configurable::reject::FieldPath
+pub ganzir_config::LoadError::Invalid::message: alloc::string::String
+pub ganzir_config::LoadError::Invalid::path: alloc::vec::Vec<alloc::string::String>
+pub ganzir_config::LoadError::Invalid::section: alloc::string::String
+pub ganzir_config::LoadError::Parse
+pub ganzir_config::LoadError::Parse::column: core::option::Option<usize>
+pub ganzir_config::LoadError::Parse::line: core::option::Option<usize>
+pub ganzir_config::LoadError::Parse::message: alloc::string::String
+pub ganzir_config::LoadError::Read
+pub ganzir_config::LoadError::Read::error: std::io::error::Error
+pub ganzir_config::LoadError::Read::path: std::path::PathBuf
+pub ganzir_config::LoadError::UnknownKey
+pub ganzir_config::LoadError::UnknownKey::at: ganzir_configurable::reject::FieldPath
+pub ganzir_config::LoadError::UnknownKey::key: alloc::string::String
+pub ganzir_config::LoadError::UnknownKey::section: alloc::string::String
+pub ganzir_config::LoadError::UnknownSection
+pub ganzir_config::LoadError::UnknownSection::section: alloc::string::String
+impl ganzir_config::LoadError
+pub fn ganzir_config::LoadError::reject_reason(&self) -> ganzir_configurable::reject::RejectReason
+impl core::error::Error for ganzir_config::LoadError
+pub fn ganzir_config::LoadError::source(&self) -> core::option::Option<&(dyn core::error::Error + 'static)>
+impl core::fmt::Display for ganzir_config::LoadError
+pub fn ganzir_config::LoadError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+#[non_exhaustive] pub enum ganzir_config::ResolveFailure
+pub ganzir_config::ResolveFailure::Exit
+pub ganzir_config::ResolveFailure::Exit::code: core::option::Option<i32>
+pub ganzir_config::ResolveFailure::Invalid
+pub ganzir_config::ResolveFailure::Invalid::type_name: &'static str
+pub ganzir_config::ResolveFailure::NotUtf8
+pub ganzir_config::ResolveFailure::Spawn(std::io::error::Error)
+pub struct ganzir_config::DeriveError<E>
+pub ganzir_config::DeriveError::command: alloc::string::String
+pub ganzir_config::DeriveError::failure: ganzir_config::DeriveFailure<E>
+impl<E: core::fmt::Display + core::fmt::Debug> core::error::Error for ganzir_config::DeriveError<E>
+pub fn ganzir_config::DeriveError<E>::source(&self) -> core::option::Option<&(dyn core::error::Error + 'static)>
+impl<E: core::fmt::Display> core::fmt::Display for ganzir_config::DeriveError<E>
+pub fn ganzir_config::DeriveError<E>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ganzir_config::Document(_)
+impl ganzir_config::Document
+pub fn ganzir_config::Document::parse(core::option::Option<&str>) -> core::result::Result<Self, ganzir_config::LoadError>
+pub fn ganzir_config::Document::read(core::option::Option<&std::path::Path>) -> core::result::Result<Self, ganzir_config::LoadError>
+pub fn ganzir_config::Document::table(&self) -> &toml::table::Table
+pub struct ganzir_config::DriverConfig
+pub ganzir_config::DriverConfig::quantum: core::num::nonzero::NonZeroU32
+pub ganzir_config::DriverConfig::starting_deadline: ganzir_configurable::time_limit::TimeLimit
+pub ganzir_config::DriverConfig::stopping_deadline: ganzir_configurable::time_limit::TimeLimit
+pub struct ganzir_config::ResolveError
+pub ganzir_config::ResolveError::command: alloc::string::String
+pub ganzir_config::ResolveError::failure: ganzir_config::ResolveFailure
+impl core::error::Error for ganzir_config::ResolveError
+pub fn ganzir_config::ResolveError::source(&self) -> core::option::Option<&(dyn core::error::Error + 'static)>
+impl core::fmt::Display for ganzir_config::ResolveError
+pub fn ganzir_config::ResolveError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ganzir_config::Secret<T: ganzir_config::Wipe>
+impl<T: ganzir_config::Wipe> ganzir_config::Secret<T>
+pub fn ganzir_config::Secret<T>::expose_secret(&self) -> &T
+pub fn ganzir_config::Secret<T>::new(T) -> Self
+pub fn ganzir_config::Secret<T>::reference(&self) -> core::option::Option<&str>
+impl<T: ganzir_config::Wipe> core::fmt::Debug for ganzir_config::Secret<T>
+pub fn ganzir_config::Secret<T>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<T: ganzir_config::Wipe> core::ops::drop::Drop for ganzir_config::Secret<T>
+pub fn ganzir_config::Secret<T>::drop(&mut self)
+pub const ganzir_config::DRIVER_SECTION: &str
+pub trait ganzir_config::ResolveDerived<T>
+pub fn ganzir_config::ResolveDerived::resolve(&self) -> core::result::Result<T, ganzir_config::DeriveError<<T as core::str::traits::FromStr>::Err>> where T: core::str::traits::FromStr, <T as core::str::traits::FromStr>::Err: core::fmt::Display
+pub fn ganzir_config::ResolveDerived::resolve_with<E, F>(&self, F) -> core::result::Result<T, ganzir_config::DeriveError<E>> where E: core::fmt::Display, F: core::ops::function::FnOnce(&str) -> core::result::Result<T, E>
+impl<T> ganzir_config::ResolveDerived<T> for ganzir_configurable::derived::Derived<T>
+pub fn ganzir_configurable::derived::Derived<T>::resolve(&self) -> core::result::Result<T, ganzir_config::DeriveError<<T as core::str::traits::FromStr>::Err>> where T: core::str::traits::FromStr, <T as core::str::traits::FromStr>::Err: core::fmt::Display
+pub fn ganzir_configurable::derived::Derived<T>::resolve_with<E, F>(&self, F) -> core::result::Result<T, ganzir_config::DeriveError<E>> where E: core::fmt::Display, F: core::ops::function::FnOnce(&str) -> core::result::Result<T, E>
+pub trait ganzir_config::ResolveSecret
+pub fn ganzir_config::ResolveSecret::resolve<T: for<'a> core::convert::TryFrom<&'a str> + ganzir_config::Wipe>(&self) -> core::result::Result<ganzir_config::Secret<T>, ganzir_config::ResolveError>
+impl ganzir_config::ResolveSecret for ganzir_configurable::secret_ref::SecretRef
+pub fn ganzir_configurable::secret_ref::SecretRef::resolve<T: for<'a> core::convert::TryFrom<&'a str> + ganzir_config::Wipe>(&self) -> core::result::Result<ganzir_config::Secret<T>, ganzir_config::ResolveError>
+pub trait ganzir_config::Wipe
+pub fn ganzir_config::Wipe::wipe(&mut self)
+impl ganzir_config::Wipe for alloc::boxed::Box<str>
+pub fn alloc::boxed::Box<str>::wipe(&mut self)
+impl ganzir_config::Wipe for alloc::string::String
+pub fn alloc::string::String::wipe(&mut self)
+impl ganzir_config::Wipe for alloc::vec::Vec<u8>
+pub fn alloc::vec::Vec<u8>::wipe(&mut self)

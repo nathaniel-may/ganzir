@@ -42,6 +42,11 @@ LICENSES = ("LICENSE-MIT", "LICENSE-APACHE")
 # Adding a crate to the release requires a deliberate edit here.
 SHIPPED = (
     "ganzir",
+    "ganzir-config",
+    "ganzir-config-live",
+    "ganzir-config-live-sim",
+    "ganzir-config-live-tokio",
+    "ganzir-configurable",
     "ganzir-ecosystem-sim",
     "ganzir-ecosystem-tokio",
     "ganzir-macros",

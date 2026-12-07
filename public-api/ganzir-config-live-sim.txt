@@ -1,0 +1,9 @@
+pub mod ganzir_config_live_sim
+pub struct ganzir_config_live_sim::SimFile<R: ganzir_config::typed::bound::Routes>
+impl<R: ganzir_config::typed::bound::Routes> ganzir_config_live_sim::SimFile<R>
+pub fn ganzir_config_live_sim::SimFile<R>::new(ganzir_config::typed::bound::BoundFile<ganzir_ecosystem_sim::Sim, R>, impl core::iter::traits::collect::IntoIterator<Item = (ganzir_ecosystem_sim::VirtualTime, core::option::Option<alloc::string::String>)>) -> Self
+impl<R> ganzir::adapter::Adapter for ganzir_config_live_sim::SimFile<R> where R: ganzir_config::typed::bound::Routes, <R as ganzir_config::typed::bound::Routes>::Update: core::clone::Clone + core::fmt::Debug + core::cmp::Eq + 'static
+pub type ganzir_config_live_sim::SimFile<R>::Command = ganzir_config_live::ConfigCommand
+pub type ganzir_config_live_sim::SimFile<R>::Ecosystem = ganzir_ecosystem_sim::Sim
+pub type ganzir_config_live_sim::SimFile<R>::Outcome = ganzir_config_live::file::FileOutcome<<R as ganzir_config::typed::bound::Routes>::Update>
+pub fn ganzir_config_live_sim::SimFile<R>::execute(&mut self, ganzir_config_live::ConfigCommand, &mut ganzir_ecosystem_sim::SimCx<Self::Outcome>)
