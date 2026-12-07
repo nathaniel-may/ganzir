@@ -33,10 +33,10 @@ Run before opening a PR, from the repository root:
 - `cargo test --workspace --doc` (every doc example compiles and runs)
 - `cargo test -p ganzir-run --features random` (the `random` feature is off by default, so its test runs here)
 - `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps` (a broken intra-doc link fails the build)
-- `cargo build --target thumbv7em-none-eabi -p ganzir -p ganzir-macros -p ganzir-requests -p ganzir-run -p ganzir-ecosystem-sim -p ganzir-sim -p ganzir-time -p ganzir-signal -p ganzir-time-sim -p ganzir-signal-sim` (proves the pure crates are `no_std`; the target comes with the pinned toolchain)
+- `cargo build --target thumbv7em-none-eabi -p ganzir -p ganzir-macros -p ganzir-requests -p ganzir-run -p ganzir-ecosystem-sim -p ganzir-sim -p ganzir-time -p ganzir-signal -p ganzir-time-sim -p ganzir-signal-sim -p ganzir-configurable -p ganzir-config-live` (proves the pure crates are `no_std`; the target comes with the pinned toolchain)
 - `cargo build --target thumbv7em-none-eabi -p ganzir --features serde` (the kernel stays `no_std` with its optional `serde` feature on)
 - `cargo test -p ganzir --features serde` (the kernel's own tests with its optional `serde` feature on)
-- `cargo build --target thumbv7em-none-eabi -p ganzir-time -p ganzir-signal --features serde` (the two plugins stay `no_std` with their optional `serde` features on)
+- `cargo build --target thumbv7em-none-eabi -p ganzir-time -p ganzir-signal -p ganzir-configurable -p ganzir-config-live --features serde` (the time, signal and config crates stay `no_std` with their optional `serde` features on)
 - `cargo test -p ganzir-time -p ganzir-signal --features serde` (the two plugins' own tests with their optional `serde` features on)
 
 CI (`.github/workflows/ci.yml`) runs the same commands on every pull request and every push to `main`. A change to this list changes `ci.yml` in the same PR. A separate `Verus` job runs the commands in `verification/AGENTS.md`.

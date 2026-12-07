@@ -32,10 +32,10 @@ jobs:
       - run: cargo test --workspace --doc
       - run: cargo test -p ganzir-run --features random
       - run: RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
-      - run: cargo build --target thumbv7em-none-eabi -p ganzir -p ganzir-macros -p ganzir-requests -p ganzir-run -p ganzir-ecosystem-sim -p ganzir-sim -p ganzir-time -p ganzir-signal -p ganzir-time-sim -p ganzir-signal-sim
+      - run: cargo build --target thumbv7em-none-eabi -p ganzir -p ganzir-macros -p ganzir-requests -p ganzir-run -p ganzir-ecosystem-sim -p ganzir-sim -p ganzir-time -p ganzir-signal -p ganzir-time-sim -p ganzir-signal-sim -p ganzir-configurable -p ganzir-config-live
       - run: cargo build --target thumbv7em-none-eabi -p ganzir --features serde
       - run: cargo test -p ganzir --features serde
-      - run: cargo build --target thumbv7em-none-eabi -p ganzir-time -p ganzir-signal --features serde
+      - run: cargo build --target thumbv7em-none-eabi -p ganzir-time -p ganzir-signal -p ganzir-configurable -p ganzir-config-live --features serde
       - run: cargo test -p ganzir-time -p ganzir-signal --features serde
 
   # Checks the kernel's Lifecycle-and-Holds proofs (verification/). The
