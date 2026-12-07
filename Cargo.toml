@@ -26,6 +26,7 @@ members = [
     "crates/ganzir-log",
     "crates/ganzir-log-sim",
     "crates/ganzir-log-tokio",
+    "examples/plugin-template",
     "examples/quickstart",
     "examples/release-check",
 ]

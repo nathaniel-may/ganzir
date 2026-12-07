@@ -1,0 +1,31 @@
+[package]
+name = "ganzir-plugin-template"
+description = "A copyable Ganzir plugin with progress, cancellation, and a simulation adapter."
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT OR Apache-2.0"
+readme = "README.md"
+
+[features]
+default = ["serde"]
+serde = ["dep:serde", "ganzir/serde"]
+
+[dependencies]
+ganzir = { path = "../../crates/ganzir" }
+ganzir-macros = { path = "../../crates/ganzir-macros" }
+ganzir-requests = { path = "../../crates/ganzir-requests" }
+ganzir-ecosystem-sim = { path = "../../crates/ganzir-ecosystem-sim" }
+serde = { version = "1", default-features = false, features = ["derive"], optional = true }
+
+[dev-dependencies]
+ganzir-log = { path = "../../crates/ganzir-log" }
+ganzir-log-sim = { path = "../../crates/ganzir-log-sim" }
+ganzir-sim = { path = "../../crates/ganzir-sim" }
+ganzir-test = { path = "../../crates/ganzir-test" }
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+indexing_slicing = "deny"

@@ -360,6 +360,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "ganzir-plugin-template"
+version = "0.0.0"
+dependencies = [
+ "ganzir",
+ "ganzir-ecosystem-sim",
+ "ganzir-log",
+ "ganzir-log-sim",
+ "ganzir-macros",
+ "ganzir-requests",
+ "ganzir-sim",
+ "ganzir-test",
+ "serde",
+]
+
+[[package]]
 name = "ganzir-requests"
 version = "0.1.0"
 dependencies = [
