@@ -1,0 +1,95 @@
+pub mod ganzir_configurable
+pub macro ganzir_configurable::config_section!
+#[non_exhaustive] pub enum ganzir_configurable::RejectReason
+pub ganzir_configurable::RejectReason::Invalid
+pub ganzir_configurable::RejectReason::Invalid::at: ganzir_configurable::FieldPath
+pub ganzir_configurable::RejectReason::Invalid::section: ganzir_configurable::SectionName
+pub ganzir_configurable::RejectReason::Parse
+pub ganzir_configurable::RejectReason::Parse::column: core::option::Option<usize>
+pub ganzir_configurable::RejectReason::Parse::line: core::option::Option<usize>
+pub ganzir_configurable::RejectReason::UnknownKey
+pub ganzir_configurable::RejectReason::UnknownKey::key: ganzir_configurable::FieldPath
+pub ganzir_configurable::RejectReason::UnknownKey::section: ganzir_configurable::SectionName
+pub ganzir_configurable::RejectReason::UnknownSection
+pub ganzir_configurable::RejectReason::UnknownSection::section: ganzir_configurable::SectionName
+pub ganzir_configurable::RejectReason::Unreadable
+impl core::fmt::Display for ganzir_configurable::RejectReason
+pub fn ganzir_configurable::RejectReason::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub enum ganzir_configurable::TimeLimit
+pub ganzir_configurable::TimeLimit::After(u64)
+pub ganzir_configurable::TimeLimit::None
+impl ganzir_configurable::TimeLimit
+pub fn ganzir_configurable::TimeLimit::from_millis(core::option::Option<u64>) -> Self
+pub fn ganzir_configurable::TimeLimit::millis(self) -> core::option::Option<u64>
+impl core::convert::TryFrom<alloc::string::String> for ganzir_configurable::TimeLimit
+pub type ganzir_configurable::TimeLimit::Error = ganzir_configurable::InvalidTimeLimit
+pub fn ganzir_configurable::TimeLimit::try_from(alloc::string::String) -> core::result::Result<Self, ganzir_configurable::InvalidTimeLimit>
+impl core::fmt::Debug for ganzir_configurable::TimeLimit
+pub fn ganzir_configurable::TimeLimit::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for ganzir_configurable::TimeLimit
+pub fn ganzir_configurable::TimeLimit::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::str::traits::FromStr for ganzir_configurable::TimeLimit
+pub type ganzir_configurable::TimeLimit::Err = ganzir_configurable::InvalidTimeLimit
+pub fn ganzir_configurable::TimeLimit::from_str(&str) -> core::result::Result<Self, ganzir_configurable::InvalidTimeLimit>
+impl serde_core::ser::Serialize for ganzir_configurable::TimeLimit
+pub fn ganzir_configurable::TimeLimit::serialize<S: serde_core::ser::Serializer>(&self, S) -> core::result::Result<<S as serde_core::ser::Serializer>::Ok, <S as serde_core::ser::Serializer>::Error>
+impl<'de> serde_core::de::Deserialize<'de> for ganzir_configurable::TimeLimit
+pub fn ganzir_configurable::TimeLimit::deserialize<D: serde_core::de::Deserializer<'de>>(D) -> core::result::Result<Self, <D as serde_core::de::Deserializer>::Error>
+pub struct ganzir_configurable::Derived<T>
+impl<T> ganzir_configurable::Derived<T>
+pub fn ganzir_configurable::Derived<T>::command(&self) -> &str
+pub fn ganzir_configurable::Derived<T>::new(impl core::convert::Into<alloc::string::String>) -> Self
+impl<'de, T> serde_core::de::Deserialize<'de> for ganzir_configurable::Derived<T>
+pub fn ganzir_configurable::Derived<T>::deserialize<D: serde_core::de::Deserializer<'de>>(D) -> core::result::Result<Self, <D as serde_core::de::Deserializer>::Error>
+impl<T> core::clone::Clone for ganzir_configurable::Derived<T>
+pub fn ganzir_configurable::Derived<T>::clone(&self) -> Self
+impl<T> core::cmp::Eq for ganzir_configurable::Derived<T>
+impl<T> core::cmp::PartialEq for ganzir_configurable::Derived<T>
+pub fn ganzir_configurable::Derived<T>::eq(&self, &Self) -> bool
+impl<T> core::fmt::Debug for ganzir_configurable::Derived<T>
+pub fn ganzir_configurable::Derived<T>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<T> core::hash::Hash for ganzir_configurable::Derived<T>
+pub fn ganzir_configurable::Derived<T>::hash<H: core::hash::Hasher>(&self, &mut H)
+impl<T> serde_core::ser::Serialize for ganzir_configurable::Derived<T>
+pub fn ganzir_configurable::Derived<T>::serialize<S: serde_core::ser::Serializer>(&self, S) -> core::result::Result<<S as serde_core::ser::Serializer>::Ok, <S as serde_core::ser::Serializer>::Error>
+pub struct ganzir_configurable::FieldPath(_)
+impl ganzir_configurable::FieldPath
+pub fn ganzir_configurable::FieldPath::is_empty(&self) -> bool
+impl core::fmt::Display for ganzir_configurable::FieldPath
+pub fn ganzir_configurable::FieldPath::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl serde_core::ser::Serialize for ganzir_configurable::FieldPath
+pub fn ganzir_configurable::FieldPath::serialize<S: serde_core::ser::Serializer>(&self, S) -> core::result::Result<<S as serde_core::ser::Serializer>::Ok, <S as serde_core::ser::Serializer>::Error>
+pub struct ganzir_configurable::FileChanges<U>
+pub ganzir_configurable::FileChanges::live: alloc::vec::Vec<U>
+pub ganzir_configurable::FileChanges::restart: alloc::vec::Vec<(alloc::string::String, alloc::string::String)>
+impl<U> ganzir_configurable::FileChanges<U>
+pub const fn ganzir_configurable::FileChanges<U>::empty() -> Self
+pub fn ganzir_configurable::FileChanges<U>::is_empty(&self) -> bool
+impl<U> core::default::Default for ganzir_configurable::FileChanges<U>
+pub fn ganzir_configurable::FileChanges<U>::default() -> Self
+pub struct ganzir_configurable::InvalidTimeLimit
+impl core::error::Error for ganzir_configurable::InvalidTimeLimit
+impl core::fmt::Display for ganzir_configurable::InvalidTimeLimit
+pub fn ganzir_configurable::InvalidTimeLimit::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ganzir_configurable::NoLive
+pub struct ganzir_configurable::SecretRef
+impl ganzir_configurable::SecretRef
+pub fn ganzir_configurable::SecretRef::command(&self) -> &str
+pub fn ganzir_configurable::SecretRef::new(impl core::convert::Into<alloc::string::String>) -> Self
+impl<'de> serde_core::de::Deserialize<'de> for ganzir_configurable::SecretRef
+pub fn ganzir_configurable::SecretRef::deserialize<D: serde_core::de::Deserializer<'de>>(D) -> core::result::Result<Self, <D as serde_core::de::Deserializer>::Error>
+pub struct ganzir_configurable::SectionName(_)
+impl ganzir_configurable::SectionName
+pub fn ganzir_configurable::SectionName::as_str(&self) -> &str
+impl core::fmt::Display for ganzir_configurable::SectionName
+pub fn ganzir_configurable::SectionName::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl serde_core::ser::Serialize for ganzir_configurable::SectionName
+pub fn ganzir_configurable::SectionName::serialize<S: serde_core::ser::Serializer>(&self, S) -> core::result::Result<<S as serde_core::ser::Serializer>::Ok, <S as serde_core::ser::Serializer>::Error>
+pub trait ganzir_configurable::Configurable
+pub type ganzir_configurable::Configurable::Config: serde_core::de::DeserializeOwned + core::fmt::Debug + core::clone::Clone + 'static
+pub trait ganzir_configurable::LiveConfigurable: ganzir_configurable::Configurable
+pub type ganzir_configurable::LiveConfigurable::Live: serde_core::de::DeserializeOwned + core::fmt::Debug + core::clone::Clone + core::cmp::Eq + core::marker::Send + 'static
+pub trait ganzir_configurable::SectionSchema: ganzir_configurable::LiveConfigurable + ganzir_configurable::Configurable<Configcore::cmp::Eq>
+pub const ganzir_configurable::SectionSchema::KEYS: &'static [&'static str]
+pub fn ganzir_configurable::SectionSchema::deserialize_section<'de, D: serde_core::de::Deserializer<'de>>(D) -> core::result::Result<(Self::Config, Self::Live), <D as serde_core::de::Deserializer>::Error>
+pub fn ganzir_configurable::SectionSchema::restart_changes(&Self::Config, &Self::Config, impl core::ops::function::FnMut(&'static str))

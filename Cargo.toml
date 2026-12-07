@@ -18,6 +18,11 @@ members = [
     "crates/ganzir-signal",
     "crates/ganzir-signal-sim",
     "crates/ganzir-signal-tokio",
+    "crates/ganzir-config",
+    "crates/ganzir-config-live",
+    "crates/ganzir-config-live-sim",
+    "crates/ganzir-config-live-tokio",
+    "crates/ganzir-configurable",
     "examples/quickstart",
     "examples/release-check",
 ]
@@ -92,6 +97,9 @@ ganzir-time = { path = "crates/ganzir-time", version = "0.1.0" }
 ganzir-time-sim = { path = "crates/ganzir-time-sim", version = "0.1.0" }
 ganzir-signal = { path = "crates/ganzir-signal", version = "0.1.0" }
 ganzir-signal-sim = { path = "crates/ganzir-signal-sim", version = "0.1.0" }
+ganzir-config = { path = "crates/ganzir-config", version = "0.1.0" }
+ganzir-config-live = { path = "crates/ganzir-config-live", version = "0.1.0" }
+ganzir-configurable = { path = "crates/ganzir-configurable", version = "0.1.0" }
 # `no_std`: pure crates derive `Deserialize` with only `alloc`.
 serde = { version = "1.0.229", default-features = false, features = ["derive", "alloc"] }
 tokio = { version = "1.54", default-features = false }

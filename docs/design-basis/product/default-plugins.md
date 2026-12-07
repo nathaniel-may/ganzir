@@ -1,7 +1,7 @@
 ---
 kind: product
 parents: [connect-a-plugin-to-the-outside-world, start-and-drain-an-instance, restart-itself, replace-a-component]
-related: [holds-gate-phases, request-lifecycle]
+related: [holds-gate-phases, request-lifecycle, config-contract, live-config-contract]
 evidence:
   - claim: clock-startup
     tier: test
@@ -38,6 +38,8 @@ evidence:
 ## Scope
 
 Covers the default plugins, time (`ganzir-time`) and signal (`ganzir-signal`), with their simulation and Tokio adapters, and replacements that keep their public protocols.
+
+The optional config family follows the [bootstrap config contract](config-contract.md) and the [live config protocol](live-config-contract.md).
 
 ## Decision
 

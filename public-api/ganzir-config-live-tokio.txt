@@ -1,0 +1,10 @@
+pub mod ganzir_config_live_tokio
+pub struct ganzir_config_live_tokio::FileWatcher<R: ganzir_config::typed::bound::Routes>
+impl<R: ganzir_config::typed::bound::Routes> ganzir_config_live_tokio::FileWatcher<R>
+pub fn ganzir_config_live_tokio::FileWatcher<R>::new(impl core::convert::Into<std::path::PathBuf>, ganzir_config::typed::bound::BoundFile<ganzir_ecosystem_tokio::Tokio, R>) -> Self
+impl<R> ganzir::adapter::Adapter for ganzir_config_live_tokio::FileWatcher<R> where R: ganzir_config::typed::bound::Routes + core::marker::Send + 'static, <R as ganzir_config::typed::Registrations>::Snapshot: core::marker::Send + 'static, <R as ganzir_config::typed::bound::Routes>::Update: core::clone::Clone + core::fmt::Debug + core::cmp::Eq + core::marker::Send + 'static
+pub type ganzir_config_live_tokio::FileWatcher<R>::Command = ganzir_config_live::ConfigCommand
+pub type ganzir_config_live_tokio::FileWatcher<R>::Ecosystem = ganzir_ecosystem_tokio::Tokio
+pub type ganzir_config_live_tokio::FileWatcher<R>::Outcome = ganzir_config_live::file::FileOutcome<<R as ganzir_config::typed::bound::Routes>::Update>
+pub fn ganzir_config_live_tokio::FileWatcher<R>::execute(&mut self, ganzir_config_live::ConfigCommand, &mut ganzir_ecosystem_tokio::TokioCx<Self::Outcome>)
+pub const ganzir_config_live_tokio::SETTLE: core::time::Duration

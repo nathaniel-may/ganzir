@@ -16,6 +16,11 @@ use serde_json::Value;
 /// `publish = true` in its manifest.
 const SHIPPED: &[&str] = &[
     "ganzir",
+    "ganzir-config",
+    "ganzir-config-live",
+    "ganzir-config-live-sim",
+    "ganzir-config-live-tokio",
+    "ganzir-configurable",
     "ganzir-ecosystem-sim",
     "ganzir-ecosystem-tokio",
     "ganzir-macros",
