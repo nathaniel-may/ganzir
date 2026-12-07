@@ -7,15 +7,25 @@
 //! use ganzir_config_live_tokio::TokioConfigFile;
 //! ```
 //!
+//! # Examples
+//!
+//! Bind a file path to the startup snapshot and pair the watcher with the live-config plugin.
+//! The watcher starts when the plugin gives the Watch Command.
+//!
 //! ```
-//! use ganzir_config::typed::{BoundFile, Routes};
+//! use ganzir_config::{Document, config_section, typed::{TypedLoader, restart_only}};
+//! use ganzir_config_live::file_plugin;
 //! use ganzir_config_live_tokio::FileWatcher;
 //! use ganzir_ecosystem_tokio::Tokio;
 //!
-//! # fn example<R: Routes>(file: BoundFile<Tokio, R>) {
-//! let watcher = FileWatcher::new("app.toml", file);
-//! # let _ = watcher;
-//! # }
+//! # struct Settings;
+//! # config_section! { plugin Settings; restart struct Startup {} }
+//! let registration = restart_only::<Settings, ()>("settings");
+//! let document = Document::parse(Some("[settings]"))?;
+//! let startup = TypedLoader::<Tokio, _>::new(registration)?.start_document(document)?;
+//! let ((), file) = startup.assemble(|_| Ok::<_, core::convert::Infallible>(()))?;
+//! let _plugin = file_plugin(FileWatcher::new("app.toml", file));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -54,6 +64,26 @@ pub struct FileWatcher<R: Routes> {
 
 impl<R: Routes> FileWatcher<R> {
     /// Binds `path` to the assembled startup revision without performing IO.
+    ///
+    /// # Examples
+    ///
+    /// Pass the application's config path and its assembled startup revision.
+    ///
+    /// ```
+    /// use std::path::Path;
+    /// use ganzir_config_live_tokio::FileWatcher;
+    /// # use ganzir_config::{config_section, typed::{TypedLoader, restart_only}};
+    /// # use ganzir_ecosystem_tokio::Tokio;
+    /// # struct Settings;
+    /// # config_section! { plugin Settings; restart struct Startup {} }
+    /// # let startup = TypedLoader::<Tokio, _>::new(restart_only::<Settings, ()>("settings"))?
+    /// #     .start(None)?;
+    /// # let ((), file) = startup.assemble(|_| Ok::<_, core::convert::Infallible>(()))?;
+    ///
+    /// let path = Path::new("app.toml");
+    /// let _watcher = FileWatcher::new(path, file);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn new(path: impl Into<PathBuf>, file: BoundFile<Tokio, R>) -> Self {
         Self {
             directory: DirectoryWatch::new(path.into()),

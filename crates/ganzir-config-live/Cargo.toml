@@ -23,6 +23,8 @@ serde = { workspace = true, optional = true }
 ganzir-configurable.workspace = true
 
 [dev-dependencies]
+ganzir-config = { path = "../ganzir-config" }
+ganzir-ecosystem-sim = { path = "../ganzir-ecosystem-sim" }
 # Unit tests deliver to private handlers with `deliver`/`Seed`.
 ganzir-test = { path = "../ganzir-test" }
 serde.workspace = true

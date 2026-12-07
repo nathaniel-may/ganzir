@@ -7,17 +7,24 @@
 //! use ganzir_config_live_sim::SimConfigFile;
 //! ```
 //!
+//! # Examples
+//!
+//! Script a full file revision for one second into the simulation.
+//!
 //! ```
 //! use ganzir_config::{config_section, typed::{TypedLoader, restart_only}};
 //! use ganzir_config_live_sim::SimFile;
 //! use ganzir_ecosystem_sim::{Sim, VirtualTime};
 //!
 //! # struct Settings;
-//! # config_section! { plugin Settings; restart struct Startup {} }
+//! # config_section! {
+//! #     plugin Settings;
+//! #     restart struct Startup { port: u16 => "port" default = u16::default }
+//! # }
 //! let startup = TypedLoader::<Sim, _>::new(restart_only::<Settings, ()>("settings"))?
 //!     .start(None)?;
 //! let ((), file) = startup.assemble(|_| Ok::<_, core::convert::Infallible>(()))?;
-//! let adapter = SimFile::new(file, [(VirtualTime(1_000), Some("[settings]".into()))]);
+//! let adapter = SimFile::new(file, [(VirtualTime(1_000), Some("[settings]\nport = 8080".into()))]);
 //! let _plugin = ganzir_config_live::file_plugin(adapter);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
@@ -43,6 +50,29 @@ impl<R: Routes> SimFile<R> {
     /// Each edit gives the full file text, or `None` for a deletion. On
     /// Watch the edits are loaded in time order and scheduled as Outcomes.
     /// An edit already due arrives when watching starts.
+    ///
+    /// # Examples
+    ///
+    /// Use `None` to script removal of the file.
+    ///
+    /// ```
+    /// use ganzir_config_live_sim::SimFile;
+    /// use ganzir_ecosystem_sim::VirtualTime;
+    /// # use ganzir_config::{Document, config_section, typed::{TypedLoader, restart_only}};
+    /// # use ganzir_ecosystem_sim::Sim;
+    /// # struct Settings;
+    /// # config_section! {
+    /// #     plugin Settings;
+    /// #     restart struct Startup { port: u16 => "port" default = u16::default }
+    /// # }
+    /// # let document = Document::parse(Some("[settings]\nport = 8080"))?;
+    /// # let startup = TypedLoader::<Sim, _>::new(restart_only::<Settings, ()>("settings"))?
+    /// #     .start_document(document)?;
+    /// # let ((), file) = startup.assemble(|_| Ok::<_, core::convert::Infallible>(()))?;
+    ///
+    /// let _adapter = SimFile::new(file, [(VirtualTime(2_000), None)]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn new(
         file: BoundFile<Sim, R>,
         edits: impl IntoIterator<Item = (VirtualTime, Option<String>)>,

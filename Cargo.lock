@@ -167,7 +167,9 @@ name = "ganzir-config-live"
 version = "0.1.0"
 dependencies = [
  "ganzir",
+ "ganzir-config",
  "ganzir-configurable",
+ "ganzir-ecosystem-sim",
  "ganzir-macros",
  "ganzir-test",
  "serde",

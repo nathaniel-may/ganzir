@@ -29,6 +29,36 @@
 //! reported once per file. Each distinct rejection reason is reported
 //! once until a revision loads successfully.
 //!
+//! # Examples
+//!
+//! Register a live section and read the values for that section after a reload.
+//!
+//! ```
+//! use ganzir_config::{Document, config_section, typed::{TypedLoader, section}};
+//! use ganzir_config_live::LiveConfig;
+//! use ganzir_ecosystem_sim::Sim;
+//!
+//! struct Mirror;
+//! config_section! {
+//!     plugin Mirror;
+//!     restart struct Startup {}
+//!     live struct Settings { paused: bool => "paused" default = bool::default }
+//! }
+//!
+//! let registration = section::<Mirror, _>("mirror", |section, values| {
+//!     LiveConfig::<Mirror> { section, values }
+//! });
+//! let startup = TypedLoader::<Sim, _>::new(registration)?.start(None)?;
+//! let ((), mut file) = startup.assemble(|_| Ok::<_, core::convert::Infallible>(()))?;
+//! let changes = file.reload(Document::parse(Some("[mirror]\npaused = true")))
+//!     .map_err(|reason| reason.to_string())?;
+//! let paused = changes.live.first()
+//!     .and_then(|update| update.values_for("mirror"))
+//!     .map(|settings| settings.paused);
+//! assert_eq!(paused, Some(true));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
 //! # Features
 //!
 //! The optional `serde` feature adds encode-only `serde::Serialize`
@@ -119,9 +149,23 @@ pub struct LiveConfig<P: LiveConfigurable> {
 }
 
 impl<P: LiveConfigurable> LiveConfig<P> {
-    /// The live values, if they were read from `section`: the section the
-    /// plugin bound at construction. `None` means the Fact is for another
-    /// instance of `P`, and the plugin ignores it.
+    /// Returns the live values when `section` matches the Fact's section name.
+    ///
+    /// Pass the section name the receiving plugin bound at construction.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use ganzir_config_live::LiveConfig;
+    /// # use ganzir_configurable::{Configurable, LiveConfigurable};
+    /// # struct Mirror;
+    /// # impl Configurable for Mirror { type Config = (); }
+    /// # impl LiveConfigurable for Mirror { type Live = bool; }
+    ///
+    /// let update = LiveConfig::<Mirror> { section: "mirror-fork".into(), values: true };
+    /// assert_eq!(update.values_for("mirror-fork"), Some(&true));
+    /// assert_eq!(update.values_for("mirror"), None);
+    /// ```
     pub fn values_for(&self, section: &str) -> Option<&P::Live> {
         (self.section == section).then_some(&self.values)
     }
