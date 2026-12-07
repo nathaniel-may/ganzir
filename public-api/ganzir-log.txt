@@ -1,0 +1,170 @@
+pub mod ganzir_log
+#[non_exhaustive] pub enum ganzir_log::Error
+pub ganzir_log::Error::MapKey
+pub ganzir_log::Error::Reply
+pub ganzir_log::Error::Serialize(alloc::string::String)
+impl core::error::Error for ganzir_log::Error
+impl core::fmt::Display for ganzir_log::Error
+pub fn ganzir_log::Error::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl serde_core::ser::Error for ganzir_log::Error
+pub fn ganzir_log::Error::custom<T: core::fmt::Display>(T) -> Self
+pub enum ganzir_log::Format
+pub ganzir_log::Format::Json
+pub ganzir_log::Format::Text
+pub enum ganzir_log::Key
+pub ganzir_log::Key::Bool(bool)
+pub ganzir_log::Key::Int(i128)
+pub ganzir_log::Key::Str(alloc::borrow::Cow<'static, str>)
+pub ganzir_log::Key::UInt(u128)
+impl core::convert::From<&'static str> for ganzir_log::Key
+pub fn ganzir_log::Key::from(&'static str) -> Self
+pub enum ganzir_log::Kind
+pub ganzir_log::Kind::Cancel
+pub ganzir_log::Kind::Command
+pub ganzir_log::Kind::Fact
+pub ganzir_log::Kind::Late
+pub ganzir_log::Kind::Log
+pub ganzir_log::Kind::Outcome
+pub ganzir_log::Kind::Request
+pub ganzir_log::Kind::Response
+impl ganzir_log::Kind
+pub fn ganzir_log::Kind::glyph(self) -> char
+pub fn ganzir_log::Kind::word(self) -> &'static str
+pub enum ganzir_log::Level
+pub ganzir_log::Level::Debug
+pub ganzir_log::Level::Error
+pub ganzir_log::Level::Info
+pub ganzir_log::Level::Trace
+pub ganzir_log::Level::Warn
+impl ganzir_log::Level
+pub fn ganzir_log::Level::letter(self) -> char
+pub fn ganzir_log::Level::word(self) -> &'static str
+impl core::convert::From<ganzir_log::LogLevel> for ganzir_log::Level
+pub fn ganzir_log::Level::from(ganzir_log::LogLevel) -> Self
+pub enum ganzir_log::LogLevel
+pub ganzir_log::LogLevel::Debug
+pub ganzir_log::LogLevel::Error
+pub ganzir_log::LogLevel::Info
+pub ganzir_log::LogLevel::Warn
+impl core::convert::From<ganzir_log::LogLevel> for ganzir_log::Level
+pub fn ganzir_log::Level::from(ganzir_log::LogLevel) -> Self
+pub enum ganzir_log::Name
+pub ganzir_log::Name::Ident(alloc::borrow::Cow<'static, str>)
+pub ganzir_log::Name::None
+pub ganzir_log::Name::Text(alloc::string::String)
+pub enum ganzir_log::Value
+pub ganzir_log::Value::Bool(bool)
+pub ganzir_log::Value::F32(f32)
+pub ganzir_log::Value::F64(f64)
+pub ganzir_log::Value::Int(i128)
+pub ganzir_log::Value::List(alloc::vec::Vec<ganzir_log::Value>)
+pub ganzir_log::Value::Map(alloc::vec::Vec<(ganzir_log::Key, ganzir_log::Value)>)
+pub ganzir_log::Value::None
+pub ganzir_log::Value::Quoted(alloc::string::String)
+pub ganzir_log::Value::Reply(u64)
+pub ganzir_log::Value::Str(alloc::string::String)
+pub ganzir_log::Value::UInt(u128)
+pub struct ganzir_log::DigestOver
+pub ganzir_log::DigestOver::limit: usize
+pub ganzir_log::DigestOver::seen: alloc::collections::btree::set::BTreeSet<alloc::string::String>
+impl ganzir_log::DigestOver
+pub fn ganzir_log::DigestOver::new(usize) -> Self
+pub struct ganzir_log::DigestReport
+pub ganzir_log::DigestReport::digest: alloc::string::String
+pub ganzir_log::DigestReport::value: alloc::string::String
+pub struct ganzir_log::Head<'a>
+pub ganzir_log::Head::cause: core::option::Option<u64>
+pub ganzir_log::Head::instance: core::option::Option<ganzir_run::InstanceId>
+pub ganzir_log::Head::kind: ganzir_log::Kind
+pub ganzir_log::Head::level: ganzir_log::Level
+pub ganzir_log::Head::plugin: core::option::Option<ganzir_log::PluginRef<'a>>
+pub ganzir_log::Head::rid: core::option::Option<u64>
+pub ganzir_log::Head::seq: core::option::Option<u64>
+pub ganzir_log::Head::time_ms: u64
+pub ganzir_log::Head::took_ms: core::option::Option<u64>
+impl ganzir_log::Head<'_>
+pub fn ganzir_log::Head<'_>::new(u64, ganzir_log::Level, ganzir_log::Kind) -> Self
+pub struct ganzir_log::Log
+impl ganzir_log::Log
+pub fn ganzir_log::Log::new(impl core::convert::Into<alloc::string::String>) -> Self
+impl ganzir::plugin::LogicDefinition for ganzir_log::Log
+pub type ganzir_log::Log::Command = ganzir_log::LogLevels
+pub type ganzir_log::Log::Outcome = ganzir_log::LogLevelsApplied
+pub fn ganzir_log::Log::name() -> alloc::borrow::Cow<'static, str>
+impl ganzir_configurable::Configurable for ganzir_log::Log
+pub type ganzir_log::Log::Config = ganzir_log::LogConfig
+impl ganzir_configurable::LiveConfigurable for ganzir_log::Log
+pub type ganzir_log::Log::Live = ganzir_log::LogLevels
+impl ganzir_configurable::section::SectionSchema for ganzir_log::Log
+pub const ganzir_log::Log::KEYS: &'static [&'static str]
+pub fn ganzir_log::Log::deserialize_section<'de, D: serde_core::de::Deserializer<'de>>(D) -> core::result::Result<(ganzir_log::LogConfig, ganzir_log::LogLevels), <D as serde_core::de::Deserializer>::Error>
+pub fn ganzir_log::Log::restart_changes(&ganzir_log::LogConfig, &ganzir_log::LogConfig, impl core::ops::function::FnMut(&'static str))
+impl<M> ganzir::plugin::Logic<M> for ganzir_log::Log where M: ganzir::message::Messages + ganzir::message::Contains<ganzir_config_live::LiveConfig<Self>> + ganzir::message::Contains<ganzir_log::LogLevelsApplied>
+pub fn ganzir_log::Log::wire(&mut ganzir::plugin::Wiring<'_, Self, M>)
+pub struct ganzir_log::LogConfig
+pub ganzir_log::LogConfig::digest_over: core::option::Option<usize>
+pub ganzir_log::LogConfig::file: core::option::Option<alloc::string::String>
+pub ganzir_log::LogConfig::file_format: ganzir_log::Format
+pub ganzir_log::LogConfig::file_level: ganzir_log::LogLevel
+pub ganzir_log::LogConfig::level: ganzir_log::LogLevel
+pub ganzir_log::LogConfig::stdout: ganzir_log::Format
+impl ganzir_log::LogConfig
+pub fn ganzir_log::LogConfig::levels(&self) -> ganzir_log::LogLevels
+impl core::default::Default for ganzir_log::LogConfig
+pub fn ganzir_log::LogConfig::default() -> Self
+pub struct ganzir_log::LogLevels
+pub ganzir_log::LogLevels::file_level: ganzir_log::LogLevel
+pub ganzir_log::LogLevels::level: ganzir_log::LogLevel
+impl core::default::Default for ganzir_log::LogLevels
+pub fn ganzir_log::LogLevels::default() -> Self
+impl<'de> serde_core::de::Deserialize<'de> for ganzir_log::LogLevels
+pub fn ganzir_log::LogLevels::deserialize<D: serde_core::de::Deserializer<'de>>(D) -> core::result::Result<Self, <D as serde_core::de::Deserializer>::Error>
+pub struct ganzir_log::LogLevelsApplied
+impl ganzir::message::Message for ganzir_log::LogLevelsApplied
+pub type ganzir_log::LogLevelsApplied::Paired = ganzir_log::LogLevelsApplied
+pub const ganzir_log::LogLevelsApplied::KIND: ganzir::message::Kind
+pub const ganzir_log::LogLevelsApplied::NAME: &'static str
+impl ganzir::message::Outcome for ganzir_log::LogLevelsApplied
+pub struct ganzir_log::LogWitness<M, S: ganzir_log::Sink>
+impl<M: ganzir::message::Messages + serde_core::ser::Serialize, S: ganzir_log::Sink> ganzir_log::LogWitness<M, S>
+pub fn ganzir_log::LogWitness<M, S>::for_app<E, P: ganzir_log::AllCommandsSerialize>(&ganzir::app::App<E, M, P>, fn(&M) -> ganzir_log::Level, S) -> Self
+impl<M, S: ganzir_log::Sink> core::ops::drop::Drop for ganzir_log::LogWitness<M, S>
+pub fn ganzir_log::LogWitness<M, S>::drop(&mut self)
+impl<M: ganzir::message::Messages + serde_core::ser::Serialize, S: ganzir_log::Sink> ganzir::driver::Witness<M> for ganzir_log::LogWitness<M, S>
+pub fn ganzir_log::LogWitness<M, S>::chose(&mut self, &ganzir::schedule::ChoicePoint<'_>, usize)
+pub fn ganzir_log::LogWitness<M, S>::commanded<C: core::fmt::Debug + core::any::Any>(&mut self, ganzir::envelope::PluginId, &C)
+pub fn ganzir_log::LogWitness<M, S>::delivered(&mut self, &ganzir::envelope::Envelope<M>)
+pub fn ganzir_log::LogWitness<M, S>::started(&mut self, &ganzir::roster::Start<'_>)
+impl<M: ganzir::message::Messages + serde_core::ser::Serialize, S: ganzir_log::Sink> ganzir_run::RunWitness<M> for ganzir_log::LogWitness<M, S>
+pub fn ganzir_log::LogWitness<M, S>::run_started(&mut self, &ganzir_run::RunStart<'_>)
+pub struct ganzir_log::Payload
+impl ganzir_log::Payload
+pub fn ganzir_log::Payload::adapter_line(impl core::convert::Into<alloc::string::String>, alloc::vec::Vec<(ganzir_log::Key, ganzir_log::Value)>) -> Self
+pub fn ganzir_log::Payload::body(&self) -> &ganzir_log::Value
+pub fn ganzir_log::Payload::from_serialize<T: serde_core::ser::Serialize + ?core::marker::Sized>(&T) -> core::result::Result<Self, ganzir_log::Error>
+pub fn ganzir_log::Payload::name(&self) -> &ganzir_log::Name
+pub fn ganzir_log::Payload::new(ganzir_log::Name, ganzir_log::Value) -> Self
+pub struct ganzir_log::PluginRef<'a>
+pub ganzir_log::PluginRef::name: &'a str
+pub ganzir_log::PluginRef::order: usize
+pub struct ganzir_log::Rendered
+pub ganzir_log::Rendered::line: alloc::string::String
+pub ganzir_log::Rendered::reports: alloc::vec::Vec<ganzir_log::DigestReport>
+pub const ganzir_log::LOG_FORMAT: u32
+pub trait ganzir_log::AllCommandsSerialize: ganzir_log::witness::sealed::Register
+impl ganzir_log::AllCommandsSerialize for ganzir::app::Nil
+impl<X, A, C: serde_core::ser::Serialize + core::any::Any, T: ganzir_log::AllCommandsSerialize> ganzir_log::AllCommandsSerialize for ganzir::app::Cons<X, ganzir::app::Adapted<A>, C, T>
+impl<X, C, T: ganzir_log::AllCommandsSerialize> ganzir_log::AllCommandsSerialize for ganzir::app::Cons<X, (), C, T>
+pub trait ganzir_log::Sink
+pub fn ganzir_log::Sink::deregister(&mut self)
+pub fn ganzir_log::Sink::enabled(&self, ganzir_log::Level) -> bool
+pub fn ganzir_log::Sink::now_ms(&self) -> u64
+pub fn ganzir_log::Sink::register(&mut self, ganzir_run::InstanceId, &[(usize, &str)])
+pub fn ganzir_log::Sink::write(&mut self, &ganzir_log::Head<'_>, &ganzir_log::Payload)
+pub fn ganzir_log::format_from_args<I>(I) -> core::option::Option<ganzir_log::Format> where I: core::iter::traits::collect::IntoIterator, <I as core::iter::traits::collect::IntoIterator>::Item: core::convert::AsRef<str>
+pub fn ganzir_log::format_time(u64) -> alloc::string::String
+pub fn ganzir_log::plugin<A: ganzir::adapter::AdapterFor<ganzir_log::Log>>(A) -> (ganzir_log::Log, A)
+pub fn ganzir_log::render(ganzir_log::Format, &ganzir_log::Head<'_>, &ganzir_log::Payload, core::option::Option<&mut ganzir_log::DigestOver>) -> core::result::Result<ganzir_log::Rendered, ganzir_log::Error>
+pub fn ganzir_log::report_line(ganzir_log::Format, &ganzir_log::Head<'_>, &ganzir_log::DigestReport) -> alloc::string::String
+pub fn ganzir_log::roster_line(ganzir_log::Format, u64, ganzir_run::InstanceId, &[ganzir_log::PluginRef<'_>]) -> alloc::string::String
+pub fn ganzir_log::run_line(ganzir_log::Format, u64, ganzir_run::InstanceId) -> alloc::string::String

@@ -1,0 +1,19 @@
+pub mod ganzir_log_sim
+pub use ganzir_log_sim::LogSink
+pub struct ganzir_log_sim::Capture(_)
+impl ganzir_log_sim::Capture
+pub fn ganzir_log_sim::Capture::lines(&self) -> alloc::vec::Vec<alloc::string::String>
+pub struct ganzir_log_sim::Installed
+impl ganzir_log_sim::Installed
+pub fn ganzir_log_sim::Installed::capture(&self, ganzir_log::format::Format, core::option::Option<usize>) -> (ganzir_log_tokio::LogSink, ganzir_log_sim::Capture)
+pub fn ganzir_log_sim::Installed::capture_with_file(&self, ganzir_log::format::Format, ganzir_log::format::Format, core::option::Option<usize>) -> (ganzir_log_tokio::LogSink, ganzir_log_sim::Capture, ganzir_log_sim::Capture)
+pub fn ganzir_log_sim::Installed::default_capture(&self) -> &ganzir_log_sim::Capture
+pub struct ganzir_log_sim::SimLog(_)
+impl ganzir_log_sim::SimLog
+pub fn ganzir_log_sim::SimLog::new(&ganzir_log_sim::Installed) -> Self
+impl ganzir::adapter::Adapter for ganzir_log_sim::SimLog
+pub type ganzir_log_sim::SimLog::Command = ganzir_log::config::LogLevels
+pub type ganzir_log_sim::SimLog::Ecosystem = ganzir_ecosystem_sim::Sim
+pub type ganzir_log_sim::SimLog::Outcome = ganzir_log::live::LogLevelsApplied
+pub fn ganzir_log_sim::SimLog::execute(&mut self, ganzir_log::config::LogLevels, &mut ganzir_ecosystem_sim::SimCx<ganzir_log::live::LogLevelsApplied>)
+pub fn ganzir_log_sim::install(ganzir_log::config::LogLevels, ganzir_log::format::Format, core::option::Option<usize>) -> ganzir_log_sim::Installed
