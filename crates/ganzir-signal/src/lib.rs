@@ -64,6 +64,7 @@ pub enum SignalCommand {
 
 /// What the signal adapter reports back. Listed in [`messages!`](ganzir_macros::messages)
 /// and delivered only to this plugin.
+// design-basis:ganzir-signal/signal-contract
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub enum SignalOutcome {

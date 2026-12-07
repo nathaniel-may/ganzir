@@ -1,7 +1,7 @@
 ---
 kind: product
 parents: [ganzir-log/follow-a-running-application, ganzir-log/find-out-what-went-wrong, ganzir-log/send-logs-to-existing-tools, ganzir-log/compare-two-runs, ganzir-log/readable-plugins-without-logging-code, ganzir-config/change-settings-while-running]
-related: [plugin-names, witness-command-type, default-plugins, record-and-replay]
+related: [plugin-names, witness-command-type, record-and-replay]
 evidence:
   - claim: line-shape
     tier: test

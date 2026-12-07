@@ -45,10 +45,6 @@ _Avoid_: Ganzir (when meaning the kernel)
 Anything Ganzir ships besides the kernel and the examples, such as runtimes, `ganzir-requests` and plugins. An application may use, replace or ignore each one.
 _Avoid_: built-in, standard library, batteries
 
-**Default plugins**:
-The first-party plugins an application needs to start, run and stop cleanly, integrating with nothing beyond the process. An application starts from them and adds, removes or replaces members. They do not do any work end to end.
-_Avoid_: distribution, prelude, standard library, batteries, base
-
 **Example**:
 An application or plugin in Ganzir that exists to be read and copied, not depended on.
 _Avoid_: template (when meaning a dependency), sample

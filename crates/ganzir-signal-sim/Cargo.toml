@@ -13,6 +13,9 @@ keywords = ["signal", "shutdown", "simulation", "deterministic", "plugin"]
 categories = ["os", "simulation"]
 include.workspace = true
 
+[package.metadata.design-basis]
+uses = ["ganzir-signal"]
+
 [dependencies]
 ganzir.workspace = true
 ganzir-ecosystem-sim.workspace = true

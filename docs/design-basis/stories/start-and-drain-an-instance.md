@@ -22,4 +22,3 @@ An unconditional teardown hook after incomplete setup, or waiting beyond a confi
 - [fair-delivery](../product/fair-delivery.md)
 - [holds-gate-phases](../product/holds-gate-phases.md)
 - [request-lifecycle](../product/request-lifecycle.md)
-- [default-plugins](../product/default-plugins.md)

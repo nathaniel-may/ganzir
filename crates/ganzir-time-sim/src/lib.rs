@@ -92,6 +92,7 @@ use ganzir_time::{Instant, TimeCommand, TimeOutcome, When};
 /// # Examples
 ///
 /// See the [crate example](crate#examples) for firing a timer in virtual time.
+// design-basis:ganzir-time/time-contract
 #[derive(Debug, Default, Clone, Copy)]
 pub struct SimTime;
 

@@ -13,6 +13,9 @@ keywords = ["timer", "clock", "tokio", "time", "plugin"]
 categories = ["date-and-time", "asynchronous"]
 include.workspace = true
 
+[package.metadata.design-basis]
+uses = ["ganzir-time"]
+
 [dependencies]
 ganzir.workspace = true
 ganzir-ecosystem-tokio.workspace = true

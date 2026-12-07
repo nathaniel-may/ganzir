@@ -22,4 +22,3 @@ Reloading plugins inside a running instance; carrying in-memory state across a r
 - [holds-gate-phases](../product/holds-gate-phases.md)
 - [instance-id](../product/instance-id.md)
 - [simulation-replay](../product/simulation-replay.md)
-- [default-plugins](../product/default-plugins.md)

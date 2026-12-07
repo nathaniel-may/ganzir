@@ -96,6 +96,7 @@ use tokio::task::AbortHandle;
 /// # Examples
 ///
 /// See the [crate example](crate#examples) for running a short timer on Tokio.
+// design-basis:ganzir-time/time-contract
 #[derive(Debug, Default)]
 pub struct TokioTime {
     running: Arc<Mutex<Running>>,
