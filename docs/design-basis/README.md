@@ -69,11 +69,18 @@ Cite Markdown with a relative link to the file or heading fragment. In Rust, rus
 
 ## Crate-scoped subtrees
 
-Use `crates/<crate>/docs/design-basis/` for choices that apply to one crate. The checker discovers these subtrees from tracked files. Each subtree holds product and architecture leaves in flat `product/` and `architecture/` directories, with the required sections listed above. Goals, principles, stories, risks and mitigations live in the top-level tree.
+Use `crates/<crate>/docs/design-basis/` for choices that apply to a crate or its family. The checker discovers these subtrees from tracked files. Each subtree holds product and architecture leaves in flat `product/` and `architecture/` directories, with the required sections listed above. Goals, principles, stories, risks and mitigations live in the top-level tree.
 
-A leaf's slug is unique within its crate. Cite it as `design-basis:<crate>/<slug>` or `design-basis:<crate>/<slug>#<claim>`. A bare slug in a citation always names a top-level node. In `parents` and `related`, use bare slugs for top-level nodes and qualified identifiers of the form `<crate>/<slug>` for leaves in the same crate. Each crate leaf needs at least one top-level story, product or principle parent. A crate architecture leaf may also have a top-level goal parent.
+A leaf's slug is unique within its crate. Cite it as `design-basis:<crate>/<slug>` or `design-basis:<crate>/<slug>#<claim>`. A bare slug in a citation always names a top-level node. In `parents` and `related`, use bare slugs for top-level nodes and qualified identifiers of the form `<crate>/<slug>` for crate leaves. Each crate leaf needs at least one top-level story, product or principle parent. A crate architecture leaf may also have a top-level goal parent.
 
-A crate can cite or link to its own leaves and to top-level nodes. Every citation or link to a crate leaf must come from within that crate's directory. Use repository-relative links to leaves. A crate leaf's `related` link to a top-level node is one-way. Related links within a crate still require a reverse link.
+A crate can cite or link to its own leaves and to top-level nodes. A family of crates can use one subtree. Each sibling opts in through its own `Cargo.toml`.
+
+```toml
+[package.metadata.design-basis]
+uses = ["ganzir-config"]
+```
+
+`uses` lists other workspace crates by package name. Each listed crate must have a subtree and can cite its own leaves without a declaration. Citations, links and qualified `parents` or `related` references to those leaves are allowed within the declaring crate's directory. Use repository-relative links to leaves. A crate leaf's `related` link to a top-level node or another crate's leaf can be one-way. Related links within a crate require a reverse link.
 
 Use the top-level [glossary](glossary.md) and define terms specific to one crate in that crate's leaves. An evidence `at:` path can point anywhere in the repository. A choice that binds every plugin belongs in a top-level principle and requires a maintainer's decision.
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check links, rules and evidence in the repository's design basis."""
 
-from collections import Counter
+from collections import Counter, defaultdict
 from graphlib import CycleError, TopologicalSorter
 from html.parser import HTMLParser
 import json
@@ -184,6 +184,53 @@ def group_entries(name, source):
 def tracked_paths():
     names = subprocess.check_output(["git", "-C", ROOT, "ls-files", "-z"]).decode()
     return [ROOT / name for name in names.split("\0") if name]
+
+
+def crate_subtree_users(paths, subtrees, report):
+    """Map each subtree directory to the workspace crates that list it in uses."""
+    try:
+        result = subprocess.run(
+            ["cargo", "metadata", "--no-deps", "--offline", "--format-version", "1"],
+            cwd=ROOT, capture_output=True, text=True, check=True,
+        )
+    except subprocess.CalledProcessError as error:
+        report(ROOT / "Cargo.toml", f"could not read Cargo workspace metadata\n{error.stderr.strip()}")
+        return {}
+    except OSError as error:
+        report(ROOT / "Cargo.toml", f"could not run Cargo metadata: {error}")
+        return {}
+
+    metadata = json.loads(result.stdout)
+    members = set(metadata["workspace_members"])
+    tracked = set(paths)
+    packages = {}
+    for package in metadata["packages"]:
+        path = Path(package["manifest_path"])
+        if package["id"] in members and path in tracked and path.parent != ROOT:
+            packages[package["name"]] = path, package["metadata"]
+
+    users = defaultdict(set)
+    for name, (path, package_metadata) in packages.items():
+        if not isinstance(package_metadata, dict) or "design-basis" not in package_metadata:
+            continue
+        design_basis = package_metadata["design-basis"]
+        if not isinstance(design_basis, dict):
+            report(path, "package.metadata.design-basis must be a table")
+            continue
+        uses = design_basis.get("uses", [])
+        if not isinstance(uses, list) or not all(isinstance(owner, str) for owner in uses):
+            report(path, "package.metadata.design-basis.uses must be a list of workspace crate names")
+            continue
+        for owner in uses:
+            if owner == name:
+                report(path, f"package.metadata.design-basis.uses cannot name its own crate {name!r}")
+            elif owner not in packages:
+                report(path, f"package.metadata.design-basis.uses names unknown workspace crate {owner!r}")
+            elif packages[owner][0].parent not in subtrees:
+                report(path, f"package.metadata.design-basis.uses names crate {owner!r} without a subtree")
+            else:
+                users[packages[owner][0].parent].add(path.parent)
+    return users
 
 
 def sections(text):
@@ -398,16 +445,27 @@ def main():
     crate_locations = {
         path: slug for (path, _), slug in locations.items() if "/" in slug
     }
+    subtree_users = crate_subtree_users(
+        paths,
+        {ROOT / "crates" / slug.split("/", 1)[0] for slug in crate_locations.values()},
+        report,
+    )
 
     def can_reference(path, dest):
         crate, separator, _ = dest.partition("/")
-        if separator and dest in nodes and not path.is_relative_to(ROOT / "crates" / crate):
-            if (path, dest) not in forbidden:
-                target = nodes[dest][0].relative_to(ROOT)
-                report(path, f"cannot reference crate node {dest} in {target} from outside crates/{crate}/")
-                forbidden.add((path, dest))
-            return False
-        return True
+        if not separator or dest not in nodes:
+            return True
+        owner = ROOT / "crates" / crate
+        if path.is_relative_to(owner) or any(
+            path.is_relative_to(user) for user in subtree_users.get(owner, ())
+        ):
+            return True
+        if (path, dest) not in forbidden:
+            target = nodes[dest][0].relative_to(ROOT)
+            report(path, f"cannot reference crate node {dest} in {target} from outside crates/{crate}/"
+                         f" without listing that crate in package.metadata.design-basis.uses")
+            forbidden.add((path, dest))
+        return False
 
     def resolve_node_links(path, slug, field, links):
         destinations = []
@@ -447,17 +505,17 @@ def main():
         for dest in parents:
             if not can_reference(path, dest):
                 continue
-            same_crate = separator and dest.startswith(f"{crate}/")
-            if dest == slug or dest not in nodes or (not same_crate and kinds[dest] not in allowed):
+            crate_parent = "/" in dest
+            if dest == slug or dest not in nodes or (not crate_parent and kinds[dest] not in allowed):
                 report(path, f"invalid parent {slug} -> {dest}")
-            elif same_crate:
+            elif crate_parent:
                 crate_parents.add(slug, dest)
         for dest in related:
             if not can_reference(path, dest):
                 continue
             if dest == slug or dest not in nodes:
                 report(path, f"invalid related link {slug} -> {dest}")
-            elif (not separator or "/" in dest) and slug not in nodes[dest][2]:
+            elif (not separator or dest.startswith(f"{crate}/")) and slug not in nodes[dest][2]:
                 report(path, f"related link {slug} -> {dest} has no reverse")
 
     try:
