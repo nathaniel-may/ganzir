@@ -1,7 +1,7 @@
 ---
 kind: product
 parents: [compose-an-application, start-and-drain-an-instance]
-related: [config-contract, live-config-contract, secrets-from-commands]
+related: [ganzir-config/config-contract, ganzir-config/live-config-contract, ganzir-config/secrets-from-commands]
 evidence:
   - claim: optional-file
     tier: test
@@ -17,7 +17,7 @@ evidence:
 
 ## Scope
 
-Covers the first-party TOML loader and its section declarations.
+Covers the TOML loader in `ganzir-config` and the section declarations in `ganzir-configurable`.
 
 ## Decision
 
@@ -49,5 +49,5 @@ Does the declared schema fill in a defaulted field and report a misspelled key a
 
 ## Evidence
 
-- **Optional file** (test). An absent file supplies driver and registered section defaults. [Source](../../../crates/ganzir-config/src/typed/tests.rs)
-- **Unknown key** (test). A misspelled defaulted key produces a load error. [Source](../../../crates/ganzir-config/src/typed/tests.rs)
+- **Optional file** (test). An absent file supplies driver and registered section defaults. [Source](../../../src/typed/tests.rs)
+- **Unknown key** (test). A misspelled defaulted key produces a load error. [Source](../../../src/typed/tests.rs)

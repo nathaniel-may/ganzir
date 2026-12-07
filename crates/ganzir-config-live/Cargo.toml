@@ -13,6 +13,9 @@ keywords = ["configuration", "reload", "plugin", "no-std"]
 categories = ["config", "no-std"]
 include.workspace = true
 
+[package.metadata.design-basis]
+uses = ["ganzir-config"]
+
 [features]
 serde = ["dep:serde", "ganzir/serde", "ganzir-configurable/serde"]
 

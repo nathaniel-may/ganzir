@@ -1,7 +1,7 @@
 ---
 kind: product
 parents: [replace-a-component, record-and-replay, start-and-drain-an-instance]
-related: [config-file, default-plugins, live-config-contract]
+related: [ganzir-config/config-file, default-plugins, ganzir-config/live-config-contract]
 evidence:
   - claim: loaded-defaults
     tier: test
@@ -17,7 +17,7 @@ evidence:
 
 ## Scope
 
-Covers bootstrap config staging by the first-party loader and components that replace it.
+Covers bootstrap config staging with the `ganzir-config` loader.
 
 ## Decision
 
@@ -25,12 +25,11 @@ The application loads bootstrap config before Building and gives each plugin its
 
 ## Not promised
 
-- A common file format or loader API across replacements.
-- Live updates from a replacement that supplies only bootstrap config.
+- Live updates from bootstrap loading alone.
 
 ## Stability
 
-The constructor boundary and effective bootstrap config supplied to the Witness are part of the replacement contract. Applications choose their loader and its format.
+The constructor boundary and the effective bootstrap config supplied to the Witness are part of the `ganzir-config` startup contract.
 
 ## Rejected
 
@@ -47,5 +46,5 @@ Can the loader supply typed constructor inputs and the effective bootstrap confi
 
 ## Evidence
 
-- **Loaded defaults** (test). Driver and section getters return their declared defaults without a file. [Source](../../../crates/ganzir-config/src/typed/tests.rs)
-- **Effective config** (test). Snapshot Debug includes every section and unresolved reference without executing commands. [Source](../../../crates/ganzir-config/src/typed/tests.rs)
+- **Loaded defaults** (test). Driver and section getters return their declared defaults without a file. [Source](../../../src/typed/tests.rs)
+- **Effective config** (test). Snapshot Debug includes every section and unresolved reference without executing commands. [Source](../../../src/typed/tests.rs)

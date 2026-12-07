@@ -1,5 +1,5 @@
 //! [`SecretRef`]: how a config names a secret without holding it
-//! (design-basis:plugins-are-trusted, design-basis:secrets-from-commands).
+//! (design-basis:plugins-are-trusted, design-basis:ganzir-config/secrets-from-commands).
 
 use alloc::string::String;
 
@@ -30,7 +30,7 @@ const HOW_TO_GIVE_ONE: &str = "a secret is given as a reference, \
 ///
 /// At startup, `ganzir-config`'s `ResolveSecret::resolve` can run the command
 /// and return a redacting `Secret<T>` for the Adapter that needs it
-/// (design-basis:secrets-from-commands). A reload compares the command text
+/// (design-basis:ganzir-config/secrets-from-commands). A reload compares the command text
 /// without executing it. Declare references under restart-only keys in
 /// [`Configurable::Config`](crate::Configurable::Config) so that a changed
 /// reference yields a restart location. The loader treats an entire key as

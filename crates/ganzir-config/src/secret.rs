@@ -1,6 +1,6 @@
 //! Resolving a [`SecretRef`] where the secret is used, into a [`Secret`]
 //! that keeps its value out of everything that persists (design-basis:plugins-are-trusted,
-//! design-basis:secrets-from-commands).
+//! design-basis:ganzir-config/secrets-from-commands).
 
 use std::fmt;
 use std::io;

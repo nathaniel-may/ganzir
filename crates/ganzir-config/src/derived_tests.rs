@@ -1,4 +1,4 @@
-//! Derived values (design-basis:secrets-from-commands): parsed as a `Derived<T>`, never run by the
+//! Derived values (design-basis:ganzir-config/secrets-from-commands): parsed as a `Derived<T>`, never run by the
 //! loader, and resolved where they are used.
 #![allow(
     clippy::unwrap_used,

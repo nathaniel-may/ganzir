@@ -1,4 +1,4 @@
-//! Secret references (design-basis:secrets-from-commands): parsed as a `SecretRef`, never resolved
+//! Secret references (design-basis:ganzir-config/secrets-from-commands): parsed as a `SecretRef`, never resolved
 //! by the loader, and resolved where they are used into a `Secret<T>`. And
 //! a reload's rejection, which carries only locations.
 #![allow(

@@ -1,5 +1,5 @@
 //! The typed loader: declared sections, composed in `main`, loaded into one
-//! typed [`Snapshot`] (design-basis:config-file).
+//! typed [`Snapshot`] (design-basis:ganzir-config/config-file).
 //!
 //! A plugin declares its section once with
 //! [`config_section!`](crate::config_section): each top-level key, its TOML
@@ -80,8 +80,8 @@
 //!   and array indices), never by its dotted rendering, so the quoted key
 //!   `'a.b'` and the key `b` of the table `a` are different keys.
 //! - **Defaults are applied while loading**, so the snapshot holds only
-//!   the values that will run (design-basis:config-contract).
-//! - **Loading runs nothing** (design-basis:secrets-from-commands). A [`SecretRef`](crate::SecretRef)
+//!   the values that will run (design-basis:ganzir-config/config-contract).
+//! - **Loading runs nothing** (design-basis:ganzir-config/secrets-from-commands). A [`SecretRef`](crate::SecretRef)
 //!   or [`Derived<T>`](crate::Derived) field holds its command, and is
 //!   resolved where it is used.
 //!
@@ -91,7 +91,7 @@
 //! reference or derived value as its command, so `main` passes it to the
 //! runtime for its `RunWitness` (design-basis:instance-id).
 //!
-//! Only named-table sections can be declared (design-basis:config-file): there is no
+//! Only named-table sections can be declared (design-basis:ganzir-config/config-file): there is no
 //! `#[serde(flatten)]` and no section whose root is an array.
 //!
 //! # Assembling and reloading

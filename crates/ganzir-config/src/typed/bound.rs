@@ -2,7 +2,7 @@
 //!
 //! Use [`Startup::assemble`] to build Adapters from typed bootstrap config.
 //! The resulting [`BoundFile`] retains the startup baseline and compares each
-//! subsequent revision with the last one it accepted (design-basis:live-config-contract).
+//! subsequent revision with the last one it accepted (design-basis:ganzir-config/live-config-contract).
 
 use std::collections::BTreeSet;
 use std::fmt::{self, Debug};
@@ -350,7 +350,7 @@ impl<E, R: Routes> Startup<E, R> {
     /// [`ResolveSecret::resolve`](crate::ResolveSecret::resolve) and each
     /// [`Derived<T>`](crate::Derived) with
     /// [`ResolveDerived::resolve`](crate::ResolveDerived::resolve) for the
-    /// adapter that needs it (design-basis:secrets-from-commands), so a failed command is a failed
+    /// adapter that needs it (design-basis:ganzir-config/secrets-from-commands), so a failed command is a failed
     /// startup, never a running adapter's problem.
     ///
     /// # Errors
@@ -373,7 +373,7 @@ impl<E, R: Routes> Startup<E, R> {
 }
 
 /// The one reloader for the config file: the last accepted revision, as
-/// its baseline, and the registrations it routes changes to (design-basis:live-config-contract).
+/// its baseline, and the registrations it routes changes to (design-basis:ganzir-config/live-config-contract).
 ///
 /// Only a successful [`Startup::assemble`] returns one, holding the startup
 /// revision as its first baseline. An adapter can move it to a watcher thread

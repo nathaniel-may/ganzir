@@ -1,7 +1,7 @@
 ---
 kind: product
 parents: [compose-an-application, record-and-replay]
-related: [config-file, live-config-contract]
+related: [ganzir-config/config-file, ganzir-config/live-config-contract]
 evidence:
   - claim: redacted-value
     tier: test
@@ -17,7 +17,7 @@ evidence:
 
 ## Scope
 
-Covers first-party reference parsing, explicit startup resolution and live reloads.
+Covers reference parsing in `ganzir-configurable` and startup resolution and reloads in `ganzir-config`.
 
 ## Decision
 
@@ -52,5 +52,5 @@ Could first-party parsing, recording, reload or reporting of a secret resolution
 
 ## Evidence
 
-- **Redacted value** (test). Debug redacts the resolved secret. [Source](../../../crates/ganzir-config/src/secret_tests.rs)
-- **Inert reload** (test). Startup resolves references once and reloads execute neither command. [Source](../../../crates/ganzir-config/src/typed/bound_tests.rs)
+- **Redacted value** (test). Debug redacts the resolved secret. [Source](../../../src/secret_tests.rs)
+- **Inert reload** (test). Startup resolves references once and reloads execute neither command. [Source](../../../src/typed/bound_tests.rs)

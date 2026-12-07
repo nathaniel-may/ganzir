@@ -1,5 +1,5 @@
 //! The config plugin: edits to the application's config file while it runs
-//! become Facts (design-basis:live-config-contract).
+//! become Facts (design-basis:ganzir-config/live-config-contract).
 //!
 //! Startup config never comes from here: `main` loads it with
 //! `ganzir-config` and passes each plugin its section through its
@@ -17,7 +17,7 @@
 //! No plugin needs this one to start (design-basis:admission): without it a
 //! application runs on its startup config, and live values never change. Its
 //! Facts never arrive during Starting, since it starts watching only once
-//! the application has Started (design-basis:live-config-contract).
+//! the application has Started (design-basis:ganzir-config/live-config-contract).
 //!
 //! Register declared sections with `ganzir-config`'s typed loader, then
 //! load and assemble startup in `main`. Give the resulting bound file to

@@ -1,5 +1,5 @@
 //! Resolving a [`Derived`] where its value is used: running its command
-//! and parsing what it prints (design-basis:secrets-from-commands).
+//! and parsing what it prints (design-basis:ganzir-config/secrets-from-commands).
 
 use std::fmt;
 use std::io;

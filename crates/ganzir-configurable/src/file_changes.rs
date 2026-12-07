@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 
 /// What one accepted revision of the config file changed, compared with
 /// the one before it by the typed values' own `Eq`, defaults applied
-/// (design-basis:live-config-contract).
+/// (design-basis:ganzir-config/live-config-contract).
 ///
 /// Each changed live section builds an application update of type `U`
 /// from the section name and its current live values. Changes to

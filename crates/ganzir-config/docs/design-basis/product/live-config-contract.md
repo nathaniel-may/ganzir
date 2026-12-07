@@ -1,7 +1,7 @@
 ---
 kind: product
 parents: [replace-a-component, connect-a-plugin-to-the-outside-world, start-and-drain-an-instance]
-related: [config-contract, config-file, default-plugins, secrets-from-commands]
+related: [ganzir-config/config-contract, ganzir-config/config-file, default-plugins, ganzir-config/secrets-from-commands]
 evidence:
   - claim: rejected-baseline
     tier: test
@@ -25,7 +25,7 @@ evidence:
 
 ## Scope
 
-Covers the optional live config plugin, its Adapters, and replacements using the same Facts.
+Covers `ganzir-config-live` and its simulation and Tokio Adapters.
 
 ## Decision
 
@@ -60,7 +60,7 @@ Does every accepted change produce the appropriate typed update or restart locat
 
 ## Evidence
 
-- **Rejected baseline** (test). Unreadable and malformed revisions preserve the last valid baseline. [Source](../../../crates/ganzir-config/src/typed/bound_tests.rs)
-- **Distinct rejection** (test). A successful revision clears suppression of repeated reasons. [Source](../../../crates/ganzir-config-live/src/file.rs)
-- **Watch lifecycle** (test). Started and Stopping bound when file changes can be reported. [Source](../../../crates/ganzir-config-live/src/file.rs)
-- **Tokio edit** (test). A watched file edit reaches the application as live and restart Facts. [Source](../../../crates/ganzir-config-live-tokio/tests/tokio.rs)
+- **Rejected baseline** (test). Unreadable and malformed revisions preserve the last valid baseline. [Source](../../../src/typed/bound_tests.rs)
+- **Distinct rejection** (test). A successful revision clears suppression of repeated reasons. [Source](../../../../ganzir-config-live/src/file.rs)
+- **Watch lifecycle** (test). Started and Stopping bound when file changes can be reported. [Source](../../../../ganzir-config-live/src/file.rs)
+- **Tokio edit** (test). A watched file edit reaches the application as live and restart Facts. [Source](../../../../ganzir-config-live-tokio/tests/tokio.rs)

@@ -14,7 +14,7 @@
 /// same contract, and `ganzir-config`'s typed loader still refuses one
 /// whose [`KEYS`](Self::KEYS) names a key twice.
 ///
-/// Both halves are `Eq` (design-basis:config-file): `Live` always is, and this trait
+/// Both halves are `Eq` (design-basis:ganzir-config/config-file): `Live` always is, and this trait
 /// requires it of `Config` too, so a section written by hand can't hold an
 /// `f64` either.
 ///

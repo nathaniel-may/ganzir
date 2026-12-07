@@ -1,5 +1,5 @@
 //! The [`Configurable`] trait: how a plugin says it takes config
-//! (design-basis:config-file).
+//! (design-basis:ganzir-config/config-file).
 //!
 //! This crate holds only what a plugin's config needs, so a plugin's pure
 //! logic crate can implement it and stay `no_std`: it needs this crate and
@@ -11,7 +11,7 @@
 //! A secret, such as a token, is a [`SecretRef`] field. The user gives it in
 //! the file as a secret reference, `{ secret = "<command>" }`, and loading
 //! the config runs nothing: the secret is resolved once, at startup, where
-//! it is used (design-basis:secrets-from-commands).
+//! it is used (design-basis:ganzir-config/secrets-from-commands).
 //!
 //! A value a command prints that isn't secret, such as a port, is a
 //! [`Derived<T>`](Derived) field, given as `{ command = "<command>" }`.
@@ -31,7 +31,7 @@
 //! macro generates the plugin's `Config` and `Live` types, under names the
 //! plugin chooses (or [`NoLive`] if there is no `live` struct), and implements [`Configurable`], [`LiveConfigurable`]
 //! and [`SectionSchema`] for it, so `ganzir-config`'s typed loader reads
-//! the section whole (design-basis:config-file). Each key has exactly one owner, live or
+//! the section whole (design-basis:ganzir-config/config-file). Each key has exactly one owner, live or
 //! restart-only is decided per top-level key as declared, only named
 //! tables can be declared, and every field type is `Eq`; the macro's docs
 //! give the rules in full.

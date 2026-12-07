@@ -1,5 +1,5 @@
 //! [`Derived`]: a config value a command prints, named by the command and
-//! run where it is used (design-basis:secrets-from-commands).
+//! run where it is used (design-basis:ganzir-config/secrets-from-commands).
 
 use alloc::string::String;
 use core::fmt;

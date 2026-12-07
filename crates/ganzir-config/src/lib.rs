@@ -1,4 +1,4 @@
-//! Loads an application's optional TOML config once, in `main` (design-basis:config-file).
+//! Loads an application's optional TOML config once, in `main` (design-basis:ganzir-config/config-file).
 //!
 //! An application can start without a config file when all registered fields
 //! have defaults. An optional file supplies overrides and required fields. `main` names the plugins
@@ -29,7 +29,7 @@
 //! # The stages: read, parse, assemble, run
 //!
 //! The typed loader takes the file through four stages, each returning a
-//! type that rules out what it checked (design-basis:config-file):
+//! type that rules out what it checked (design-basis:ganzir-config/config-file):
 //!
 //! 1. **Read.** [`Document::read`] reads one revision of the file, once.
 //!    Every later stage works from that one revision, so two reads can't be
@@ -149,7 +149,7 @@
 //! # Secrets
 //!
 //! Use a secret reference for a credential supplied by a command
-//! (design-basis:secrets-from-commands). The loaded snapshot records the
+//! (design-basis:ganzir-config/secrets-from-commands). The loaded snapshot records the
 //! command text as supplied. Keep sensitive literals in the referenced source.
 //!
 //! ```toml
@@ -290,7 +290,7 @@ impl Document {
 /// and exit. An unknown section or key is data. A missing field or an
 /// invalid value carries its section, the path as far as it is known, and
 /// serde's own message, which names the key; the loader never parses that
-/// message, since serde does not guarantee its wording (design-basis:config-file). A string
+/// message, since serde does not guarantee its wording (design-basis:ganzir-config/config-file). A string
 /// value it quotes from the file is scrubbed, and a parse error leaves out
 /// the line itself.
 ///
