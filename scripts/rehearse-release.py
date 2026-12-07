@@ -79,10 +79,12 @@ CI_COMMANDS = {
         'RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps',
         "cargo build --target thumbv7em-none-eabi -p ganzir -p ganzir-macros -p ganzir-requests"
         " -p ganzir-run -p ganzir-ecosystem-sim -p ganzir-sim -p ganzir-time -p ganzir-signal"
-        " -p ganzir-time-sim -p ganzir-signal-sim",
+        " -p ganzir-time-sim -p ganzir-signal-sim"
+        " -p ganzir-configurable -p ganzir-config-live",
         "cargo build --target thumbv7em-none-eabi -p ganzir --features serde",
         "cargo test -p ganzir --features serde",
-        "cargo build --target thumbv7em-none-eabi -p ganzir-time -p ganzir-signal --features serde",
+        "cargo build --target thumbv7em-none-eabi -p ganzir-time -p ganzir-signal"
+        " -p ganzir-configurable -p ganzir-config-live --features serde",
         "cargo test -p ganzir-time -p ganzir-signal --features serde",
     ),
     "verus": (
