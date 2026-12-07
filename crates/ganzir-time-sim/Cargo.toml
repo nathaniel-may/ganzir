@@ -13,6 +13,9 @@ keywords = ["timer", "clock", "virtual-time", "simulation", "deterministic"]
 categories = ["date-and-time", "simulation"]
 include.workspace = true
 
+[package.metadata.design-basis]
+uses = ["ganzir-time"]
+
 [dependencies]
 ganzir.workspace = true
 ganzir-ecosystem-sim.workspace = true

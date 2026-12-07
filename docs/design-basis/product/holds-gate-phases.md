@@ -1,7 +1,7 @@
 ---
 kind: product
 parents: [start-and-drain-an-instance, write-and-test-a-plugin, add-a-runtime, restart-itself]
-related: [lifecycle-deadlines, kernel-verification, request-lifecycle, default-plugins, fair-delivery]
+related: [lifecycle-deadlines, kernel-verification, request-lifecycle, fair-delivery]
 evidence:
   - claim: startup-gate
     tier: ci
@@ -62,7 +62,7 @@ Misuse surfaces as follows. A Hold that is never released holds its phase until 
 1. Finish work that fits the remaining budget or costs nothing to finish. Respond with the protocol's Response when the result exists.
 2. Stop work that will not finish in time. Once its adapter confirms the stop, close each such Request with `out.stopped(reply)`, under a Hold that lasts until the last confirmation.
 3. Refuse new work that belongs to the stopping instance. Send a terminal answer without starting the work.
-4. Continue serving cleanup Requests. A grace timer requested during Stopping under a Hold must fire so the requester can finish cleanup.
+4. Continue serving cleanup Requests during Stopping so a requester holding the phase can finish cleanup.
 
 A requester releases any waiting Hold from its `Answer` handler, including the `Canceled` arm.
 

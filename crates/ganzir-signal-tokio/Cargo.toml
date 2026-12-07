@@ -13,6 +13,9 @@ keywords = ["signal", "shutdown", "sigterm", "ctrl-c", "tokio"]
 categories = ["os", "asynchronous"]
 include.workspace = true
 
+[package.metadata.design-basis]
+uses = ["ganzir-signal"]
+
 [dependencies]
 ganzir.workspace = true
 ganzir-ecosystem-tokio.workspace = true

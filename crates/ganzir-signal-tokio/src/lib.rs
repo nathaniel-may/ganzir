@@ -53,6 +53,7 @@ use ganzir_signal::{SignalCommand, SignalOutcome};
 /// # Examples
 ///
 /// See the [crate example](crate#examples) for listening for process signals.
+// design-basis:ganzir-signal/signal-contract
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct TokioSignal;
 

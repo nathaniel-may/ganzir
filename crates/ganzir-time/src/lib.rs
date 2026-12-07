@@ -123,7 +123,7 @@ pub struct TimeIs {
 ///   timer fires or Stopping's deadline passes, whichever comes first.
 ///
 /// To learn the current time later on, ask for [`When::After(0)`](When::After).
-// design-basis:default-plugins, design-basis:request-lifecycle, design-basis:request-lifecycle#one-terminal-answer, design-basis:holds-gate-phases#stopping-drain
+// design-basis:ganzir-time/time-contract, design-basis:request-lifecycle, design-basis:request-lifecycle#one-terminal-answer, design-basis:holds-gate-phases#stopping-drain
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct TimerRequested {
@@ -143,7 +143,7 @@ pub struct TimerFired {
 ///
 /// It belongs to the adapter boundary, not the plugin's protocol, and may
 /// change in any release.
-// design-basis:default-plugins
+// design-basis:ganzir-time/time-contract
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub enum TimeCommand {
@@ -174,7 +174,7 @@ pub enum TimeCommand {
 ///
 /// It belongs to the adapter boundary: its contents may change in any
 /// release, but its name, as the application's enum lists it, does not.
-// design-basis:default-plugins
+// design-basis:ganzir-time/time-contract
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub enum TimeOutcome {

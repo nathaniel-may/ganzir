@@ -8,7 +8,7 @@ Before a design decision or a docs change, read and use the [design basis](docs/
 
 - The kernel provides the mechanism and expressive power that independent plugins and runtimes need. Apply [kernel admission](docs/design-basis/principles.md#admission) to new kernel API and update its [complexity budget](crates/ganzir/COMPLEXITY-BUDGET.md).
 - A first-party crate is optional and replaceable through a documented boundary. Plugins preserve observable protocols, runtimes drive an App and honor the runtime contract, and Ecosystems define interfaces shared by adapters and runtimes. Macros expand to trait impls and test kits use public APIs. Extension methods that need only public API can live in first-party crates.
-- The default plugins support starting, running and stopping with only the process. External work integrations belong in examples or application code. Examples are meant to read and copy.
+- Ganzir ships first-party plugins for starting, running and stopping with only the process. External work integrations belong in examples or application code. Examples are meant to read and copy.
 
 ## Rust
 

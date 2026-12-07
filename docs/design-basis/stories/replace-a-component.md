@@ -21,4 +21,3 @@ Depending on another component's implementation detail or using an adapter acros
 
 - [simulation-replay](../product/simulation-replay.md)
 - [public-api-components](../product/public-api-components.md)
-- [default-plugins](../product/default-plugins.md)

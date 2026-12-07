@@ -45,6 +45,7 @@ use ganzir_signal::{SignalCommand, SignalOutcome};
 /// # Examples
 ///
 /// See the [crate example](crate#examples) for scheduling a simulated signal.
+// design-basis:ganzir-signal/signal-contract
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct SimSignal {
     /// When the signal arrives, or `None` for never. A time that has
