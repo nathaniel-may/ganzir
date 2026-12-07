@@ -87,8 +87,8 @@ CI_COMMANDS = {
         "cargo build --target thumbv7em-none-eabi -p ganzir --features serde",
         "cargo test -p ganzir --features serde",
         "cargo build --target thumbv7em-none-eabi -p ganzir-time -p ganzir-signal"
-        " -p ganzir-configurable -p ganzir-config-live --features serde",
-        "cargo test -p ganzir-time -p ganzir-signal --features serde",
+        " -p ganzir-configurable -p ganzir-config-live -p ganzir-plugin-template --features serde",
+        "cargo test -p ganzir-time -p ganzir-signal -p ganzir-plugin-template --features serde",
     ),
     "verus": (
         INSTALL_RUST,

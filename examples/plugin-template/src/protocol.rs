@@ -2,8 +2,8 @@
 //!
 //! Application authors can import these types from the crate root.
 //! Keep this module dependent on the kernel and macros so another
-//! implementation can share the protocol. The default `serde` feature
-//! lets a log Witness serialize Messages and Commands.
+//! implementation can share the protocol. Enable the `serde` feature to
+//! let a log Witness serialize Messages and Commands.
 
 use ganzir::{Reply, RequestId};
 

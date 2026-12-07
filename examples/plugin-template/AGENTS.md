@@ -71,10 +71,11 @@ Use the [design basis](../../docs/design-basis/README.md) and its
 
 ## Logging
 
-- The default `serde` feature serializes the template's Messages and
-  Commands. Derive `serde::Serialize` on the application's Message enum too.
-  The `ganzir-log` Witness records deliveries and Commands without plugin
-  log calls. [Log Witness rustdoc](https://docs.rs/ganzir-log/latest/ganzir_log/struct.LogWitness.html)
+- Keep `serde` opt-in so applications can use the plugin without a
+  serialization dependency. Derive `serde::Serialize` on Messages and
+  Commands when the feature is enabled. Derive it on the application's
+  Message enum when wiring the `ganzir-log` Witness to render deliveries
+  and Commands. [Log Witness rustdoc](https://docs.rs/ganzir-log/latest/ganzir_log/struct.LogWitness.html)
 - Use `tracing` for additional adapter diagnostics. Record primitives as
   typed fields and use `%` for display values. The `?` formatter writes
   quoted Debug text. Keep secret values out of serialized payloads and

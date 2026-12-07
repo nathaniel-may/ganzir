@@ -6,8 +6,9 @@ open work under a Hold during Stopping. A simulation adapter and tests show
 how the protocol behaves without I/O.
 
 From the Ganzir repository root, run `cargo test -p ganzir-plugin-template`.
-The default `serde` feature exercises the protocol with Ganzir's log Witness.
-Use `--no-default-features` to test the plugin without serialization.
+Keep `serde` opt-in so applications can use the plugin without pulling in
+serialization. Add `--features serde` to test how Ganzir's log Witness
+renders the template's Messages and Commands.
 
 ## Copy the plugin
 
