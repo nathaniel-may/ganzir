@@ -7,7 +7,7 @@ evidence: []
 
 # Use a service that needs a secret
 
-Someone wants their application to talk to a service that requires an authentication secret, such as an API token or a password. They want to keep the secret out of logs, error messages, recordings and files they commit. Anything that leaks there can be stolen.
+Someone wants a plugin to talk to a service that requires an authentication secret, such as an API token or a password. They want to keep the secret out of logs, error messages, recordings and files they commit. Anything that leaks there can be stolen.
 
 ## Scope
 
