@@ -18,15 +18,15 @@ goals.md (ranked; + non-goals)
 Beside the tree: glossary.md, exceptions.md. Outside it are the repository README with the release policy, AGENTS.md with working instructions and where a change belongs, CONTRIBUTING.md with how to reach the maintainer, and the code's API docs and tests.
 ```
 
-Place a new node by what it records. A need is a story, and a shape that application and library authors design against is a product leaf. A rule for how to build is a principle, and a decision about how it is built is an architecture leaf. A risk belongs to a tier, and what handles it is a mitigation. A node's parents come from the level above it in its own branch. An architecture leaf or a story may also take a goal directly. Use `related` for a link across branches. The design-basis checker enforces these parent kinds.
+Place a new node by what it records. A story records a need. A product leaf records a shape decision that the people in its parent stories rely on. A rule for how to build is a principle, and a decision about how it is built is an architecture leaf. A risk belongs to a tier, and what handles it is a mitigation. A node's parents come from the level above it in its own branch. An architecture leaf or a story may also take a goal directly. Use `related` for a link across branches. The design-basis checker enforces these parent kinds.
 
 | Kind | Parents | What it holds |
 | --- | --- | --- |
 | [Goals](goals.md) | none | Ranked outcomes set by the maintainers, each with a statement, Scope, Test and Cases. Evidence supports shipped claims on the leaves. The file also lists Non-goals. |
 | [Principles](principles.md) | goals | Ranked buckets of rules, each with a statement, Scope, Test and Cases. The file also lists Non-principles. |
-| Stories | goals or principles | A library author's or application author's need, its Scope, Unsupported shapes, and links to the Product leaves it needs. A product leaf that no story needs is a candidate for deletion. |
+| Stories | goals or principles | A need, its Scope, Unsupported shapes, and links to the Product leaves it needs. Top-level stories serve library authors and application authors. A crate story may describe anyone the crate serves, such as someone running an application or configuring a plugin. A product leaf that no story needs is a candidate for deletion. |
 | Architecture | goals or principles | A statement, Scope, Test, Cases, Rejected alternatives worth remembering, and Evidence paired with claims. Record any trade, scoped inversion or pending issue on the affected leaf. |
-| Product | stories | A shape decision for the application and library authors in its parent stories, in these sections: Scope; Decision, the shape stated as a promise to the people in its parent stories, saying where a misuse surfaces (a compile error, Preflight, a `Miswired` exit at run time, or a hang); Not promised, what those authors can observe but must not rely on; Stability, what a release may not change without a [breaking change](glossary.md) and what any release may change. Every promise a product leaf's Decision makes, including the claims under it, holds across releases, so changing one is a breaking change. Any release may change what Not promised lists. Moving where a misuse surfaces to an earlier failure in the [actionable failures](goals.md#actionable-failures) ranking, such as from a `Miswired` exit to Preflight, is not a breaking change: code that relied on a misuse succeeding relied on something no release promised. A leaf's Stability lists only its particulars; Cost, only when the shape asks something of those authors that a rejected alternative wouldn't, accepted for the reasons given; Rejected; Test; Cases; and Evidence paired with claims. Record any trade, scoped inversion or pending issue on the affected leaf. |
+| Product | stories | A shape decision for the people in its parent stories, in these sections: Scope; Decision, the shape stated as a promise to the people in its parent stories, saying where a misuse surfaces (a compile error, Preflight, a `Miswired` exit at run time, or a hang); Not promised, what those people can observe but must not rely on; Stability, what a release may not change without a [breaking change](glossary.md) and what any release may change. Every promise a product leaf's Decision makes, including the claims under it, holds across releases, so changing one is a breaking change. Any release may change what Not promised lists. Moving where a misuse surfaces to an earlier failure in the [actionable failures](goals.md#actionable-failures) ranking, such as from a `Miswired` exit to Preflight, is not a breaking change: code that relied on a misuse succeeding relied on something no release promised. A leaf's Stability lists only its particulars; Cost, only when the shape asks something of those people that a rejected alternative wouldn't, accepted for the reasons given; Rejected; Test; Cases; and Evidence paired with claims. Record any trade, scoped inversion or pending issue on the affected leaf. |
 | [Risk budget](risk-budget.md) | goals | Ranked tiers, their Scope and assumptions, and whether a missing mitigation blocks. |
 | Mitigations | risk tiers | The risk, Scope and Coverage (present, partial or missing), paired with evidence. Link a planned mitigation with `Pending: #N`. |
 
@@ -35,6 +35,8 @@ A shape is an interface, what is and isn't expressible, or a runtime characteris
 A Scope names where the rule applies and where it stops. A Test asks one question answerable from the proposed change and named evidence, and states which answer fails. A Test works at its own node’s level. Keep the parent’s Test on the parent and use unit test assertions as Evidence. Cases include at least one pass and one fail. Prefer shipped cases and incidents when they illustrate the boundary. Rejections that explain an implementation detail belong at that code.
 
 ## Stories
+
+A story names a person in a concrete situation, gives real examples, and describes what the person wants and why in their own words. Leave mechanisms to the Architecture and Product leaves. The story should still be true if the product were redesigned from scratch.
 
 - [Add a runtime](stories/add-a-runtime.md)
 - [Compose an application](stories/compose-an-application.md)
@@ -69,18 +71,18 @@ Cite Markdown with a relative link to the file or heading fragment. In Rust, rus
 
 ## Crate-scoped subtrees
 
-Use `crates/<crate>/docs/design-basis/` for choices that apply to a crate or its family. The checker discovers these subtrees from tracked files. Each subtree holds product and architecture leaves in flat `product/` and `architecture/` directories, with the required sections listed above. Goals, principles, stories, risks and mitigations live in the top-level tree.
+Use `crates/<crate>/docs/design-basis/` for choices that apply to a crate or its family. The checker discovers these subtrees from tracked files. A crate can record the needs of the people it serves in a flat `stories/` directory alongside its flat `product/` and `architecture/` directories. Each node uses the same required sections as its top-level counterpart. Goals, principles, risks and mitigations live in the top-level tree.
 
-A leaf's slug is unique within its crate. Cite it as `design-basis:<crate>/<slug>` or `design-basis:<crate>/<slug>#<claim>`. A bare slug in a citation always names a top-level node. In `parents` and `related`, use bare slugs for top-level nodes and qualified identifiers of the form `<crate>/<slug>` for crate leaves. Each crate leaf needs at least one top-level story, product or principle parent. A crate architecture leaf may also have a top-level goal parent.
+A node's slug is unique within its crate. Cite it as `design-basis:<crate>/<slug>` or `design-basis:<crate>/<slug>#<claim>`. A bare slug in a citation always names a top-level node. In `parents` and `related`, use bare slugs for top-level nodes and qualified identifiers of the form `<crate>/<slug>` for crate nodes. A crate story needs at least one parent and takes its parents from top-level goals or principles. A crate product or architecture leaf needs at least one parent that is a story in its own subtree or a family subtree it lists in `uses`, or a top-level story, product or principle. A crate architecture leaf may also have a top-level goal parent.
 
-A crate can cite or link to its own leaves and to top-level nodes. A family of crates can use one subtree. Each sibling opts in through its own `Cargo.toml`.
+A crate can cite or link to its own nodes and to top-level nodes. A family of crates can use one subtree. Each sibling opts in through its own `Cargo.toml`.
 
 ```toml
 [package.metadata.design-basis]
 uses = ["ganzir-config"]
 ```
 
-`uses` lists other workspace crates by package name. Each listed crate must have a subtree and can cite its own leaves without a declaration. Citations, links and qualified `parents` or `related` references to those leaves are allowed within the declaring crate's directory. Use repository-relative links to leaves. A crate leaf's `related` link to a top-level node or another crate's leaf can be one-way. Related links within a crate require a reverse link.
+`uses` lists other workspace crates by package name. Each listed crate must have a subtree and can cite its own nodes without a declaration. Citations, links and qualified `parents` or `related` references to those nodes are allowed within the declaring crate's directory. Use repository-relative links to crate nodes. A crate node's `related` link to a top-level node or another crate's node can be one-way. Related links within a crate require a reverse link.
 
 Use the top-level [glossary](glossary.md) and define terms specific to one crate in that crate's leaves. An evidence `at:` path can point anywhere in the repository. A choice that binds every plugin belongs in a top-level principle and requires a maintainer's decision.
 
