@@ -1,0 +1,389 @@
+pub mod ganzir
+pub enum ganzir::Answer<'a, R: ganzir::Request>
+pub ganzir::Answer::Canceled(ganzir::Canceled)
+pub ganzir::Answer::Response(&'a <R as ganzir::Request>::Response)
+impl<R: ganzir::Request> core::clone::Clone for ganzir::Answer<'_, R>
+pub fn ganzir::Answer<'_, R>::clone(&self) -> Self
+impl<R: ganzir::Request> core::cmp::Eq for ganzir::Answer<'_, R>
+impl<R: ganzir::Request> core::cmp::PartialEq for ganzir::Answer<'_, R>
+pub fn ganzir::Answer<'_, R>::eq(&self, &Self) -> bool
+impl<R: ganzir::Request> core::fmt::Debug for ganzir::Answer<'_, R>
+pub fn ganzir::Answer<'_, R>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<R: ganzir::Request> core::marker::Copy for ganzir::Answer<'_, R>
+pub enum ganzir::Canceled
+pub ganzir::Canceled::Detached
+pub ganzir::Canceled::Stopped
+pub enum ganzir::ChoicePoint<'a>
+pub ganzir::ChoicePoint::Command
+pub ganzir::ChoicePoint::Command::pending: &'a [ganzir::PluginId]
+pub ganzir::ChoicePoint::Flow
+pub ganzir::ChoicePoint::Flow::eligible: &'a [usize]
+pub ganzir::ChoicePoint::Flow::new_round: bool
+pub ganzir::ChoicePoint::Flow::round: u64
+pub ganzir::ChoicePoint::Recipient
+pub ganzir::ChoicePoint::Recipient::remaining: &'a [ganzir::PluginId]
+pub ganzir::ChoicePoint::Recipient::seq: u64
+impl ganzir::ChoicePoint<'_>
+pub fn ganzir::ChoicePoint<'_>::is_empty(&self) -> bool
+pub fn ganzir::ChoicePoint<'_>::len(&self) -> usize
+#[non_exhaustive] pub enum ganzir::ExitReason
+pub ganzir::ExitReason::Clean
+pub ganzir::ExitReason::Halted
+pub ganzir::ExitReason::Miswired(ganzir::Miswired)
+pub ganzir::ExitReason::ShutdownDeadlineExceeded
+pub ganzir::ExitReason::ShutdownDeadlineExceeded::outstanding: alloc::vec::Vec<ganzir::OutstandingHold>
+pub ganzir::ExitReason::StartupDeadlineExceeded
+pub ganzir::ExitReason::StartupDeadlineExceeded::outstanding: alloc::vec::Vec<ganzir::OutstandingHold>
+impl core::fmt::Display for ganzir::ExitReason
+pub fn ganzir::ExitReason::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub enum ganzir::Kind
+pub ganzir::Kind::Fact
+pub ganzir::Kind::Outcome
+pub ganzir::Kind::Request
+pub ganzir::Kind::Response
+#[non_exhaustive] pub enum ganzir::Miswired
+pub ganzir::Miswired::AnsweredTwice
+pub ganzir::Miswired::AnsweredTwice::plugin: ganzir::PluginLabel
+pub ganzir::Miswired::AnsweredTwice::request: &'static str
+pub ganzir::Miswired::ForeignReply
+pub ganzir::Miswired::ForeignReply::plugin: ganzir::PluginLabel
+pub ganzir::Miswired::ForeignReply::request: &'static str
+pub ganzir::Miswired::HoldKeyNotIssued
+pub ganzir::Miswired::HoldKeyNotIssued::plugin: ganzir::PluginLabel
+pub ganzir::Miswired::NotCanceled
+pub ganzir::Miswired::NotCanceled::plugin: ganzir::PluginLabel
+pub ganzir::Miswired::NotCanceled::request: &'static str
+pub ganzir::Miswired::NotItsCancel
+pub ganzir::Miswired::NotItsCancel::plugin: ganzir::PluginLabel
+pub ganzir::Miswired::NotItsCancel::request: &'static str
+pub ganzir::Miswired::NotItsRequest
+pub ganzir::Miswired::NotItsRequest::plugin: ganzir::PluginLabel
+pub ganzir::Miswired::NotItsRequest::request: &'static str
+pub ganzir::Miswired::UnhandledResponse
+pub ganzir::Miswired::UnhandledResponse::plugin: ganzir::PluginLabel
+pub ganzir::Miswired::UnhandledResponse::request: &'static str
+pub ganzir::Miswired::UnhandledResponse::response: &'static str
+impl core::fmt::Display for ganzir::Miswired
+pub fn ganzir::Miswired::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+#[non_exhaustive] pub enum ganzir::OrderingLevel
+pub ganzir::OrderingLevel::Causal
+pub ganzir::OrderingLevel::Serializable
+pub ganzir::OrderingLevel::StrictSerializable
+pub enum ganzir::Pick
+pub ganzir::Pick::Halt
+pub ganzir::Pick::Index(usize)
+#[non_exhaustive] pub enum ganzir::PreflightError
+pub ganzir::PreflightError::CancelHandler
+pub ganzir::PreflightError::CancelHandler::plugin: ganzir::PluginLabel
+pub ganzir::PreflightError::CancelWithoutRequest
+pub ganzir::PreflightError::CancelWithoutRequest::plugin: ganzir::PluginLabel
+pub ganzir::PreflightError::CancelWithoutRequest::request: &'static str
+pub ganzir::PreflightError::CancellationHandler
+pub ganzir::PreflightError::CancellationHandler::plugin: ganzir::PluginLabel
+pub ganzir::PreflightError::DuplicateRequestHandler
+pub ganzir::PreflightError::DuplicateRequestHandler::handlers: alloc::vec::Vec<ganzir::PluginLabel>
+pub ganzir::PreflightError::DuplicateRequestHandler::request: &'static str
+pub ganzir::PreflightError::MissingRequestHandler
+pub ganzir::PreflightError::MissingRequestHandler::request: &'static str
+pub ganzir::PreflightError::MissingRequestHandler::senders: alloc::vec::Vec<ganzir::PluginLabel>
+pub ganzir::PreflightError::NotItsOutcome
+pub ganzir::PreflightError::NotItsOutcome::outcome: &'static str
+pub ganzir::PreflightError::NotItsOutcome::plugin: ganzir::PluginLabel
+pub ganzir::PreflightError::OrderingTooWeak
+pub ganzir::PreflightError::OrderingTooWeak::application: ganzir::OrderingLevel
+pub ganzir::PreflightError::OrderingTooWeak::plugin: ganzir::PluginLabel
+pub ganzir::PreflightError::OrderingTooWeak::requires: ganzir::OrderingLevel
+pub ganzir::PreflightError::RequestWithoutReply
+pub ganzir::PreflightError::RequestWithoutReply::plugin: ganzir::PluginLabel
+pub ganzir::PreflightError::RequestWithoutReply::request: &'static str
+pub ganzir::PreflightError::ResponseWithoutId
+pub ganzir::PreflightError::ResponseWithoutId::plugin: ganzir::PluginLabel
+pub ganzir::PreflightError::ResponseWithoutId::response: &'static str
+pub ganzir::PreflightError::UnhandledOutcome
+pub ganzir::PreflightError::UnhandledOutcome::outcome: &'static str
+pub ganzir::PreflightError::UnhandledOutcome::plugin: ganzir::PluginLabel
+pub ganzir::PreflightError::WiredTwice
+pub ganzir::PreflightError::WiredTwice::message: &'static str
+pub ganzir::PreflightError::WiredTwice::plugin: ganzir::PluginLabel
+impl core::fmt::Display for ganzir::PreflightError
+pub fn ganzir::PreflightError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub enum ganzir::Progress<I>
+pub ganzir::Progress::Delivered
+pub ganzir::Progress::Delivered::seq: u64
+pub ganzir::Progress::Exited(ganzir::ExitReason)
+pub ganzir::Progress::Idle
+pub ganzir::Progress::Idle::wake_at: core::option::Option<I>
+pub enum ganzir::Route
+pub ganzir::Route::Cancel
+pub ganzir::Route::Cancel::from: ganzir::PluginId
+pub ganzir::Route::Cancel::id: u64
+pub ganzir::Route::Fact
+pub ganzir::Route::Fact::from: core::option::Option<ganzir::PluginId>
+pub ganzir::Route::Late
+pub ganzir::Route::Late::id: u64
+pub ganzir::Route::Late::to: ganzir::PluginId
+pub ganzir::Route::Outcome
+pub ganzir::Route::Outcome::to: ganzir::PluginId
+pub ganzir::Route::Request
+pub ganzir::Route::Request::from: ganzir::PluginId
+pub ganzir::Route::Request::id: u64
+pub ganzir::Route::Response
+pub ganzir::Route::Response::id: u64
+pub ganzir::Route::Response::to: ganzir::PluginId
+pub struct ganzir::Adapted<A>(_)
+impl<E, M, L, A> ganzir::Plugin<E, M, ganzir::Adapted<A>> for (L, A) where E: ganzir::Ecosystem, M: ganzir::Messages + ganzir::Contains<<L as ganzir::LogicDefinition>::Outcome> + core::marker::Send, L: ganzir::Logic<M>, A: ganzir::AdapterFor<L, Ecosystem = E>
+pub struct ganzir::App<E, M, P>
+impl<E: ganzir::Ecosystem, M: ganzir::Messages, P: ganzir::Plugins<E, M>> ganzir::App<E, M, P>
+pub fn ganzir::App<E, M, P>::add_plugin<X, K>(self, X) -> ganzir::App<E, M, ganzir::Cons<X, K, <X as ganzir::Plugin>::Command, P>> where X: ganzir::Plugin<E, M, K>
+pub fn ganzir::App<E, M, P>::add_plugin_as<X, K>(self, impl core::convert::Into<alloc::borrow::Cow<'static, str>>, X) -> ganzir::App<E, M, ganzir::Cons<X, K, <X as ganzir::Plugin>::Command, P>> where X: ganzir::Plugin<E, M, K>
+pub fn ganzir::App<E, M, P>::into_driver(self) -> core::result::Result<ganzir::Driver<E, M, P>, ganzir::PreflightReport>
+pub fn ganzir::App<E, M, P>::preflight(&self) -> core::result::Result<(), ganzir::PreflightReport>
+pub fn ganzir::App<E, M, P>::with_ordering(self, ganzir::OrderingLevel) -> Self
+impl<E: ganzir::Ecosystem, M: ganzir::Messages> ganzir::App<E, M, ganzir::Nil>
+pub fn ganzir::App<E, M, ganzir::Nil>::new() -> Self
+impl<E: ganzir::Ecosystem, M: ganzir::Messages> core::default::Default for ganzir::App<E, M, ganzir::Nil>
+pub fn ganzir::App<E, M, ganzir::Nil>::default() -> Self
+pub struct ganzir::Cancel
+pub ganzir::Cancel::request: usize
+impl ganzir::Message for ganzir::Cancel
+pub type ganzir::Cancel::Paired = ganzir::Cancel
+pub const ganzir::Cancel::KIND: ganzir::Kind
+pub const ganzir::Cancel::NAME: &'static str
+pub struct ganzir::Cancellation
+pub ganzir::Cancellation::how: ganzir::Canceled
+pub ganzir::Cancellation::request: usize
+impl ganzir::Message for ganzir::Cancellation
+pub type ganzir::Cancellation::Paired = ganzir::Cancellation
+pub const ganzir::Cancellation::KIND: ganzir::Kind
+pub const ganzir::Cancellation::NAME: &'static str
+pub struct ganzir::Cons<X, K, C, T>
+impl<E, M, X, K, C, T> ganzir::Plugins<E, M> for ganzir::Cons<X, K, C, T> where E: ganzir::Ecosystem, M: ganzir::Messages, X: ganzir::Plugin<E, M, K, Command = C>, C: core::fmt::Debug + 'static, T: ganzir::Plugins<E, M>
+pub struct ganzir::Driver<E: ganzir::Ecosystem, M, P>
+impl<E: ganzir::Ecosystem, M: ganzir::Messages, P: ganzir::Plugins<E, M>> ganzir::Driver<E, M, P>
+pub fn ganzir::Driver<E, M, P>::execute<W: ganzir::Witness<M>, S: ganzir::Scheduler>(&mut self, &mut <E as ganzir::Ecosystem>::Hub, &mut W, &mut S)
+pub fn ganzir::Driver<E, M, P>::exit_reason(&self) -> core::option::Option<&ganzir::ExitReason>
+pub fn ganzir::Driver<E, M, P>::request_shutdown(&mut self)
+pub fn ganzir::Driver<E, M, P>::start<W: ganzir::Witness<M>>(&mut self, &mut W, ganzir::DriverSettings<E>) -> bool
+pub fn ganzir::Driver<E, M, P>::step<W: ganzir::Witness<M>, S: ganzir::Scheduler>(&mut self, <E as ganzir::Ecosystem>::Instant, impl core::iter::traits::collect::IntoIterator<Item = (ganzir::PluginId, M)>, &mut W, &mut S) -> ganzir::Progress<<E as ganzir::Ecosystem>::Instant>
+pub struct ganzir::DriverSettings<E: ganzir::Ecosystem>
+pub ganzir::DriverSettings::quantum: core::num::nonzero::NonZeroU32
+pub ganzir::DriverSettings::starting_deadline: core::option::Option<<E as ganzir::Ecosystem>::Duration>
+pub ganzir::DriverSettings::stopping_deadline: core::option::Option<<E as ganzir::Ecosystem>::Duration>
+impl<E: ganzir::Ecosystem> core::clone::Clone for ganzir::DriverSettings<E>
+pub fn ganzir::DriverSettings<E>::clone(&self) -> Self
+impl<E: ganzir::Ecosystem> core::cmp::Eq for ganzir::DriverSettings<E> where <E as ganzir::Ecosystem>::Duration: core::cmp::Eq
+impl<E: ganzir::Ecosystem> core::cmp::PartialEq for ganzir::DriverSettings<E> where <E as ganzir::Ecosystem>::Duration: core::cmp::PartialEq
+pub fn ganzir::DriverSettings<E>::eq(&self, &Self) -> bool
+impl<E: ganzir::Ecosystem> core::fmt::Debug for ganzir::DriverSettings<E>
+pub fn ganzir::DriverSettings<E>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<E: ganzir::Ecosystem> core::marker::Copy for ganzir::DriverSettings<E>
+#[non_exhaustive] pub struct ganzir::Envelope<M>
+pub ganzir::Envelope::cause: core::option::Option<u64>
+pub ganzir::Envelope::msg: M
+pub ganzir::Envelope::route: ganzir::Route
+pub ganzir::Envelope::seq: u64
+pub struct ganzir::Handled<M, L: ganzir::LogicDefinition>(_)
+impl<M, L: ganzir::LogicDefinition> core::ops::deref::Deref for ganzir::Handled<M, L>
+pub type ganzir::Handled<M, L>::Target = ganzir::Out<M, L>
+pub fn ganzir::Handled<M, L>::deref(&self) -> &ganzir::Out<M, L>
+pub struct ganzir::HoldKey(_)
+pub struct ganzir::Nil
+impl<E: ganzir::Ecosystem, M: ganzir::Messages> ganzir::Plugins<E, M> for ganzir::Nil
+pub struct ganzir::Out<M, L: ganzir::LogicDefinition>
+impl<M: ganzir::Messages, L: ganzir::LogicDefinition> ganzir::Out<M, L>
+pub fn ganzir::Out<M, L>::cancel<R: ganzir::Request>(&mut self, ganzir::RequestId<R>) where M: ganzir::Contains<R>
+pub fn ganzir::Out<M, L>::cancels<R: ganzir::Request>(&self) -> impl core::iter::traits::iterator::Iterator<Item = ganzir::RequestId<R>> + '_ where M: ganzir::Contains<R>
+pub fn ganzir::Out<M, L>::command(&mut self, <L as ganzir::LogicDefinition>::Command)
+pub fn ganzir::Out<M, L>::commands(&self) -> &[<L as ganzir::LogicDefinition>::Command]
+pub fn ganzir::Out<M, L>::detached<R: ganzir::Request>(&mut self, ganzir::Reply<R>) where M: ganzir::Contains<R>
+pub fn ganzir::Out<M, L>::hold(&mut self, &'static str) -> core::option::Option<ganzir::HoldKey>
+pub fn ganzir::Out<M, L>::placed(&self) -> impl core::iter::traits::iterator::Iterator<Item = (ganzir::HoldKey, &'static str)>
+pub fn ganzir::Out<M, L>::release(&mut self, ganzir::HoldKey)
+pub fn ganzir::Out<M, L>::released(&self) -> impl core::iter::traits::iterator::Iterator<Item = ganzir::HoldKey>
+pub fn ganzir::Out<M, L>::request<R: ganzir::Request>(&mut self, R) -> ganzir::RequestId<R> where M: ganzir::Contains<R>
+pub fn ganzir::Out<M, L>::respond<R: ganzir::Request>(&mut self, ganzir::Reply<R>, <R as ganzir::Request>::Response) where M: ganzir::Contains<<R as ganzir::Request>::Response>
+pub fn ganzir::Out<M, L>::send<F: ganzir::Fact>(&mut self, F) where M: ganzir::Contains<F>
+pub fn ganzir::Out<M, L>::sent(&self) -> impl core::iter::traits::iterator::Iterator<Item = &M>
+pub fn ganzir::Out<M, L>::stopped<R: ganzir::Request>(&mut self, ganzir::Reply<R>) where M: ganzir::Contains<R>
+pub fn ganzir::Out<M, L>::stops<R: ganzir::Request>(&self) -> impl core::iter::traits::iterator::Iterator<Item = (ganzir::Reply<R>, ganzir::Canceled)> + '_ where M: ganzir::Contains<R>
+pub struct ganzir::Outside<M>
+impl<M: ganzir::Messages> ganzir::Outside<M>
+pub fn ganzir::Outside<M>::deliver<L: ganzir::Logic<M>>(&mut self, &mut L, M, core::option::Option<u64>, bool) -> core::option::Option<ganzir::Handled<M, L>>
+pub fn ganzir::Outside<M>::new() -> Self
+pub fn ganzir::Outside<M>::pending<R: ganzir::Request>(&mut self) -> ganzir::RequestId<R> where M: ganzir::Contains<R>
+impl<M: ganzir::Messages> core::default::Default for ganzir::Outside<M>
+pub fn ganzir::Outside<M>::default() -> Self
+#[non_exhaustive] pub struct ganzir::OutstandingHold
+pub ganzir::OutstandingHold::label: &'static str
+pub ganzir::OutstandingHold::plugin: ganzir::PluginLabel
+pub struct ganzir::PluginId(_)
+impl ganzir::PluginId
+pub fn ganzir::PluginId::index(self) -> usize
+#[non_exhaustive] pub struct ganzir::PluginLabel
+pub ganzir::PluginLabel::id: ganzir::PluginId
+pub ganzir::PluginLabel::name: alloc::borrow::Cow<'static, str>
+pub ganzir::PluginLabel::type_path: &'static str
+impl core::fmt::Display for ganzir::PluginLabel
+pub fn ganzir::PluginLabel::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ganzir::PluginOrder
+impl ganzir::Scheduler for ganzir::PluginOrder
+pub const ganzir::PluginOrder::EXPLORES: bool
+pub fn ganzir::PluginOrder::choose(&mut self, &ganzir::ChoicePoint<'_>) -> ganzir::Pick
+#[non_exhaustive] pub struct ganzir::PreflightReport
+pub ganzir::PreflightReport::errors: alloc::vec::Vec<ganzir::PreflightError>
+impl core::error::Error for ganzir::PreflightReport
+impl core::fmt::Display for ganzir::PreflightReport
+pub fn ganzir::PreflightReport::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ganzir::Reply<R>(_)
+impl<R> ganzir::Reply<R>
+pub fn ganzir::Reply<R>::id(self) -> ganzir::RequestId<R>
+impl<R> core::clone::Clone for ganzir::Reply<R>
+pub fn ganzir::Reply<R>::clone(&self) -> Self
+impl<R> core::cmp::Eq for ganzir::Reply<R>
+impl<R> core::cmp::PartialEq for ganzir::Reply<R>
+pub fn ganzir::Reply<R>::eq(&self, &Self) -> bool
+impl<R> core::fmt::Debug for ganzir::Reply<R>
+pub fn ganzir::Reply<R>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<R> core::marker::Copy for ganzir::Reply<R>
+pub struct ganzir::RequestId<R>
+impl<R> ganzir::RequestId<R>
+pub fn ganzir::RequestId<R>::as_u64(self) -> u64
+impl<R> core::clone::Clone for ganzir::RequestId<R>
+pub fn ganzir::RequestId<R>::clone(&self) -> Self
+impl<R> core::cmp::Eq for ganzir::RequestId<R>
+impl<R> core::cmp::Ord for ganzir::RequestId<R>
+pub fn ganzir::RequestId<R>::cmp(&self, &Self) -> core::cmp::Ordering
+impl<R> core::cmp::PartialEq for ganzir::RequestId<R>
+pub fn ganzir::RequestId<R>::eq(&self, &Self) -> bool
+impl<R> core::cmp::PartialOrd for ganzir::RequestId<R>
+pub fn ganzir::RequestId<R>::partial_cmp(&self, &Self) -> core::option::Option<core::cmp::Ordering>
+impl<R> core::fmt::Debug for ganzir::RequestId<R>
+pub fn ganzir::RequestId<R>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<R> core::marker::Copy for ganzir::RequestId<R>
+pub struct ganzir::Roster
+impl ganzir::Roster
+pub fn ganzir::Roster::iter(&self) -> impl core::iter::traits::iterator::Iterator<Item = (ganzir::PluginId, &str)>
+pub fn ganzir::Roster::label(&self, ganzir::PluginId) -> core::option::Option<ganzir::PluginLabel>
+pub fn ganzir::Roster::name(&self, ganzir::PluginId) -> core::option::Option<&str>
+pub struct ganzir::ShutdownRequested
+impl ganzir::Fact for ganzir::ShutdownRequested
+impl ganzir::Message for ganzir::ShutdownRequested
+pub type ganzir::ShutdownRequested::Paired = ganzir::ShutdownRequested
+pub const ganzir::ShutdownRequested::KIND: ganzir::Kind
+pub const ganzir::ShutdownRequested::NAME: &'static str
+#[non_exhaustive] pub struct ganzir::Start<'a>
+pub ganzir::Start::roster: &'a ganzir::Roster
+pub struct ganzir::Started
+impl ganzir::Message for ganzir::Started
+pub type ganzir::Started::Paired = ganzir::Started
+pub const ganzir::Started::KIND: ganzir::Kind
+pub const ganzir::Started::NAME: &'static str
+pub struct ganzir::Starting
+impl ganzir::Message for ganzir::Starting
+pub type ganzir::Starting::Paired = ganzir::Starting
+pub const ganzir::Starting::KIND: ganzir::Kind
+pub const ganzir::Starting::NAME: &'static str
+pub struct ganzir::Stopping
+impl ganzir::Message for ganzir::Stopping
+pub type ganzir::Stopping::Paired = ganzir::Stopping
+pub const ganzir::Stopping::KIND: ganzir::Kind
+pub const ganzir::Stopping::NAME: &'static str
+pub struct ganzir::Wiring<'a, L: ganzir::LogicDefinition, M>
+impl<'a, L: ganzir::LogicDefinition, M: ganzir::Messages> ganzir::Wiring<'a, L, M>
+pub fn ganzir::Wiring<'a, L, M>::on<K, H: ganzir::Handler<L, M, K>>(&mut self, H) -> &mut Self
+pub const ganzir::REPLY_TOKEN: &str
+pub trait ganzir::Adapter
+pub type ganzir::Adapter::Command: core::fmt::Debug
+pub type ganzir::Adapter::Ecosystem: ganzir::Ecosystem
+pub type ganzir::Adapter::Outcome: ganzir::Outcome
+pub fn ganzir::Adapter::execute(&mut self, Self::Command, &mut <Self::Ecosystem as ganzir::Ecosystem>::Cx)
+pub trait ganzir::AdapterFor<L: ganzir::LogicDefinition>: ganzir::Adapter<Command = <L as ganzir::LogicDefinition>::Command, Outcome = <L as ganzir::LogicDefinition>::Outcome>
+impl<L: ganzir::LogicDefinition, A: ganzir::Adapter<Command = <L as ganzir::LogicDefinition>::Command, Outcome = <L as ganzir::LogicDefinition>::Outcome>> ganzir::AdapterFor<L> for A
+pub trait ganzir::Contains<T: ganzir::Message>
+pub const ganzir::Contains::INDEX: usize
+pub fn ganzir::Contains::inject(T) -> Self
+pub fn ganzir::Contains::project(&self) -> core::option::Option<&T>
+pub trait ganzir::Ecosystem: 'static
+pub type ganzir::Ecosystem::Cx<O>
+pub type ganzir::Ecosystem::Duration: core::marker::Copy + core::fmt::Debug
+pub type ganzir::Ecosystem::Hub<M>
+pub type ganzir::Ecosystem::Instant: core::cmp::Ord + core::marker::Copy + core::fmt::Debug
+pub fn ganzir::Ecosystem::after(Self::Instant, Self::Duration) -> Self::Instant
+pub fn ganzir::Ecosystem::execute<A, M>(&mut Self::Hub, ganzir::PluginId, &mut A, <A as ganzir::Adapter>::Command) where A: ganzir::Adapter<Ecosystem = Self>, M: ganzir::Contains<<A as ganzir::Adapter>::Outcome> + core::marker::Send + 'static
+pub trait ganzir::Fact: ganzir::Message
+impl ganzir::Fact for ganzir::ShutdownRequested
+pub trait ganzir::Handler<L: ganzir::LogicDefinition, M, K>: ganzir::plugin::sealed::Sealed<L, M, K>
+impl<L, M, R, F> ganzir::Handler<L, M, (R, ganzir::Reply<R>)> for F where L: ganzir::LogicDefinition, M: ganzir::Contains<R>, R: ganzir::Request, F: core::ops::function::Fn(&mut L, &R, ganzir::Reply<R>, &mut ganzir::Out<M, L>)
+impl<L, M, R, F> ganzir::Handler<L, M, (ganzir::Answer<'static, R>, ganzir::RequestId<R>)> for F where L: ganzir::LogicDefinition, M: ganzir::Messages + ganzir::Contains<R> + ganzir::Contains<<R as ganzir::Request>::Response>, R: ganzir::Request, F: for<'a> core::ops::function::Fn(&mut L, ganzir::Answer<'a, R>, ganzir::RequestId<R>, &mut ganzir::Out<M, L>)
+impl<L, M, R, F> ganzir::Handler<L, M, (ganzir::Reply<R>)> for F where L: ganzir::LogicDefinition, M: ganzir::Messages + ganzir::Contains<R>, R: ganzir::Request, F: core::ops::function::Fn(&mut L, ganzir::Reply<R>, &mut ganzir::Out<M, L>)
+impl<L, M, T, F> ganzir::Handler<L, M, (T)> for F where L: ganzir::LogicDefinition, M: ganzir::Contains<T>, T: ganzir::Message, F: core::ops::function::Fn(&mut L, &T, &mut ganzir::Out<M, L>)
+pub trait ganzir::Logic<M: ganzir::Messages>: ganzir::LogicDefinition
+pub fn ganzir::Logic::wire(&mut ganzir::Wiring<'_, Self, M>)
+pub trait ganzir::LogicDefinition: core::marker::Sized
+pub type ganzir::LogicDefinition::Command: core::fmt::Debug + 'static
+pub type ganzir::LogicDefinition::Outcome: ganzir::Outcome
+pub const ganzir::LogicDefinition::ORDERING: ganzir::OrderingLevel
+pub fn ganzir::LogicDefinition::name() -> alloc::borrow::Cow<'static, str>
+pub trait ganzir::Message: core::marker::Sized + 'static + core::fmt::Debug + core::clone::Clone + core::cmp::Eq
+pub type ganzir::Message::Paired: ganzir::Message
+pub const ganzir::Message::KIND: ganzir::Kind
+pub const ganzir::Message::NAME: &'static str
+impl ganzir::Message for core::convert::Infallible
+pub type core::convert::Infallible::Paired = core::convert::Infallible
+pub const core::convert::Infallible::KIND: ganzir::Kind
+pub const core::convert::Infallible::NAME: &'static str
+impl ganzir::Message for ganzir::Cancel
+pub type ganzir::Cancel::Paired = ganzir::Cancel
+pub const ganzir::Cancel::KIND: ganzir::Kind
+pub const ganzir::Cancel::NAME: &'static str
+impl ganzir::Message for ganzir::Cancellation
+pub type ganzir::Cancellation::Paired = ganzir::Cancellation
+pub const ganzir::Cancellation::KIND: ganzir::Kind
+pub const ganzir::Cancellation::NAME: &'static str
+impl ganzir::Message for ganzir::ShutdownRequested
+pub type ganzir::ShutdownRequested::Paired = ganzir::ShutdownRequested
+pub const ganzir::ShutdownRequested::KIND: ganzir::Kind
+pub const ganzir::ShutdownRequested::NAME: &'static str
+impl ganzir::Message for ganzir::Started
+pub type ganzir::Started::Paired = ganzir::Started
+pub const ganzir::Started::KIND: ganzir::Kind
+pub const ganzir::Started::NAME: &'static str
+impl ganzir::Message for ganzir::Starting
+pub type ganzir::Starting::Paired = ganzir::Starting
+pub const ganzir::Starting::KIND: ganzir::Kind
+pub const ganzir::Starting::NAME: &'static str
+impl ganzir::Message for ganzir::Stopping
+pub type ganzir::Stopping::Paired = ganzir::Stopping
+pub const ganzir::Stopping::KIND: ganzir::Kind
+pub const ganzir::Stopping::NAME: &'static str
+pub trait ganzir::Messages: core::marker::Sized + 'static + core::clone::Clone + ganzir::Contains<ganzir::Starting> + ganzir::Contains<ganzir::Started> + ganzir::Contains<ganzir::ShutdownRequested> + ganzir::Contains<ganzir::Stopping> + ganzir::Contains<ganzir::Cancel> + ganzir::Contains<ganzir::Cancellation>
+pub const ganzir::Messages::KINDS: &'static [ganzir::Kind]
+pub const ganzir::Messages::NAMES: &'static [&'static str]
+pub const ganzir::Messages::PAIRED: &'static [usize]
+pub fn ganzir::Messages::index(&self) -> usize
+pub trait ganzir::Outcome: ganzir::Message
+impl ganzir::Outcome for core::convert::Infallible
+pub trait ganzir::Plugin<E: ganzir::Ecosystem, M: ganzir::Messages, K>
+impl<E, M, L, A> ganzir::Plugin<E, M, ganzir::Adapted<A>> for (L, A) where E: ganzir::Ecosystem, M: ganzir::Messages + ganzir::Contains<<L as ganzir::LogicDefinition>::Outcome> + core::marker::Send, L: ganzir::Logic<M>, A: ganzir::AdapterFor<L, Ecosystem = E>
+impl<E, M, L> ganzir::Plugin<E, M, ()> for L where E: ganzir::Ecosystem, M: ganzir::Messages, L: ganzir::Logic<M> + ganzir::LogicDefinition<Command = core::convert::Infallible, Outcome = core::convert::Infallible>
+pub trait ganzir::Plugins<E: ganzir::Ecosystem, M: ganzir::Messages>
+impl<E, M, X, K, C, T> ganzir::Plugins<E, M> for ganzir::Cons<X, K, C, T> where E: ganzir::Ecosystem, M: ganzir::Messages, X: ganzir::Plugin<E, M, K, Command = C>, C: core::fmt::Debug + 'static, T: ganzir::Plugins<E, M>
+impl<E: ganzir::Ecosystem, M: ganzir::Messages> ganzir::Plugins<E, M> for ganzir::Nil
+pub trait ganzir::Request: ganzir::Message
+pub type ganzir::Request::Response: ganzir::Response<Request = Self>
+pub trait ganzir::Response: ganzir::Message
+pub type ganzir::Response::Request: ganzir::Request<Response = Self>
+pub trait ganzir::Scheduler
+pub const ganzir::Scheduler::EXPLORES: bool
+pub fn ganzir::Scheduler::choose(&mut self, &ganzir::ChoicePoint<'_>) -> ganzir::Pick
+impl ganzir::Scheduler for ganzir::PluginOrder
+pub const ganzir::PluginOrder::EXPLORES: bool
+pub fn ganzir::PluginOrder::choose(&mut self, &ganzir::ChoicePoint<'_>) -> ganzir::Pick
+impl<S: ganzir::Scheduler + ?core::marker::Sized> ganzir::Scheduler for &mut S
+pub const &mut S::EXPLORES: bool
+pub fn &mut S::choose(&mut self, &ganzir::ChoicePoint<'_>) -> ganzir::Pick
+pub trait ganzir::Witness<M>
+pub fn ganzir::Witness::chose(&mut self, &ganzir::ChoicePoint<'_>, usize)
+pub fn ganzir::Witness::commanded<C: core::fmt::Debug + core::any::Any>(&mut self, ganzir::PluginId, &C)
+pub fn ganzir::Witness::delivered(&mut self, &ganzir::Envelope<M>)
+pub fn ganzir::Witness::started(&mut self, &ganzir::Start<'_>)

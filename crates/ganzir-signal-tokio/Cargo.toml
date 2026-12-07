@@ -1,0 +1,29 @@
+[package]
+name = "ganzir-signal-tokio"
+description = "The tokio adapter for the Ganzir signal plugin: Ctrl+C and SIGTERM through `tokio::signal`."
+edition.workspace = true
+version.workspace = true
+rust-version.workspace = true
+publish = true
+license.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/ganzir-signal-tokio"
+readme.workspace = true
+keywords = ["signal", "shutdown", "sigterm", "ctrl-c", "tokio"]
+categories = ["os", "asynchronous"]
+include.workspace = true
+
+[dependencies]
+ganzir.workspace = true
+ganzir-ecosystem-tokio.workspace = true
+ganzir-signal.workspace = true
+tokio = { workspace = true, features = ["signal"] }
+tracing = { workspace = true, features = ["std"] }
+
+[dev-dependencies]
+ganzir-macros = { path = "../ganzir-macros" }
+ganzir-run = { path = "../ganzir-run", features = ["random"] }
+ganzir-tokio = { path = "../ganzir-tokio" }
+
+[lints.rust]
+unsafe_code = "forbid"

@@ -1,0 +1,28 @@
+[package]
+name = "ganzir-ecosystem-tokio"
+description = "The tokio Ecosystem for Ganzir: its marker, the context its adapters get, and the hub its runtimes hold."
+edition.workspace = true
+version.workspace = true
+rust-version.workspace = true
+publish = true
+license.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/ganzir-ecosystem-tokio"
+readme.workspace = true
+keywords = ["tokio", "deterministic", "replay", "message-passing", "plugin"]
+categories = ["asynchronous"]
+include.workspace = true
+
+[dependencies]
+ganzir.workspace = true
+# `DriverDefaults`: tokio's defaults for the driver's settings.
+ganzir-run.workspace = true
+tracing = { workspace = true, features = ["std"] }
+tokio = { workspace = true, features = ["rt", "sync", "time"] }
+
+[dev-dependencies]
+ganzir-macros = { path = "../ganzir-macros" }
+ganzir-tokio = { path = "../ganzir-tokio" }
+
+[lints.rust]
+unsafe_code = "forbid"

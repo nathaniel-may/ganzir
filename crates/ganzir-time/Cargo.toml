@@ -1,0 +1,33 @@
+[package]
+name = "ganzir-time"
+description = "The `no_std` Ganzir time plugin: an application's only source of the current time, and its timers."
+edition.workspace = true
+version.workspace = true
+rust-version.workspace = true
+publish = true
+license.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/ganzir-time"
+readme.workspace = true
+keywords = ["timer", "clock", "time", "deterministic", "plugin"]
+categories = ["date-and-time"]
+include.workspace = true
+
+[features]
+serde = ["dep:serde", "ganzir/serde"]
+
+[dependencies]
+ganzir-macros.workspace = true
+ganzir.workspace = true
+serde = { workspace = true, optional = true }
+ganzir-requests.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+ganzir-ecosystem-sim = { path = "../ganzir-ecosystem-sim" }
+ganzir-sim = { path = "../ganzir-sim" }
+ganzir-time-sim = { path = "../ganzir-time-sim" }
+# Unit tests deliver to private handlers with `deliver`/`Seed`.
+ganzir-test = { path = "../ganzir-test" }

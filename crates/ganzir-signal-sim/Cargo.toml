@@ -1,0 +1,27 @@
+[package]
+name = "ganzir-signal-sim"
+description = "The simulation adapter for the Ganzir signal plugin: the interrupt arrives at a chosen virtual time, or never."
+edition.workspace = true
+version.workspace = true
+rust-version.workspace = true
+publish = true
+license.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/ganzir-signal-sim"
+readme.workspace = true
+keywords = ["signal", "shutdown", "simulation", "deterministic", "plugin"]
+categories = ["os", "simulation"]
+include.workspace = true
+
+[dependencies]
+ganzir.workspace = true
+ganzir-ecosystem-sim.workspace = true
+ganzir-signal.workspace = true
+
+[dev-dependencies]
+ganzir-macros = { path = "../ganzir-macros" }
+ganzir-run = { path = "../ganzir-run" }
+ganzir-sim = { path = "../ganzir-sim" }
+
+[lints.rust]
+unsafe_code = "forbid"

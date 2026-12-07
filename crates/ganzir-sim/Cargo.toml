@@ -1,0 +1,32 @@
+[package]
+name = "ganzir-sim"
+description = "A deterministic simulation runtime for Ganzir: one thread, a virtual clock, and choices drawn from a seed or replayed from a recorded run."
+edition.workspace = true
+version.workspace = true
+rust-version.workspace = true
+publish = true
+license.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/ganzir-sim"
+readme.workspace = true
+keywords.workspace = true
+categories = ["simulation", "development-tools::testing"]
+include.workspace = true
+
+[dependencies]
+ganzir.workspace = true
+ganzir-ecosystem-sim.workspace = true
+ganzir-run.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+ganzir-macros = { path = "../ganzir-macros" }
+# Test providers keep their open Requests in `OpenRequests`.
+ganzir-requests = { path = "../ganzir-requests" }
+ganzir-time = { path = "../ganzir-time" }
+ganzir-time-sim = { path = "../ganzir-time-sim" }
+ganzir-signal = { path = "../ganzir-signal" }
+ganzir-signal-sim = { path = "../ganzir-signal-sim" }

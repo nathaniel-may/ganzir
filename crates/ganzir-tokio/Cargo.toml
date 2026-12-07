@@ -1,0 +1,34 @@
+[package]
+name = "ganzir-tokio"
+description = "A multi-threaded tokio runtime for Ganzir: the driver delivers one Message at a time while adapters run their work concurrently."
+edition.workspace = true
+version.workspace = true
+rust-version.workspace = true
+publish = true
+license.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/ganzir-tokio"
+readme.workspace = true
+keywords = ["tokio", "runtime", "replay", "message-passing", "plugin"]
+categories = ["asynchronous"]
+include.workspace = true
+
+[dependencies]
+ganzir.workspace = true
+ganzir-ecosystem-tokio.workspace = true
+ganzir-run.workspace = true
+tracing.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time", "macros"] }
+
+[dev-dependencies]
+ganzir-macros = { path = "../ganzir-macros" }
+ganzir-test = { path = "../ganzir-test" }
+# The examples make the id as an application's `main` does.
+ganzir-run = { path = "../ganzir-run", features = ["random"] }
+ganzir-time = { path = "../ganzir-time" }
+ganzir-time-tokio = { path = "../ganzir-time-tokio" }
+ganzir-signal = { path = "../ganzir-signal" }
+ganzir-signal-tokio = { path = "../ganzir-signal-tokio" }
+
+[lints.rust]
+unsafe_code = "forbid"

@@ -1,0 +1,128 @@
+pub mod ganzir_sim
+pub enum ganzir_sim::ChoiceKind
+pub ganzir_sim::ChoiceKind::Command
+pub ganzir_sim::ChoiceKind::Flow
+pub ganzir_sim::ChoiceKind::Recipient
+impl ganzir_sim::ChoiceKind
+pub fn ganzir_sim::ChoiceKind::of(&ganzir::schedule::ChoicePoint<'_>) -> Self
+impl core::fmt::Display for ganzir_sim::ChoiceKind
+pub fn ganzir_sim::ChoiceKind::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+#[non_exhaustive] pub enum ganzir_sim::Record<M>
+pub ganzir_sim::Record::Chose
+pub ganzir_sim::Record::Chose::kind: ganzir_sim::ChoiceKind
+pub ganzir_sim::Record::Chose::options: u32
+pub ganzir_sim::Record::Chose::picked: u32
+pub ganzir_sim::Record::Commanded
+pub ganzir_sim::Record::Commanded::cmd: alloc::string::String
+pub ganzir_sim::Record::Commanded::plugin: ganzir::envelope::PluginId
+pub ganzir_sim::Record::Delivered(ganzir::envelope::Envelope<M>)
+pub ganzir_sim::Record::RunStarted
+pub ganzir_sim::Record::RunStarted::config: alloc::string::String
+pub ganzir_sim::Record::RunStarted::instance: ganzir_run::InstanceId
+pub ganzir_sim::Record::RunStarted::runtime: alloc::string::String
+pub ganzir_sim::Record::RunStarted::settings: alloc::string::String
+pub ganzir_sim::Record::Started
+pub ganzir_sim::Record::Started::roster: ganzir::roster::Roster
+#[non_exhaustive] pub enum ganzir_sim::RecordingError
+pub ganzir_sim::RecordingError::BeforeStart
+pub ganzir_sim::RecordingError::BeforeStart::records: usize
+pub ganzir_sim::RecordingError::MissingRunStarted
+pub ganzir_sim::RecordingError::MissingRunStarted::run: usize
+pub ganzir_sim::RecordingError::NoSimConfig
+pub ganzir_sim::RecordingError::NoSimConfig::run: usize
+pub ganzir_sim::RecordingError::RepeatedRunStarted
+pub ganzir_sim::RecordingError::RepeatedRunStarted::run: usize
+impl core::error::Error for ganzir_sim::RecordingError
+impl core::fmt::Display for ganzir_sim::RecordingError
+pub fn ganzir_sim::RecordingError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+#[non_exhaustive] pub enum ganzir_sim::RunEvent<'a, M>
+pub ganzir_sim::RunEvent::Chose(ganzir_sim::Choice)
+pub ganzir_sim::RunEvent::Commanded
+pub ganzir_sim::RunEvent::Commanded::cmd: &'a str
+pub ganzir_sim::RunEvent::Commanded::plugin: ganzir::envelope::PluginId
+pub ganzir_sim::RunEvent::Delivered(&'a ganzir::envelope::Envelope<M>)
+impl<M> core::clone::Clone for ganzir_sim::RunEvent<'_, M>
+pub fn ganzir_sim::RunEvent<'_, M>::clone(&self) -> Self
+impl<M> core::marker::Copy for ganzir_sim::RunEvent<'_, M>
+#[non_exhaustive] pub enum ganzir_sim::SimExit
+pub ganzir_sim::SimExit::Diverged(ganzir_sim::Divergence)
+pub ganzir_sim::SimExit::Exited(ganzir::lifecycle::ExitReason)
+pub ganzir_sim::SimExit::Stalled
+pub ganzir_sim::SimExit::StepLimit
+pub struct ganzir_sim::Choice
+pub ganzir_sim::Choice::kind: ganzir_sim::ChoiceKind
+pub ganzir_sim::Choice::options: u32
+pub ganzir_sim::Choice::picked: u32
+impl ganzir_sim::Choice
+pub fn ganzir_sim::Choice::new(&ganzir::schedule::ChoicePoint<'_>, usize) -> Self
+#[non_exhaustive] pub struct ganzir_sim::Divergence
+pub ganzir_sim::Divergence::choice: usize
+pub ganzir_sim::Divergence::offered: core::option::Option<(ganzir_sim::ChoiceKind, u32)>
+pub ganzir_sim::Divergence::recorded: core::option::Option<ganzir_sim::Choice>
+pub ganzir_sim::Divergence::step: u64
+impl core::fmt::Display for ganzir_sim::Divergence
+pub fn ganzir_sim::Divergence::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ganzir_sim::RecordedRun<'a, M>
+impl<'a, M> ganzir_sim::RecordedRun<'a, M>
+pub fn ganzir_sim::RecordedRun<'a, M>::choices(&self) -> impl core::iter::traits::iterator::Iterator<Item = ganzir_sim::Choice> + '_
+pub fn ganzir_sim::RecordedRun<'a, M>::config(&self) -> &ganzir_sim::SimConfig
+pub fn ganzir_sim::RecordedRun<'a, M>::config_text(&self) -> &'a str
+pub fn ganzir_sim::RecordedRun<'a, M>::events(&self) -> &[ganzir_sim::RunEvent<'a, M>]
+pub fn ganzir_sim::RecordedRun<'a, M>::instance(&self) -> ganzir_run::InstanceId
+pub fn ganzir_sim::RecordedRun<'a, M>::roster(&self) -> &'a ganzir::roster::Roster
+pub fn ganzir_sim::RecordedRun<'a, M>::runtime_text(&self) -> &'a str
+pub fn ganzir_sim::RecordedRun<'a, M>::settings_text(&self) -> &'a str
+impl<M> core::clone::Clone for ganzir_sim::RecordedRun<'_, M>
+pub fn ganzir_sim::RecordedRun<'_, M>::clone(&self) -> Self
+impl<M> core::convert::From<&ganzir_sim::RecordedRun<'_, M>> for ganzir_sim::Replay
+pub fn ganzir_sim::Replay::from(&ganzir_sim::RecordedRun<'_, M>) -> Self
+#[non_exhaustive] pub struct ganzir_sim::Recorder<M>
+pub ganzir_sim::Recorder::records: alloc::vec::Vec<ganzir_sim::Record<M>>
+impl<M> ganzir_sim::Recorder<M>
+pub fn ganzir_sim::Recorder<M>::choices(&self) -> impl core::iter::traits::iterator::Iterator<Item = ganzir_sim::Choice> + '_
+pub fn ganzir_sim::Recorder<M>::delivered(&self) -> impl core::iter::traits::iterator::Iterator<Item = &ganzir::envelope::Envelope<M>>
+pub fn ganzir_sim::Recorder<M>::new() -> Self
+pub fn ganzir_sim::Recorder<M>::runs(&self) -> core::result::Result<alloc::vec::Vec<ganzir_sim::RecordedRun<'_, M>>, ganzir_sim::RecordingError>
+impl<M: core::clone::Clone> ganzir::driver::Witness<M> for ganzir_sim::Recorder<M>
+pub fn ganzir_sim::Recorder<M>::chose(&mut self, &ganzir::schedule::ChoicePoint<'_>, usize)
+pub fn ganzir_sim::Recorder<M>::commanded<C: core::fmt::Debug>(&mut self, ganzir::envelope::PluginId, &C)
+pub fn ganzir_sim::Recorder<M>::delivered(&mut self, &ganzir::envelope::Envelope<M>)
+pub fn ganzir_sim::Recorder<M>::started(&mut self, &ganzir::roster::Start<'_>)
+impl<M: core::clone::Clone> ganzir_run::RunWitness<M> for ganzir_sim::Recorder<M>
+pub fn ganzir_sim::Recorder<M>::run_started(&mut self, &ganzir_run::RunStart<'_>)
+impl<M> core::default::Default for ganzir_sim::Recorder<M>
+pub fn ganzir_sim::Recorder<M>::default() -> Self
+pub struct ganzir_sim::Replay
+impl ganzir_sim::Replay
+pub fn ganzir_sim::Replay::config(&self) -> &ganzir_sim::SimConfig
+pub fn ganzir_sim::Replay::new(ganzir_sim::SimConfig, impl core::iter::traits::collect::IntoIterator<Item = ganzir_sim::Choice>) -> Self
+impl ganzir::schedule::Scheduler for ganzir_sim::Replay
+pub fn ganzir_sim::Replay::choose(&mut self, &ganzir::schedule::ChoicePoint<'_>) -> ganzir::schedule::Pick
+impl<M> core::convert::From<&ganzir_sim::RecordedRun<'_, M>> for ganzir_sim::Replay
+pub fn ganzir_sim::Replay::from(&ganzir_sim::RecordedRun<'_, M>) -> Self
+pub struct ganzir_sim::Seeded
+impl ganzir_sim::Seeded
+pub fn ganzir_sim::Seeded::new(u64) -> Self
+impl ganzir::schedule::Scheduler for ganzir_sim::Seeded
+pub fn ganzir_sim::Seeded::choose(&mut self, &ganzir::schedule::ChoicePoint<'_>) -> ganzir::schedule::Pick
+pub struct ganzir_sim::SimConfig
+pub ganzir_sim::SimConfig::driver: ganzir::driver::DriverSettings<ganzir_ecosystem_sim::Sim>
+pub ganzir_sim::SimConfig::instance: core::option::Option<ganzir_run::InstanceId>
+pub ganzir_sim::SimConfig::max_steps: u64
+pub ganzir_sim::SimConfig::seed: u64
+pub ganzir_sim::SimConfig::shutdown_at: core::option::Option<ganzir_ecosystem_sim::VirtualTime>
+pub ganzir_sim::SimConfig::start: ganzir_ecosystem_sim::VirtualTime
+impl ganzir_sim::SimConfig
+pub fn ganzir_sim::SimConfig::instance(&self) -> ganzir_run::InstanceId
+impl core::default::Default for ganzir_sim::SimConfig
+pub fn ganzir_sim::SimConfig::default() -> Self
+#[non_exhaustive] pub struct ganzir_sim::SimRun
+pub ganzir_sim::SimRun::deadline: core::option::Option<ganzir_ecosystem_sim::VirtualDuration>
+pub ganzir_sim::SimRun::exit: ganzir_sim::SimExit
+pub ganzir_sim::SimRun::now: ganzir_ecosystem_sim::VirtualTime
+impl core::fmt::Display for ganzir_sim::SimRun
+pub fn ganzir_sim::SimRun::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub fn ganzir_sim::run<M, P, W>(ganzir::app::App<ganzir_ecosystem_sim::Sim, M, P>, ganzir_sim::SimConfig, &mut W) -> core::result::Result<ganzir_sim::SimRun, ganzir::preflight::PreflightReport> where M: ganzir::message::Messages, P: ganzir::app::Plugins<ganzir_ecosystem_sim::Sim, M>, W: ganzir_run::RunWitness<M>
+pub fn ganzir_sim::run_replay<M, P, W, C>(ganzir::app::App<ganzir_ecosystem_sim::Sim, M, P>, &mut ganzir_sim::Replay, &C, &mut W) -> core::result::Result<ganzir_sim::SimRun, ganzir::preflight::PreflightReport> where M: ganzir::message::Messages, P: ganzir::app::Plugins<ganzir_ecosystem_sim::Sim, M>, W: ganzir_run::RunWitness<M>, C: core::fmt::Debug + ?core::marker::Sized
+pub fn ganzir_sim::run_scheduled<M, P, W, C, S>(ganzir::app::App<ganzir_ecosystem_sim::Sim, M, P>, ganzir_sim::SimConfig, &C, &mut W, &mut S) -> core::result::Result<ganzir_sim::SimRun, ganzir::preflight::PreflightReport> where M: ganzir::message::Messages, P: ganzir::app::Plugins<ganzir_ecosystem_sim::Sim, M>, W: ganzir_run::RunWitness<M>, C: core::fmt::Debug + ?core::marker::Sized, S: ganzir::schedule::Scheduler
+pub fn ganzir_sim::run_with<M, P, W, C>(ganzir::app::App<ganzir_ecosystem_sim::Sim, M, P>, ganzir_sim::SimConfig, &C, &mut W) -> core::result::Result<ganzir_sim::SimRun, ganzir::preflight::PreflightReport> where M: ganzir::message::Messages, P: ganzir::app::Plugins<ganzir_ecosystem_sim::Sim, M>, W: ganzir_run::RunWitness<M>, C: core::fmt::Debug + ?core::marker::Sized

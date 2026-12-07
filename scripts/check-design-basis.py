@@ -1,0 +1,457 @@
+#!/usr/bin/env python3
+"""Check links, rules and evidence in the repository's design basis."""
+
+from collections import Counter
+import json
+from pathlib import Path
+import re
+import string
+import subprocess
+import sys
+from urllib.parse import unquote, urlsplit
+
+ROOT = Path(__file__).resolve().parents[1]
+BASIS = ROOT / "docs/design-basis"
+SLUG = r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*"
+ANCHOR = re.compile(r'<a (?:id|name)="([^"]+)"></a>')
+HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$", re.MULTILINE)
+FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})([^\n]*)$", re.MULTILINE)
+INLINE = re.compile(r"(`+).*?\1")
+ESCAPED = re.compile(rf"\\([{re.escape(string.punctuation)}])")
+LINK_START = re.compile(r"(?<!\\)\[")
+REFERENCE_START = re.compile(r"^ {0,3}\[", re.MULTILINE)
+CITATION = re.compile(rf"\bdesign-basis:({SLUG})(?:#({SLUG}))?(?![a-z0-9-])")
+LEGACY_CITATION = re.compile(r"\bADR-?(\d{4})\b")
+# The migration excludes Cargo metadata.
+# Remove this entry when the Cargo description drops the reference.
+RETAINED_CITATIONS = {
+    "crates/ganzir-witness-registry-tests/Cargo.toml": (("description =", (20,)),),
+}
+CHILDREN = {
+    "architecture": ("architecture", {"Scope", "Test", "Cases", "Rejected", "Evidence"}),
+    # Cost is optional: a product leaf has one only when its shape asks
+    # something of the application and library authors it serves.
+    "product": ("product", {
+        "Scope", "Decision", "Not promised", "Stability", "Rejected", "Test", "Cases", "Evidence",
+    }),
+    "stories": ("story", {"Scope", "Unsupported shapes", "Product"}),
+    "mitigations": ("mitigation", {"Scope", "Coverage", "Evidence"}),
+}
+GROUPS = {
+    "goals.md": {"Scope", "Test", "Cases"},
+    "principles.md": {"Scope", "Test", "Cases"},
+    "risk-budget.md": {"Scope"},
+}
+
+
+def visible_markdown(text):
+    """Keep link text outside fenced examples."""
+    output = []
+    fence = None
+    for line in text.splitlines():
+        match = FENCE.fullmatch(line)
+        if match and fence is None:
+            fence = match[1]
+        elif match and fence and match[1].startswith(fence) and not match[2].strip():
+            fence = None
+        elif fence is None:
+            output.append(line)
+    return "\n".join(output)
+
+
+def heading_fragment(title):
+    title = re.sub(r"!?\[([^]]+)\]\([^)]+\)", r"\1", title)
+    return re.sub(r"[^\w\s-]", "", title.lower()).replace(" ", "-")
+
+
+def markdown_targets(text):
+    anchors = set(ANCHOR.findall(text))
+    used = {}
+    for _, title in HEADING.findall(text):
+        slug = heading_fragment(title)
+        count = used.get(slug, 0)
+        used[slug] = count + 1
+        anchors.add(f"{slug}-{count}" if count else slug)
+    return anchors
+
+
+def closing_delimiter(source, start, opening, closing):
+    """Find an unescaped close, including balanced nested delimiters."""
+    depth = 1
+    index = start + 1
+    while index < len(source):
+        escape = ESCAPED.match(source, index)
+        if escape:
+            index = escape.end()
+            continue
+        char = source[index]
+        if char == closing:
+            depth -= 1
+            if depth == 0:
+                return index
+        elif char == opening:
+            depth += 1
+        index += 1
+    return None
+
+
+def destination_at(source, start):
+    while start < len(source) and source[start].isspace():
+        start += 1
+    if start < len(source) and source[start] == "<":
+        end = closing_delimiter(source, start, "<", ">")
+        if end is None or "\n" in source[start:end]:
+            return None
+        return source[start+1:end], end + 1
+
+    end = start
+    while end < len(source) and not source[end].isspace() and source[end] != ")":
+        escape = ESCAPED.match(source, end)
+        if escape:
+            end = escape.end()
+        elif source[end] == "(":
+            close = closing_delimiter(source, end, "(", ")")
+            if close is None or any(char.isspace() for char in source[end:close]):
+                return None
+            end = close + 1
+        else:
+            end += 1
+    return source[start:end], end
+
+
+def markdown_links(source):
+    """Yield inline destinations and reference definitions."""
+    source = INLINE.sub("code", source)
+    for start in LINK_START.finditer(source):
+        label_end = closing_delimiter(source, start.start(), "[", "]")
+        if label_end is None or source[label_end+1:label_end+2] != "(":
+            continue
+        dest = destination_at(source, label_end + 2)
+        if dest is None:
+            continue
+        value, end = dest
+        tail = source[end:].lstrip()
+        if tail.startswith(")"):
+            yield value
+        elif tail and tail[0] in "\"'(" and end < len(source) and source[end].isspace():
+            close = closing_delimiter(tail, 0, tail[0], ")" if tail[0] == "(" else tail[0])
+            if close is not None and tail[close+1:].lstrip().startswith(")"):
+                yield value
+    for start in REFERENCE_START.finditer(source):
+        label_end = closing_delimiter(source, start.end()-1, "[", "]")
+        if label_end is None or source[label_end+1:label_end+2] != ":":
+            continue
+        dest = destination_at(source, label_end + 2)
+        if dest and dest[0]:
+            yield dest[0]
+
+
+def group_entries(name, source):
+    """Return group items and validate the headings that introduce them."""
+    headings = list(HEADING.finditer(source))
+    excluded = {"Non-goals", "Non-principles", "Unsupported assumptions"}
+    if name == "principles.md":
+        levels = {"###"}
+    elif name == "risk-budget.md":
+        excluded.add("Assumptions")
+        levels = {"##", "###"}
+    else:
+        levels = {"##"}
+    for index, heading in enumerate(headings):
+        if heading[1] not in levels or heading[2] in excluded:
+            continue
+        end = headings[index+1].start() if index+1 < len(headings) else len(source)
+        yield heading[2], source[heading.end():end]
+
+
+def tracked_paths():
+    names = subprocess.check_output(["git", "-C", ROOT, "ls-files", "-z"]).decode()
+    return [ROOT / name for name in names.split("\0") if name]
+
+
+def sections(text):
+    return {heading for level, heading in HEADING.findall(text) if level == "##"}
+
+
+def frontmatter(text):
+    """Read the restricted YAML forms defined in the map."""
+    if not text.startswith("---\n"):
+        raise ValueError("missing frontmatter")
+    front, separator, body = text[4:].partition("\n---\n")
+    if not separator:
+        raise ValueError("unclosed frontmatter")
+    metadata = {}
+    evidence = []
+    for line in front.splitlines():
+        if line.startswith("  - claim: "):
+            evidence.append({"claim": line.removeprefix("  - claim: ")})
+            continue
+        if line.startswith("    ") and evidence:
+            key, separator, value = line.strip().partition(": ")
+            destination = evidence[-1]
+        else:
+            key, separator, value = line.partition(":")
+            destination = metadata
+        if not separator or key in destination:
+            raise ValueError(f"invalid or duplicate field {line!r}")
+        destination[key] = value.strip()
+    if set(metadata) != {"kind", "parents", "related", "evidence"}:
+        raise ValueError("frontmatter requires kind, parents, related and evidence")
+    for key in ("parents", "related"):
+        value = metadata[key]
+        if not re.fullmatch(rf"\[(?:{SLUG}(?:, {SLUG})*)?\]", value):
+            raise ValueError(f"invalid {key} list {value!r}")
+        metadata[key] = value[1:-1].split(", ") if value != "[]" else []
+    if (evidence and metadata["evidence"]) or (not evidence and metadata["evidence"] != "[]"):
+        raise ValueError("evidence must be claim records or []")
+    return metadata, evidence, visible_markdown(body)
+
+
+def has_item(path, item):
+    if path.suffix == ".rs":
+        pattern = rf"\b(?:fn|trait|struct|enum|type|mod|static|const|union|macro_rules!)\s+{re.escape(item)}\b"
+    else:
+        pattern = rf"\b{re.escape(item)}\b"
+    return bool(re.search(pattern, path.read_text()))
+
+
+def evidence_problem(row):
+    tier = row.get("tier")
+    fields = {"claim", "tier", "asserts"}
+    if tier in {"compiler", "ci", "test", "measurement", "config"}:
+        fields.add("at")
+    elif tier != "none":
+        return f"unknown evidence tier {tier!r}"
+    if set(row) != fields or not re.fullmatch(SLUG, row.get("claim", "")):
+        return f"invalid evidence fields {row}"
+    try:
+        assertion = json.loads(row["asserts"])
+    except ValueError:
+        return "evidence asserts must be a quoted string"
+    if not isinstance(assertion, str) or not assertion.strip():
+        return "evidence asserts must name an assertion or a gap"
+    if "at" in row:
+        name, _, item = row["at"].partition("::")
+        path = (ROOT / name).resolve()
+        if not path.is_relative_to(ROOT) or not path.is_file():
+            return f"evidence path does not exist: {name}"
+        if item and not has_item(path, item):
+            return f"evidence item does not exist: {row['at']}"
+    return None
+
+
+def main():
+    errors = []
+    nodes = {}
+    identities = {}
+    claims = {}
+    kinds = {}
+    targets = {}
+    paths = tracked_paths()
+    markdown = {
+        path: visible_markdown(path.read_text())
+        for path in paths
+        if path.suffix == ".md" and path.is_file()
+    }
+
+    def report(path, message):
+        errors.append(f"{path.relative_to(ROOT)}: {message}")
+
+    def identity(slug, path):
+        if not re.fullmatch(SLUG, slug):
+            report(path, f"invalid slug {slug!r}")
+        elif slug in identities:
+            report(path, f"duplicate slug {slug!r}, also in {identities[slug].relative_to(ROOT)}")
+        else:
+            identities[slug] = path
+
+    def register(slug, path, parents, related, kind):
+        identity(slug, path)
+        nodes[slug] = path, parents, related
+        kinds[slug] = kind
+
+    def rule(path, body, required, slug):
+        present = sections(body)
+        for section in required - present:
+            report(path, f"{slug} is missing section {section}")
+        if "Cases" in required:
+            cases = re.search(r"^## Cases\s*$(.*?)(?=^## |\Z)", body, re.MULTILINE | re.DOTALL)
+            if not cases or not all(
+                re.search(rf"^- {outcome}\b", cases[1], re.MULTILINE)
+                for outcome in ("Pass", "Fail")
+            ):
+                report(path, f"{slug} must have a passing and a failing case")
+
+    for name, required in GROUPS.items():
+        path = BASIS / name
+        if path not in markdown:
+            report(path, "missing group")
+            continue
+        source = markdown[path]
+        if name in {"goals.md", "principles.md"}:
+            negative = "Non-goals" if name == "goals.md" else "Non-principles"
+            if negative not in sections(source):
+                report(path, f"missing required {negative} section")
+        entries = list(group_entries(name, source))
+        if not entries:
+            report(path, "group has no items")
+        fragments = Counter(heading_fragment(title) for _, title in HEADING.findall(source))
+        fragments.update(ANCHOR.findall(source))
+        for slug, body in entries:
+            if not re.fullmatch(SLUG, slug):
+                report(path, f"heading {slug!r} must be a kebab-case node slug")
+                continue
+            if fragments[slug] > 1:
+                report(path, f"node heading {slug!r} must have an unambiguous fragment")
+            first_line = body.lstrip().partition("\n")[0]
+            if not first_line or first_line.startswith("- "):
+                report(path, f"{slug} needs a display name below its heading")
+            kind = {"goals.md": "goal", "principles.md": "principle", "risk-budget.md": "risk"}[name]
+            if slug == "plugins-are-trusted":
+                register(slug, path, [], [], "assumption")
+                continue
+            parents, related = (
+                [target for line in body.splitlines() if line.startswith(f"- {field} ")
+                 for target in markdown_links(line)]
+                for field in ("parents", "related")
+            )
+            register(slug, path, parents, related, kind)
+            # Group rules use bold field labels rather than subordinate headings.
+            fields = required - set(re.findall(r"^\*\*([^*]+)\*\*", body, re.MULTILINE))
+            for field in fields:
+                report(path, f"{slug} is missing field {field}")
+            if "Cases" in required and not all(
+                re.search(rf"^- {outcome}\b", body, re.MULTILINE)
+                for outcome in ("Pass", "Fail")
+            ):
+                report(path, f"{slug} must have a passing and a failing case")
+
+    for directory, (kind, required) in CHILDREN.items():
+        for path in sorted((BASIS / directory).glob("*.md")):
+            try:
+                meta, evidence, body = frontmatter(path.read_text())
+            except ValueError as error:
+                report(path, str(error))
+                continue
+            slug = path.stem
+            if meta["kind"] != kind:
+                report(path, f"expected kind {kind}, got {meta['kind']!r}")
+            register(slug, path, meta["parents"], meta["related"], kind)
+            headings = HEADING.findall(body)
+            local_claims = {title for level, title in headings
+                            if level == "##" and re.fullmatch(SLUG, title)}
+            claims[slug] = local_claims
+            fragments = Counter(heading_fragment(title) for _, title in headings)
+            fragments.update(ANCHOR.findall(body))
+            for claim in sorted(local_claims):
+                if fragments[claim] > 1:
+                    report(path, f"duplicate claim fragment {claim!r} in {slug}")
+            if kind != "story" and not evidence:
+                report(path, f"{slug} needs evidence or an explicit gap")
+            for row in evidence:
+                problem = evidence_problem(row)
+                if problem:
+                    report(path, problem)
+            rule(path, body, required, slug)
+
+    # Grouped items cite node locations with Markdown links. A fragment in
+    # a different file can name a claim even when it matches a node slug.
+    locations = {
+        (path.resolve(), slug if path.parent == BASIS else ""): slug
+        for slug, (path, _, _) in nodes.items()
+    }
+
+    def resolve_node_links(path, slug, field, links):
+        destinations = []
+        for link in links:
+            parsed = urlsplit(ESCAPED.sub(r"\1", link))
+            target = (path.parent / unquote(parsed.path)).resolve() if parsed.path else path.resolve()
+            location = (target, unquote(parsed.fragment))
+            if parsed.scheme or parsed.netloc or location not in locations:
+                report(path, f"invalid {field} link {slug} -> {link!r}: expected a node")
+                continue
+            destinations.append(locations[location])
+        return destinations
+
+    for slug, (path, parents, related) in nodes.items():
+        if path.parent == BASIS:
+            nodes[slug] = (
+                path,
+                resolve_node_links(path, slug, "parent", parents),
+                resolve_node_links(path, slug, "related", related),
+            )
+
+    parent_kinds = {
+        "goal": set(), "principle": {"goal"}, "architecture": {"goal", "principle"},
+        "story": {"goal", "principle"}, "product": {"story"}, "risk": {"goal"},
+        "mitigation": {"risk"}, "assumption": set(),
+    }
+    for slug, (path, parents, related) in nodes.items():
+        allowed = parent_kinds[kinds[slug]]
+        if allowed and not parents:
+            report(path, f"{slug} requires a parent")
+        for dest in parents:
+            if dest not in nodes or kinds[dest] not in allowed:
+                report(path, f"invalid parent {slug} -> {dest}")
+        for dest in related:
+            if dest == slug or dest not in nodes:
+                report(path, f"invalid related link {slug} -> {dest}")
+            elif slug not in nodes[dest][2]:
+                report(path, f"related link {slug} -> {dest} has no reverse")
+
+    for path, source in markdown.items():
+        for raw in dict.fromkeys(markdown_links(source)):
+            link = ESCAPED.sub(r"\1", raw)
+            parsed = urlsplit(link)
+            if parsed.scheme or parsed.netloc:
+                continue
+            relative = unquote(parsed.path)
+            target = (path.parent / relative).resolve() if relative else path
+            if not target.exists():
+                report(path, f"broken link {link!r}")
+                continue
+            fragment = unquote(parsed.fragment)
+            if fragment and target.suffix == ".md":
+                if target not in targets:
+                    targets[target] = markdown_targets(markdown.get(target, visible_markdown(target.read_text())))
+                if fragment not in targets[target]:
+                    report(path, f"broken anchor {link!r}")
+            elif fragment:
+                lines = re.fullmatch(r"L([1-9]\d*)(?:-L([1-9]\d*))?", fragment)
+                if not lines or not target.is_file() or not (
+                    int(lines[1]) <= int(lines[2] or lines[1]) <= len(target.read_text().splitlines())
+                ):
+                    report(path, f"broken source anchor {link!r}")
+
+    for path in paths:
+        if path.name == "check-design-basis.py" or not path.is_file():
+            continue
+        if path.suffix not in {".md", ".rs", ".sh", ".py", ".yml", ".yaml", ".toml"} and path.name != "CODEOWNERS":
+            continue
+        source = path.read_text()
+        for slug, claim in CITATION.findall(source):
+            if slug not in nodes or (claim and claim not in claims.get(slug, set())):
+                report(path, f"unknown citation design-basis:{slug}" + (f"#{claim}" if claim else ""))
+        retained = list(RETAINED_CITATIONS.get(path.relative_to(ROOT).as_posix(), ()))
+        for number, line in enumerate(source.splitlines(), 1):
+            ids = tuple(int(found) for found in LEGACY_CITATION.findall(line))
+            if not ids:
+                continue
+            match = next(
+                (entry for entry in retained if entry[1] == ids and line.lstrip().startswith(entry[0])),
+                None,
+            )
+            if match is None:
+                report(path, f"line {number} has a legacy decision citation")
+            else:
+                retained.remove(match)
+
+    if errors:
+        print("\n".join(errors), file=sys.stderr)
+        return 1
+    print(f"design basis: {len(nodes)} nodes and {len(markdown)} Markdown files checked")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

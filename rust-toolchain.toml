@@ -1,0 +1,8 @@
+# Pinned to an exact stable version, so local builds and CI use the same
+# toolchain. Bumping the version is a change of its own: a new Rust release
+# must never turn CI red without a code change.
+[toolchain]
+channel = "1.100.0"
+profile = "minimal"
+components = ["rustfmt", "clippy"]
+targets = ["thumbv7em-none-eabi"]

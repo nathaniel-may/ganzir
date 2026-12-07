@@ -1,0 +1,59 @@
+name: Verus mutants
+
+# Mutation testing of the driver against the proofs (design-basis:kernel-verification): each mutant
+# of crates/ganzir/src/driver.rs that Verus still accepts is a
+# change the proofs do not notice. It takes long, so it runs only on demand
+# and on a pull request labelled `verus-mutants`, never on every PR.
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [labeled, synchronize, opened, reopened]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  mutants:
+    name: Verus mutants
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'verus-mutants')
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the pinned toolchain
+        run: |
+          rustup toolchain install
+          rustc --version
+
+      - name: Cache the pinned Verus release
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/verus
+          key: verus-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('verification/verus-version') }}
+
+      - name: Install the pinned Verus
+        run: verification/install-verus.sh
+
+      - name: Install cargo-mutants
+        run: cargo install cargo-mutants --locked --version 27.1.0
+
+      # Prints every missed mutant; the full results are the artifact.
+      - name: Run the mutants against Verus
+        # The default shell has no pipefail, so tee's success would hide a
+        # failed run. Nothing before this step creates target/.
+        run: |
+          set -o pipefail
+          mkdir -p target
+          python3 -I verification/mutants.py --jobs 3 | tee target/mutants-summary.txt
+          { echo '```'; tail -n 60 target/mutants-summary.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verus-mutants
+          path: |
+            target/mutants.json
+            target/mutants-summary.txt

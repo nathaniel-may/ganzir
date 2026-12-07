@@ -1,0 +1,30 @@
+[package]
+name = "ganzir-requests"
+description = "`no_std` helpers for Ganzir plugins: a provider's table of the Requests it has not yet answered, and a requester's table of those not yet answered."
+edition.workspace = true
+version.workspace = true
+rust-version.workspace = true
+publish = true
+license.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/ganzir-requests"
+readme.workspace = true
+keywords = ["request", "response", "message-passing", "plugin", "deterministic"]
+categories = ["data-structures"]
+include.workspace = true
+
+[dependencies]
+ganzir.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+# Tests and doctests deliver to a logic alone with `Seed`/`deliver`.
+ganzir-test = { path = "../ganzir-test" }
+# Tests and doctests declare their message enums with the macros.
+ganzir-macros = { path = "../ganzir-macros" }
+# The tests run whole applications under simulation, to check what the kernel
+# makes of what the table sends.
+ganzir-ecosystem-sim = { path = "../ganzir-ecosystem-sim" }
+ganzir-sim = { path = "../ganzir-sim" }

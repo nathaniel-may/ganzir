@@ -1,0 +1,32 @@
+[package]
+name = "ganzir-signal"
+description = "The `no_std` Ganzir signal plugin: the process being told to stop, by Ctrl+C or SIGTERM, becomes a Fact the application can act on."
+edition.workspace = true
+version.workspace = true
+rust-version.workspace = true
+publish = true
+license.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/ganzir-signal"
+readme.workspace = true
+keywords = ["signal", "shutdown", "sigterm", "ctrl-c", "plugin"]
+categories = ["os"]
+include.workspace = true
+
+[features]
+serde = ["dep:serde", "ganzir/serde"]
+
+[dependencies]
+ganzir-macros.workspace = true
+ganzir.workspace = true
+serde = { workspace = true, optional = true }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+ganzir-ecosystem-sim = { path = "../ganzir-ecosystem-sim" }
+ganzir-signal-sim = { path = "../ganzir-signal-sim" }
+ganzir-sim = { path = "../ganzir-sim" }
+# Unit tests deliver to private handlers with `deliver`/`Seed`.
+ganzir-test = { path = "../ganzir-test" }

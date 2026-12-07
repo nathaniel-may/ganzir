@@ -1,0 +1,138 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  quality-gate:
+    name: Quality gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Installs exactly the toolchain pinned in rust-toolchain.toml, never `stable`.
+      - name: Install the pinned toolchain
+        run: |
+          rustup toolchain install
+          rustc --version
+
+      # One step per command in AGENTS.md's Quality gate, in the same order.
+      - run: python3 -I scripts/check-design-basis.py
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+      - run: cargo test --workspace --doc
+      - run: cargo test -p ganzir-run --features random
+      - run: RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
+      - run: cargo build --target thumbv7em-none-eabi -p ganzir -p ganzir-macros -p ganzir-requests -p ganzir-run -p ganzir-ecosystem-sim -p ganzir-sim -p ganzir-time -p ganzir-signal -p ganzir-time-sim -p ganzir-signal-sim
+      - run: cargo build --target thumbv7em-none-eabi -p ganzir --features serde
+      - run: cargo test -p ganzir --features serde
+      - run: cargo build --target thumbv7em-none-eabi -p ganzir-time -p ganzir-signal --features serde
+      - run: cargo test -p ganzir-time -p ganzir-signal --features serde
+
+  # Checks the kernel's Lifecycle-and-Holds proofs (verification/). The
+  # Quality gate builds with the `verus` feature off; this job turns it on.
+  verus:
+    name: Verus
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the pinned toolchain
+        run: |
+          rustup toolchain install
+          rustc --version
+
+      - name: Cache the pinned Verus release
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/verus
+          key: verus-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('verification/verus-version') }}
+
+      # Puts verus, cargo-verus and z3 on PATH for the steps below.
+      - name: Install the pinned Verus
+        run: verification/install-verus.sh
+
+      # Every assumption says what it assumes, and the trusted base is the
+      # approved one. (The pinned contracts are checked by Verus, from
+      # verification/spec/entry_points.rs.)
+      - run: python3 -I verification/check-obligations.py
+
+      # Verifies the kernel, the spec tests (verification/spec/tests.rs) and
+      # the pinned contracts from their callers (spec/entry_points.rs).
+      # `--no-cheating`: every assumption must sit in code marked
+      # `verus::trusted`; `--fwd-verus-args-to roots` keeps it off vstd.
+      # `--cap-lints warn`: `assume_specification` expands to `unsafe` code,
+      # which the workspace's `forbid(unsafe_code)` would otherwise reject.
+      # Normal builds keep the lint.
+      - run: cargo verus verify -p ganzir --features verus --fwd-verus-args-to roots --config 'build.rustflags=["--cap-lints","warn"]' -- --no-cheating
+
+      # The assumptions must not prove `false`: every canary must fail.
+      - run: verification/check-canary.sh
+
+      # A known-bad edit must fail with the proof note that names the
+      # property and its ADR, the guidance an agent sees.
+      - run: verification/check-note.sh
+
+  # The declared MSRV (`rust-version` in the root Cargo.toml) is 1.89. This
+  # checks the published crates' library code on Rust 1.89.0. Tests are not
+  # built here: dev-dependencies may need a newer Rust.
+  msrv:
+    name: MSRV
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - run: rustup toolchain install 1.89.0 --profile minimal
+      - run: cargo +1.89.0 check --locked --lib --all-features -p ganzir -p ganzir-ecosystem-sim -p ganzir-ecosystem-tokio -p ganzir-macros -p ganzir-requests -p ganzir-run -p ganzir-signal -p ganzir-signal-sim -p ganzir-signal-tokio -p ganzir-sim -p ganzir-test -p ganzir-time -p ganzir-time-sim -p ganzir-time-tokio -p ganzir-tokio
+      # The proofs are checked on the pinned toolchain (the Verus job); this
+      # only shows that the `verus` feature still builds on the MSRV.
+      - run: cargo +1.89.0 build --locked -p ganzir --features verus
+
+  # Each published crate's public API is committed under public-api/. This
+  # regenerates the files and fails when they differ, so an API change shows
+  # up in the PR that makes it. cargo-public-api needs a nightly rustdoc; the
+  # pinned nightly is the oldest that cargo-public-api 0.53 supports. The
+  # kernel's `verus` feature only serves the proofs, so it is left out.
+  public-api:
+    name: Public API
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the pinned toolchain
+        run: |
+          rustup toolchain install
+          rustc --version
+
+      - run: rustup toolchain install nightly-2025-11-22 --profile minimal
+      - run: cargo install --locked cargo-public-api --version 0.53.0
+      - run: cargo +nightly-2025-11-22 public-api -p ganzir --features serde -sss > public-api/ganzir.txt
+      - run: for crate in ganzir-ecosystem-sim ganzir-ecosystem-tokio ganzir-macros ganzir-requests ganzir-run ganzir-signal ganzir-signal-sim ganzir-signal-tokio ganzir-sim ganzir-test ganzir-time ganzir-time-sim ganzir-time-tokio ganzir-tokio; do cargo +nightly-2025-11-22 public-api -p "$crate" --all-features -sss > "public-api/$crate.txt"; done
+      - run: test -z "$(git status --porcelain -- public-api)" || { git status --short -- public-api; git diff -- public-api; exit 1; }
+
+  # cargo-semver-checks compares each published crate with its latest version
+  # on crates.io. Until 0.1.0 is published there is no baseline, so the step
+  # reports that and passes; from the first release on it runs the check.
+  # scripts/rehearse-release.py runs the same commands, so it gates releases.
+  semver:
+    name: Semver
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the pinned toolchain
+        run: |
+          rustup toolchain install
+          rustc --version
+
+      - run: cargo install --locked cargo-semver-checks --version 0.52.0
+      - run: status=$(curl -s -o /dev/null -w '%{http_code}' https://index.crates.io/ga/nz/ganzir); if [ "$status" = 404 ]; then echo "ganzir is not on crates.io yet, so there is no semver baseline. The check starts with the first release."; elif [ "$status" = 200 ]; then cargo semver-checks --workspace; else echo "crates.io index returned HTTP $status"; exit 1; fi

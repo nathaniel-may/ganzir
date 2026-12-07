@@ -1,0 +1,8 @@
+# The Verus release the kernel proofs are checked with. vstd on crates.io
+# must match the release exactly: a vstd from another release fails every
+# `verus_spec` with "`#[verus::internal(...)]` attributes must not be used
+# directly". Bump all three lines together, and the vstd pin in
+# crates/ganzir/Cargo.toml with them.
+VERUS_RELEASE=release/0.2026.11.29.f823b28
+VERUS_VERSION=0.2026.11.29.f823b28
+VSTD_VERSION=0.0.0-2026-11-29-0413

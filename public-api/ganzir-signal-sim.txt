@@ -1,0 +1,11 @@
+pub mod ganzir_signal_sim
+pub struct ganzir_signal_sim::SimSignal
+pub ganzir_signal_sim::SimSignal::at: core::option::Option<ganzir_ecosystem_sim::VirtualTime>
+impl ganzir_signal_sim::SimSignal
+pub fn ganzir_signal_sim::SimSignal::at(ganzir_ecosystem_sim::VirtualTime) -> Self
+pub fn ganzir_signal_sim::SimSignal::never() -> Self
+impl ganzir::adapter::Adapter for ganzir_signal_sim::SimSignal
+pub type ganzir_signal_sim::SimSignal::Command = ganzir_signal::SignalCommand
+pub type ganzir_signal_sim::SimSignal::Ecosystem = ganzir_ecosystem_sim::Sim
+pub type ganzir_signal_sim::SimSignal::Outcome = ganzir_signal::SignalOutcome
+pub fn ganzir_signal_sim::SimSignal::execute(&mut self, ganzir_signal::SignalCommand, &mut ganzir_ecosystem_sim::SimCx<ganzir_signal::SignalOutcome>)

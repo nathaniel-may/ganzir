@@ -1,0 +1,29 @@
+[package]
+name = "ganzir-test"
+description = "The Ganzir test kit: one-line tests of an application's Preflight and determinism, and helpers that unit-test a plugin's private handlers."
+edition.workspace = true
+version.workspace = true
+rust-version.workspace = true
+publish = true
+license.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/ganzir-test"
+readme.workspace = true
+keywords = ["testing", "deterministic", "simulation", "replay", "plugin"]
+categories = ["development-tools::testing"]
+include.workspace = true
+
+[dependencies]
+ganzir.workspace = true
+ganzir-ecosystem-sim.workspace = true
+ganzir-sim.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+ganzir-macros = { path = "../ganzir-macros" }
+ganzir-time = { path = "../ganzir-time" }
+ganzir-time-sim = { path = "../ganzir-time-sim" }
+ganzir-signal = { path = "../ganzir-signal" }
+ganzir-signal-sim = { path = "../ganzir-signal-sim" }

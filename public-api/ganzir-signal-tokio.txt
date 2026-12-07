@@ -1,0 +1,7 @@
+pub mod ganzir_signal_tokio
+pub struct ganzir_signal_tokio::TokioSignal
+impl ganzir::adapter::Adapter for ganzir_signal_tokio::TokioSignal
+pub type ganzir_signal_tokio::TokioSignal::Command = ganzir_signal::SignalCommand
+pub type ganzir_signal_tokio::TokioSignal::Ecosystem = ganzir_ecosystem_tokio::Tokio
+pub type ganzir_signal_tokio::TokioSignal::Outcome = ganzir_signal::SignalOutcome
+pub fn ganzir_signal_tokio::TokioSignal::execute(&mut self, ganzir_signal::SignalCommand, &mut ganzir_ecosystem_tokio::TokioCx<ganzir_signal::SignalOutcome>)

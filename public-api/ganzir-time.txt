@@ -1,0 +1,59 @@
+pub mod ganzir_time
+pub enum ganzir_time::TimeCommand
+pub ganzir_time::TimeCommand::ReadClock
+pub ganzir_time::TimeCommand::Settle
+pub ganzir_time::TimeCommand::Sleep
+pub ganzir_time::TimeCommand::Sleep::reply: ganzir::envelope::Reply<ganzir_time::TimerRequested>
+pub ganzir_time::TimeCommand::Sleep::when: ganzir_time::When
+pub enum ganzir_time::TimeOutcome
+pub ganzir_time::TimeOutcome::ClockRead
+pub ganzir_time::TimeOutcome::ClockRead::now: ganzir_time::Instant
+pub ganzir_time::TimeOutcome::Elapsed
+pub ganzir_time::TimeOutcome::Elapsed::now: ganzir_time::Instant
+pub ganzir_time::TimeOutcome::Elapsed::reply: ganzir::envelope::Reply<ganzir_time::TimerRequested>
+pub ganzir_time::TimeOutcome::Settled
+impl ganzir::message::Message for ganzir_time::TimeOutcome
+pub type ganzir_time::TimeOutcome::Paired = ganzir_time::TimeOutcome
+pub const ganzir_time::TimeOutcome::KIND: ganzir::message::Kind
+pub const ganzir_time::TimeOutcome::NAME: &'static str
+impl ganzir::message::Outcome for ganzir_time::TimeOutcome
+pub enum ganzir_time::When
+pub ganzir_time::When::After(u64)
+pub ganzir_time::When::At(ganzir_time::Instant)
+pub struct ganzir_time::Instant(pub u64)
+impl ganzir_time::Instant
+pub fn ganzir_time::Instant::plus_ms(self, u64) -> Self
+pub struct ganzir_time::TimeIs
+pub ganzir_time::TimeIs::now: ganzir_time::Instant
+impl ganzir::message::Fact for ganzir_time::TimeIs
+impl ganzir::message::Message for ganzir_time::TimeIs
+pub type ganzir_time::TimeIs::Paired = ganzir_time::TimeIs
+pub const ganzir_time::TimeIs::KIND: ganzir::message::Kind
+pub const ganzir_time::TimeIs::NAME: &'static str
+pub struct ganzir_time::TimeLogic
+impl ganzir::plugin::LogicDefinition for ganzir_time::TimeLogic
+pub type ganzir_time::TimeLogic::Command = ganzir_time::TimeCommand
+pub type ganzir_time::TimeLogic::Outcome = ganzir_time::TimeOutcome
+pub const ganzir_time::TimeLogic::ORDERING: ganzir::ordering::OrderingLevel
+pub fn ganzir_time::TimeLogic::name() -> alloc::borrow::Cow<'static, str>
+impl<M: ganzir_time::TimeMessages> ganzir::plugin::Logic<M> for ganzir_time::TimeLogic
+pub fn ganzir_time::TimeLogic::wire(&mut ganzir::plugin::Wiring<'_, Self, M>)
+pub struct ganzir_time::TimerFired
+pub ganzir_time::TimerFired::now: ganzir_time::Instant
+impl ganzir::message::Message for ganzir_time::TimerFired
+pub type ganzir_time::TimerFired::Paired = ganzir_time::TimerRequested
+pub const ganzir_time::TimerFired::KIND: ganzir::message::Kind
+pub const ganzir_time::TimerFired::NAME: &'static str
+impl ganzir::message::Response for ganzir_time::TimerFired
+pub type ganzir_time::TimerFired::Request = ganzir_time::TimerRequested
+pub struct ganzir_time::TimerRequested
+pub ganzir_time::TimerRequested::when: ganzir_time::When
+impl ganzir::message::Message for ganzir_time::TimerRequested
+pub type ganzir_time::TimerRequested::Paired = ganzir_time::TimerFired
+pub const ganzir_time::TimerRequested::KIND: ganzir::message::Kind
+pub const ganzir_time::TimerRequested::NAME: &'static str
+impl ganzir::message::Request for ganzir_time::TimerRequested
+pub type ganzir_time::TimerRequested::Response = ganzir_time::TimerFired
+pub trait ganzir_time::TimeMessages: ganzir::message::Messages + ganzir::message::Contains<ganzir_time::TimeIs> + ganzir::message::Contains<ganzir_time::TimerRequested> + ganzir::message::Contains<ganzir_time::TimerFired> + ganzir::message::Contains<ganzir_time::TimeOutcome>
+impl<M: ganzir::message::Messages + ganzir::message::Contains<ganzir_time::TimeIs> + ganzir::message::Contains<ganzir_time::TimerRequested> + ganzir::message::Contains<ganzir_time::TimerFired> + ganzir::message::Contains<ganzir_time::TimeOutcome>> ganzir_time::TimeMessages for M
+pub fn ganzir_time::plugin<A: ganzir::adapter::AdapterFor<ganzir_time::TimeLogic>>(A) -> (ganzir_time::TimeLogic, A)

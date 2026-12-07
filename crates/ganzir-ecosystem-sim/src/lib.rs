@@ -1,0 +1,345 @@
+//! Connect simulation adapters and runtimes through the [`Sim`] Ecosystem.
+//!
+//! Every simulation adapter and runtime shares this Ecosystem. Adapters
+//! schedule Outcomes on a virtual timeline through [`SimCx`].
+//! Runtimes hold the [`SimHub`] and decide when those Outcomes arrive. The
+//! adapter span tags tracing events with the plugin's order. The crate is
+//! `no_std`.
+//!
+//! # Simulated adapters have no effects
+//!
+//! A simulated adapter is a deterministic function of its Command, the
+//! virtual time from [`SimCx::now`], and its own state. It reports Outcomes
+//! only through [`SimCx`]. It must never access files, sockets, threads, the
+//! real clock, randomness, or the environment.
+//!
+//! Put simulated adapters in a `#![no_std]` crate with `no_std` dependencies,
+//! as Ganzir does, to keep standard-library effect APIs out of their reach.
+//! Running replay on adapters with effects is unsupported and could lead
+//! to failed or malformed replay results.
+//!
+//! # Examples
+//!
+//! An adapter can report the same Outcome immediately or at a chosen
+//! virtual time. The runtime advances its clock to deliver scheduled Outcomes.
+//!
+//! ```
+//! use ganzir::Adapter;
+//! use ganzir_ecosystem_sim::{Sim, SimCx, VirtualTime};
+//!
+//! #[derive(Debug, Clone, PartialEq, Eq)]
+//! struct Finished;
+//! ganzir_macros::outcome!(Finished);
+//!
+//! struct SimWork;
+//!
+//! impl Adapter for SimWork {
+//!     type Ecosystem = Sim;
+//!     type Command = Option<VirtualTime>;
+//!     type Outcome = Finished;
+//!
+//!     fn execute(&mut self, at: Self::Command, cx: &mut SimCx<Finished>) {
+//!         match at {
+//!             Some(at) => cx.schedule_at(at, Finished),
+//!             None => cx.submit_now(Finished),
+//!         }
+//!     }
+//! }
+//!
+//! # use std::borrow::Cow;
+//! # use ganzir::{App, ExitReason, Logic, LogicDefinition, Out, ShutdownRequested, Started, Wiring};
+//! # use ganzir_run::NoWitness;
+//! #
+//! # ganzir_macros::messages! { enum Msg { Finished(Finished) } }
+//! #
+//! # struct Work(Option<VirtualTime>);
+//! #
+//! # impl LogicDefinition for Work {
+//! #     type Command = Option<VirtualTime>;
+//! #     type Outcome = Finished;
+//! #     fn name() -> Cow<'static, str> { "work".into() }
+//! # }
+//! #
+//! # impl Logic<Msg> for Work {
+//! #     fn wire(w: &mut Wiring<Self, Msg>) {
+//! #         w.on(Self::on_started).on(Self::on_finished);
+//! #     }
+//! # }
+//! #
+//! # impl Work {
+//! #     fn on_started(&mut self, _: &Started, out: &mut Out<Msg, Self>) {
+//! #         out.command(self.0);
+//! #     }
+//! #
+//! #     fn on_finished(&mut self, _: &Finished, out: &mut Out<Msg, Self>) {
+//! #         out.send(ShutdownRequested);
+//! #     }
+//! # }
+//!
+//! # fn main() -> Result<(), ganzir::PreflightReport> {
+//! #     use ganzir_sim::{SimConfig, SimExit};
+//! #     for (at, expected) in [(None, VirtualTime(0)), (Some(VirtualTime(25)), VirtualTime(25))] {
+//! #         let app = App::new().add_plugin((Work(at), SimWork));
+//! #         let run = ganzir_sim::run(app, SimConfig::default(), &mut NoWitness)?;
+//! #         assert_eq!(run.now, expected);
+//! #         assert_eq!(run.exit, SimExit::Exited(ExitReason::Clean));
+//! #     }
+//! #     Ok(())
+//! # }
+//! ```
+#![no_std]
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
+extern crate alloc;
+
+use alloc::collections::BTreeMap;
+use alloc::vec::Vec;
+use core::num::NonZeroU32;
+
+use ganzir::{Adapter, Contains, Ecosystem, PluginId};
+use ganzir_run::DriverDefaults;
+
+/// The Ecosystem of adapters written for deterministic simulation.
+///
+/// An adapter for it gets a [`SimCx`]; a runtime for it holds a [`SimHub`].
+pub enum Sim {}
+impl Ecosystem for Sim {
+    type Cx<O> = SimCx<O>;
+    type Hub<M> = SimHub<M>;
+    type Instant = VirtualTime;
+    type Duration = VirtualDuration;
+
+    fn after(at: VirtualTime, d: VirtualDuration) -> VirtualTime {
+        VirtualTime(at.0.saturating_add(d.0))
+    }
+
+    fn execute<A, M>(hub: &mut SimHub<M>, owner: PluginId, adapter: &mut A, cmd: A::Command)
+    where
+        A: Adapter<Ecosystem = Self>,
+        M: Contains<A::Outcome> + Send + 'static,
+    {
+        let mut cx = SimCx {
+            now: hub.now,
+            scheduled: Vec::new(),
+        };
+        tracing::trace_span!(target: "ganzir::ecosystem", "adapter", plugin = owner.index() as u64)
+            .in_scope(|| adapter.execute(cmd, &mut cx));
+        for (at, o) in cx.scheduled {
+            hub.timeline.insert((at, hub.next), (owner, M::inject(o)));
+            hub.next = hub.next.wrapping_add(1);
+        }
+    }
+}
+
+/// The simulation's defaults: a quantum of 1, and ten virtual seconds for
+/// each of Starting and Stopping, so a test whose Hold is never released
+/// ends quickly in virtual time rather than waiting forever.
+impl DriverDefaults for Sim {
+    const QUANTUM: NonZeroU32 = NonZeroU32::MIN;
+    /// Ten virtual seconds.
+    const STARTING_DEADLINE_MS: Option<u64> = Some(10_000);
+    /// Ten virtual seconds.
+    const STOPPING_DEADLINE_MS: Option<u64> = Some(10_000);
+    fn from_millis(ms: u64) -> VirtualDuration {
+        VirtualDuration(ms)
+    }
+}
+
+/// A point on the simulation's virtual clock, in milliseconds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub struct VirtualTime(pub u64);
+
+/// A length of virtual time, in milliseconds: the [`Sim`] Ecosystem's
+/// [`Duration`](Ecosystem::Duration).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub struct VirtualDuration(pub u64);
+
+/// What a simulation adapter gets for one Command: the virtual clock, and a
+/// timeline for its own Outcomes `O`.
+///
+/// The clock does not move while the adapter runs, so every Outcome it
+/// schedules is measured from the same `now`.
+///
+/// # Examples
+///
+/// See the [crate example](crate#examples) for reporting an Outcome from an adapter.
+pub struct SimCx<O> {
+    now: VirtualTime,
+    scheduled: Vec<(VirtualTime, O)>,
+}
+impl<O> SimCx<O> {
+    /// The virtual time the Command runs at.
+    #[must_use]
+    pub fn now(&self) -> VirtualTime {
+        self.now
+    }
+    /// Schedules `o` to arrive at `at`, or now if `at` has passed.
+    pub fn schedule_at(&mut self, at: VirtualTime, o: O) {
+        self.scheduled
+            .push((if at < self.now { self.now } else { at }, o));
+    }
+    /// Schedules `o` to arrive now.
+    pub fn submit_now(&mut self, o: O) {
+        self.scheduled.push((self.now, o));
+    }
+}
+
+/// The simulation runtime's side: the virtual clock, and one timeline of
+/// every adapter's Outcomes.
+///
+/// Outcomes are already in the application's enum `M`, each with the plugin that
+/// owns it. Outcomes due at the same time leave in the order they were
+/// scheduled. The clock never moves backwards.
+pub struct SimHub<M> {
+    now: VirtualTime,
+    timeline: BTreeMap<(VirtualTime, u64), (PluginId, M)>,
+    next: u64,
+}
+impl<M> SimHub<M> {
+    /// An empty timeline with the clock at `start`.
+    #[must_use]
+    pub fn new(start: VirtualTime) -> Self {
+        Self {
+            now: start,
+            timeline: BTreeMap::new(),
+            next: 0,
+        }
+    }
+    /// The current virtual time.
+    #[must_use]
+    pub fn now(&self) -> VirtualTime {
+        self.now
+    }
+    /// When the next scheduled Outcome arrives, or `None` if none is
+    /// scheduled.
+    #[must_use]
+    pub fn next_at(&self) -> Option<VirtualTime> {
+        self.timeline.keys().next().map(|(t, _)| *t)
+    }
+    /// Takes every Outcome due at or before the current virtual time, with
+    /// its owner, in the order they arrive: the `arrived` a runtime passes
+    /// to [`Driver::step`](ganzir::Driver::step).
+    pub fn take_due(&mut self) -> Vec<(PluginId, M)> {
+        let mut due = Vec::new();
+        while let Some(entry) = self.timeline.first_entry() {
+            if entry.key().0 > self.now {
+                break;
+            }
+            due.push(entry.remove());
+        }
+        due
+    }
+    /// Takes the next Outcome with its owner, advancing the clock to when
+    /// it arrives.
+    ///
+    /// An Outcome already overdue leaves the clock where it is. Returns
+    /// `None` if none is scheduled.
+    pub fn pop_next(&mut self) -> Option<(PluginId, M)> {
+        let ((at, _), next) = self.timeline.pop_first()?;
+        self.advance_to(at);
+        Some(next)
+    }
+    /// Moves the clock to `t`, or leaves it if `t` has passed.
+    pub fn advance_to(&mut self, t: VirtualTime) {
+        self.now = self.now.max(t);
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, reason = "tests")]
+mod tests {
+    use ganzir::{
+        App, ChoicePoint, DriverSettings, Envelope, Logic, LogicDefinition, Out, PluginOrder,
+        Progress, Start, Starting, Wiring, Witness,
+    };
+
+    use super::*;
+
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct Rang;
+    ganzir_macros::outcome!(Rang);
+    ganzir_macros::messages! { enum Msg { Rang(Rang) } }
+
+    /// On Starting, asks its adapter to ring at virtual time 5.
+    struct Bell;
+    impl LogicDefinition for Bell {
+        type Command = ();
+        type Outcome = Rang;
+        fn name() -> alloc::borrow::Cow<'static, str> {
+            "bell".into()
+        }
+    }
+    impl Logic<Msg> for Bell {
+        fn wire(w: &mut Wiring<Self, Msg>) {
+            w.on(|_: &mut Self, _: &Starting, out: &mut Out<Msg, Self>| out.command(()))
+                .on(|_: &mut Self, _: &Rang, _: &mut Out<Msg, Self>| {});
+        }
+    }
+    /// The Witness that sees nothing.
+    struct NoWitness;
+    impl<M> Witness<M> for NoWitness {
+        fn started(&mut self, _: &Start<'_>) {}
+        fn delivered(&mut self, _: &Envelope<M>) {}
+        fn commanded<C: core::fmt::Debug>(&mut self, _: PluginId, _: &C) {}
+        fn chose(&mut self, _: &ChoicePoint<'_>, _: usize) {}
+    }
+
+    struct RingAtFive;
+    impl Adapter for RingAtFive {
+        type Ecosystem = Sim;
+        type Command = ();
+        type Outcome = Rang;
+        fn execute(&mut self, _: (), cx: &mut SimCx<Rang>) {
+            cx.schedule_at(VirtualTime(5), Rang);
+        }
+    }
+
+    #[test]
+    fn the_clock_never_moves_backwards() {
+        let mut driver = App::<Sim, Msg>::new()
+            .add_plugin((Bell, RingAtFive))
+            .into_driver()
+            .expect("Bell passes Preflight");
+        let mut hub = SimHub::new(VirtualTime(0));
+        driver.start(&mut NoWitness, Sim::default_settings());
+        assert!(matches!(
+            driver.step(hub.now(), hub.take_due(), &mut NoWitness, &mut PluginOrder),
+            Progress::Delivered { .. }
+        ));
+        driver.execute(&mut hub, &mut NoWitness, &mut PluginOrder);
+        assert_eq!(hub.next_at(), Some(VirtualTime(5)));
+
+        hub.advance_to(VirtualTime(10));
+        let popped = hub.pop_next();
+        assert_eq!(hub.now(), VirtualTime(10));
+        assert!(matches!(popped, Some((owner, Msg::Rang(Rang))) if owner.index() == 0));
+    }
+
+    #[test]
+    fn scheduling_in_the_past_uses_the_current_time() {
+        let mut cx = SimCx {
+            now: VirtualTime(10),
+            scheduled: Vec::new(),
+        };
+        for at in [5, 10, 15] {
+            cx.schedule_at(VirtualTime(at), Rang);
+        }
+        assert_eq!(
+            cx.scheduled,
+            [
+                (VirtualTime(10), Rang),
+                (VirtualTime(10), Rang),
+                (VirtualTime(15), Rang)
+            ]
+        );
+    }
+
+    #[test]
+    fn the_default_settings_are_unchanged() {
+        let s: DriverSettings<Sim> = Sim::default_settings();
+        assert_eq!(s.quantum, NonZeroU32::MIN);
+        assert_eq!(s.starting_deadline, Some(VirtualDuration(10_000)));
+        assert_eq!(s.stopping_deadline, Some(VirtualDuration(10_000)));
+    }
+}

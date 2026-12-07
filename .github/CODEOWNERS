@@ -1,0 +1,10 @@
+# Changes to what the kernel's Verus proofs claim or assume, and to what
+# checks them, need the core team's review (design-basis:kernel-verification). The last matching
+# pattern wins.
+/verification/ @nathaniel-may
+/.github/CODEOWNERS @nathaniel-may
+# The CI workflow, which defines the Verus job.
+/.github/workflows/ci.yml @nathaniel-may
+# Proof plumbing: how the claims are proved. Verus checks every line, so
+# anyone may change it.
+/verification/proof/

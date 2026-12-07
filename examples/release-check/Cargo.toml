@@ -1,0 +1,18 @@
+[package]
+name = "release-check"
+version = "0.0.0"
+publish = false
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ganzir = { path = "../../crates/ganzir" }
+ganzir-ecosystem-sim = { path = "../../crates/ganzir-ecosystem-sim" }
+ganzir-macros = { path = "../../crates/ganzir-macros" }
+ganzir-sim = { path = "../../crates/ganzir-sim" }
+
+[dev-dependencies]
+ganzir-test = { path = "../../crates/ganzir-test" }
+
+[lints.rust]
+unsafe_code = "forbid"

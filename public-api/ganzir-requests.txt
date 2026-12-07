@@ -1,0 +1,48 @@
+pub mod ganzir_requests
+pub struct ganzir_requests::OpenRequests<R: ganzir::message::Request, T>
+impl<R: ganzir::message::Request, T> ganzir_requests::OpenRequests<R, T>
+pub fn ganzir_requests::OpenRequests<R, T>::contains(&self, ganzir::envelope::RequestId<R>) -> bool
+pub fn ganzir_requests::OpenRequests<R, T>::detached<M, L>(&mut self, &mut ganzir::plugin::Out<M, L>, ganzir::envelope::RequestId<R>) -> core::option::Option<T> where M: ganzir::message::Messages + ganzir::message::Contains<R>, L: ganzir::plugin::LogicDefinition
+pub fn ganzir_requests::OpenRequests<R, T>::get(&self, ganzir::envelope::RequestId<R>) -> core::option::Option<(ganzir::envelope::Reply<R>, &T)>
+pub fn ganzir_requests::OpenRequests<R, T>::get_mut(&mut self, ganzir::envelope::RequestId<R>) -> core::option::Option<(ganzir::envelope::Reply<R>, &mut T)>
+pub fn ganzir_requests::OpenRequests<R, T>::insert(&mut self, ganzir::envelope::Reply<R>, T) -> core::option::Option<(ganzir::envelope::Reply<R>, T)>
+pub fn ganzir_requests::OpenRequests<R, T>::is_empty(&self) -> bool
+pub fn ganzir_requests::OpenRequests<R, T>::iter(&self) -> impl core::iter::traits::iterator::Iterator<Item = (ganzir::envelope::Reply<R>, &T)> + '_
+pub fn ganzir_requests::OpenRequests<R, T>::len(&self) -> usize
+pub fn ganzir_requests::OpenRequests<R, T>::new() -> Self
+pub fn ganzir_requests::OpenRequests<R, T>::remove(&mut self, ganzir::envelope::RequestId<R>) -> core::option::Option<(ganzir::envelope::Reply<R>, T)>
+pub fn ganzir_requests::OpenRequests<R, T>::respond<M, L>(&mut self, &mut ganzir::plugin::Out<M, L>, ganzir::envelope::RequestId<R>, <R as ganzir::message::Request>::Response) -> core::option::Option<T> where M: ganzir::message::Messages + ganzir::message::Contains<<R as ganzir::message::Request>::Response>, L: ganzir::plugin::LogicDefinition
+pub fn ganzir_requests::OpenRequests<R, T>::respond_all<M, L>(&mut self, &mut ganzir::plugin::Out<M, L>, <R as ganzir::message::Request>::Response) where M: ganzir::message::Messages + ganzir::message::Contains<<R as ganzir::message::Request>::Response>, L: ganzir::plugin::LogicDefinition, <R as ganzir::message::Request>::Response: core::clone::Clone
+pub fn ganzir_requests::OpenRequests<R, T>::stopped<M, L>(&mut self, &mut ganzir::plugin::Out<M, L>, ganzir::envelope::RequestId<R>) -> core::option::Option<T> where M: ganzir::message::Messages + ganzir::message::Contains<R>, L: ganzir::plugin::LogicDefinition
+pub fn ganzir_requests::OpenRequests<R, T>::stopped_all<M, L>(&mut self, &mut ganzir::plugin::Out<M, L>) where M: ganzir::message::Messages + ganzir::message::Contains<R>, L: ganzir::plugin::LogicDefinition
+impl<R: ganzir::message::Request, T: core::clone::Clone> core::clone::Clone for ganzir_requests::OpenRequests<R, T>
+pub fn ganzir_requests::OpenRequests<R, T>::clone(&self) -> Self
+impl<R: ganzir::message::Request, T: core::cmp::Eq> core::cmp::Eq for ganzir_requests::OpenRequests<R, T>
+impl<R: ganzir::message::Request, T: core::cmp::PartialEq> core::cmp::PartialEq for ganzir_requests::OpenRequests<R, T>
+pub fn ganzir_requests::OpenRequests<R, T>::eq(&self, &Self) -> bool
+impl<R: ganzir::message::Request, T: core::fmt::Debug> core::fmt::Debug for ganzir_requests::OpenRequests<R, T>
+pub fn ganzir_requests::OpenRequests<R, T>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<R: ganzir::message::Request, T> core::default::Default for ganzir_requests::OpenRequests<R, T>
+pub fn ganzir_requests::OpenRequests<R, T>::default() -> Self
+pub struct ganzir_requests::SentRequests<R: ganzir::message::Request, T>
+impl<R: ganzir::message::Request, T> ganzir_requests::SentRequests<R, T>
+pub fn ganzir_requests::SentRequests<R, T>::answered(&mut self, ganzir::envelope::RequestId<R>) -> core::option::Option<T>
+pub fn ganzir_requests::SentRequests<R, T>::cancel_all<M, L>(&self, &mut ganzir::plugin::Out<M, L>) where M: ganzir::message::Messages + ganzir::message::Contains<R>, L: ganzir::plugin::LogicDefinition
+pub fn ganzir_requests::SentRequests<R, T>::contains(&self, ganzir::envelope::RequestId<R>) -> bool
+pub fn ganzir_requests::SentRequests<R, T>::get(&self, ganzir::envelope::RequestId<R>) -> core::option::Option<&T>
+pub fn ganzir_requests::SentRequests<R, T>::get_mut(&mut self, ganzir::envelope::RequestId<R>) -> core::option::Option<&mut T>
+pub fn ganzir_requests::SentRequests<R, T>::insert(&mut self, ganzir::envelope::RequestId<R>, T) -> core::option::Option<T>
+pub fn ganzir_requests::SentRequests<R, T>::is_empty(&self) -> bool
+pub fn ganzir_requests::SentRequests<R, T>::iter(&self) -> impl core::iter::traits::iterator::Iterator<Item = (ganzir::envelope::RequestId<R>, &T)> + '_
+pub fn ganzir_requests::SentRequests<R, T>::len(&self) -> usize
+pub fn ganzir_requests::SentRequests<R, T>::new() -> Self
+pub fn ganzir_requests::SentRequests<R, T>::send<M, L>(&mut self, &mut ganzir::plugin::Out<M, L>, R, T) -> ganzir::envelope::RequestId<R> where M: ganzir::message::Messages + ganzir::message::Contains<R>, L: ganzir::plugin::LogicDefinition
+impl<R: ganzir::message::Request, T: core::clone::Clone> core::clone::Clone for ganzir_requests::SentRequests<R, T>
+pub fn ganzir_requests::SentRequests<R, T>::clone(&self) -> Self
+impl<R: ganzir::message::Request, T: core::cmp::Eq> core::cmp::Eq for ganzir_requests::SentRequests<R, T>
+impl<R: ganzir::message::Request, T: core::cmp::PartialEq> core::cmp::PartialEq for ganzir_requests::SentRequests<R, T>
+pub fn ganzir_requests::SentRequests<R, T>::eq(&self, &Self) -> bool
+impl<R: ganzir::message::Request, T: core::fmt::Debug> core::fmt::Debug for ganzir_requests::SentRequests<R, T>
+pub fn ganzir_requests::SentRequests<R, T>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<R: ganzir::message::Request, T> core::default::Default for ganzir_requests::SentRequests<R, T>
+pub fn ganzir_requests::SentRequests<R, T>::default() -> Self

@@ -1,0 +1,7 @@
+pub mod ganzir_time_tokio
+pub struct ganzir_time_tokio::TokioTime
+impl ganzir::adapter::Adapter for ganzir_time_tokio::TokioTime
+pub type ganzir_time_tokio::TokioTime::Command = ganzir_time::TimeCommand
+pub type ganzir_time_tokio::TokioTime::Ecosystem = ganzir_ecosystem_tokio::Tokio
+pub type ganzir_time_tokio::TokioTime::Outcome = ganzir_time::TimeOutcome
+pub fn ganzir_time_tokio::TokioTime::execute(&mut self, ganzir_time::TimeCommand, &mut ganzir_ecosystem_tokio::TokioCx<ganzir_time::TimeOutcome>)

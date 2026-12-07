@@ -1,0 +1,28 @@
+[package]
+name = "ganzir-time-tokio"
+description = "The tokio adapter for the Ganzir time plugin: the wall clock, and timers that sleep on tokio."
+edition.workspace = true
+version.workspace = true
+rust-version.workspace = true
+publish = true
+license.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/ganzir-time-tokio"
+readme.workspace = true
+keywords = ["timer", "clock", "tokio", "time", "plugin"]
+categories = ["date-and-time", "asynchronous"]
+include.workspace = true
+
+[dependencies]
+ganzir.workspace = true
+ganzir-ecosystem-tokio.workspace = true
+ganzir-time.workspace = true
+tokio = { workspace = true, features = ["time"] }
+
+[dev-dependencies]
+ganzir-macros = { path = "../ganzir-macros" }
+ganzir-run = { path = "../ganzir-run", features = ["random"] }
+ganzir-tokio = { path = "../ganzir-tokio" }
+
+[lints.rust]
+unsafe_code = "forbid"

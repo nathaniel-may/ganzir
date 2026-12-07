@@ -1,0 +1,66 @@
+pub mod ganzir_test
+pub macro ganzir_test::determinism_test!
+pub macro ganzir_test::preflight_test!
+#[non_exhaustive] pub enum ganzir_test::DeterminismReport
+pub ganzir_test::DeterminismReport::ExitDiffers
+pub ganzir_test::DeterminismReport::ExitDiffers::actual: alloc::boxed::Box<ganzir_sim::SimExit>
+pub ganzir_test::DeterminismReport::ExitDiffers::choices: usize
+pub ganzir_test::DeterminismReport::ExitDiffers::expected: alloc::boxed::Box<ganzir_sim::SimExit>
+pub ganzir_test::DeterminismReport::ExitDiffers::first_seed: u64
+pub ganzir_test::DeterminismReport::ExitDiffers::seed: u64
+pub ganzir_test::DeterminismReport::NotExited
+pub ganzir_test::DeterminismReport::NotExited::choices: usize
+pub ganzir_test::DeterminismReport::NotExited::run: ganzir_sim::SimRun
+pub ganzir_test::DeterminismReport::NotExited::seed: u64
+pub ganzir_test::DeterminismReport::Preflight
+pub ganzir_test::DeterminismReport::Preflight::report: ganzir::preflight::PreflightReport
+pub ganzir_test::DeterminismReport::Preflight::seed: u64
+pub ganzir_test::DeterminismReport::RecordCount
+pub ganzir_test::DeterminismReport::RecordCount::actual: usize
+pub ganzir_test::DeterminismReport::RecordCount::choices: usize
+pub ganzir_test::DeterminismReport::RecordCount::expected: usize
+pub ganzir_test::DeterminismReport::RecordCount::run: u32
+pub ganzir_test::DeterminismReport::RecordCount::seed: u64
+pub ganzir_test::DeterminismReport::RecordDiffers
+pub ganzir_test::DeterminismReport::RecordDiffers::actual: alloc::string::String
+pub ganzir_test::DeterminismReport::RecordDiffers::choices: usize
+pub ganzir_test::DeterminismReport::RecordDiffers::expected: alloc::string::String
+pub ganzir_test::DeterminismReport::RecordDiffers::index: usize
+pub ganzir_test::DeterminismReport::RecordDiffers::run: u32
+pub ganzir_test::DeterminismReport::RecordDiffers::seed: u64
+pub ganzir_test::DeterminismReport::RunDiffers
+pub ganzir_test::DeterminismReport::RunDiffers::actual: alloc::boxed::Box<ganzir_sim::SimRun>
+pub ganzir_test::DeterminismReport::RunDiffers::choices: usize
+pub ganzir_test::DeterminismReport::RunDiffers::expected: alloc::boxed::Box<ganzir_sim::SimRun>
+pub ganzir_test::DeterminismReport::RunDiffers::run: u32
+pub ganzir_test::DeterminismReport::RunDiffers::seed: u64
+impl ganzir_test::DeterminismReport
+pub fn ganzir_test::DeterminismReport::choices(&self) -> core::option::Option<usize>
+pub fn ganzir_test::DeterminismReport::seed(&self) -> u64
+impl core::error::Error for ganzir_test::DeterminismReport
+impl core::fmt::Display for ganzir_test::DeterminismReport
+pub fn ganzir_test::DeterminismReport::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ganzir_test::DeterminismHeader<'a>
+pub ganzir_test::DeterminismHeader::application: &'a str
+pub ganzir_test::DeterminismHeader::config: &'a str
+pub ganzir_test::DeterminismHeader::package: &'a str
+pub ganzir_test::DeterminismHeader::seed: u64
+pub ganzir_test::DeterminismHeader::test: &'a str
+impl core::fmt::Display for ganzir_test::DeterminismHeader<'_>
+pub fn ganzir_test::DeterminismHeader<'_>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ganzir_test::Seed<M>
+impl<M: ganzir::message::Messages> ganzir_test::Seed<M>
+pub fn ganzir_test::Seed<M>::cancel<L: ganzir::plugin::Logic<M>, R: ganzir::message::Request>(&mut self, &mut L, ganzir::envelope::Reply<R>) -> core::option::Option<ganzir::plugin::Handled<M, L>> where M: ganzir::message::Contains<R>
+pub fn ganzir_test::Seed<M>::canceled<L: ganzir::plugin::Logic<M>, R: ganzir::message::Request>(&mut self, &mut L, ganzir::envelope::RequestId<R>, ganzir::cancel::Canceled) -> core::option::Option<ganzir::plugin::Handled<M, L>> where M: ganzir::message::Contains<R>
+impl<M: ganzir::message::Messages> ganzir_test::Seed<M>
+pub fn ganzir_test::Seed<M>::deliver<L: ganzir::plugin::Logic<M>>(&mut self, &mut L, M) -> core::option::Option<ganzir::plugin::Handled<M, L>>
+pub fn ganzir_test::Seed<M>::gated(&mut self, bool) -> &mut Self
+pub fn ganzir_test::Seed<M>::new() -> Self
+pub fn ganzir_test::Seed<M>::pending<R: ganzir::message::Request>(&mut self) -> ganzir::envelope::RequestId<R> where M: ganzir::message::Contains<R>
+pub fn ganzir_test::Seed<M>::respond<L: ganzir::plugin::Logic<M>, R: ganzir::message::Request>(&mut self, &mut L, ganzir::envelope::RequestId<R>, <R as ganzir::message::Request>::Response) -> core::option::Option<ganzir::plugin::Handled<M, L>> where M: ganzir::message::Contains<<R as ganzir::message::Request>::Response>
+impl<M: ganzir::message::Messages> core::default::Default for ganzir_test::Seed<M>
+pub fn ganzir_test::Seed<M>::default() -> Self
+pub const ganzir_test::DEFAULT_RUNS_PER_SEED: u32
+pub const ganzir_test::DETERMINISM_SEEDS: u64
+pub fn ganzir_test::check_determinism<M, P>(impl core::ops::function::Fn() -> ganzir::app::App<ganzir_ecosystem_sim::Sim, M, P>, ganzir_sim::SimConfig, u32) -> core::result::Result<(), ganzir_test::DeterminismReport> where M: ganzir::message::Messages + core::fmt::Debug + core::cmp::PartialEq, P: ganzir::app::Plugins<ganzir_ecosystem_sim::Sim, M>
+pub fn ganzir_test::deliver<M: ganzir::message::Messages, L: ganzir::plugin::Logic<M>>(&mut L, M) -> core::option::Option<ganzir::plugin::Handled<M, L>>

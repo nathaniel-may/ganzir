@@ -1,0 +1,16 @@
+[package]
+name = "ganzir-macros-renamed"
+description = "Acceptance test: the macros work when the application names `ganzir-macros` and the kernel differently."
+edition.workspace = true
+version.workspace = true
+publish = false
+license.workspace = true
+
+# A package of its own, not one of `ganzir-macros`'s integration tests: a
+# crate cannot depend on itself under another name.
+[dependencies]
+fm = { package = "ganzir-macros", path = "../ganzir-macros" }
+fk = { package = "ganzir", path = "../ganzir" }
+
+[lints]
+workspace = true

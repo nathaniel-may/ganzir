@@ -1,0 +1,27 @@
+[package]
+name = "ganzir-time-sim"
+description = "The simulation adapter for the Ganzir time plugin: the virtual clock is the clock."
+edition.workspace = true
+version.workspace = true
+rust-version.workspace = true
+publish = true
+license.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/ganzir-time-sim"
+readme.workspace = true
+keywords = ["timer", "clock", "virtual-time", "simulation", "deterministic"]
+categories = ["date-and-time", "simulation"]
+include.workspace = true
+
+[dependencies]
+ganzir.workspace = true
+ganzir-ecosystem-sim.workspace = true
+ganzir-time.workspace = true
+
+[dev-dependencies]
+ganzir-macros = { path = "../ganzir-macros" }
+ganzir-run = { path = "../ganzir-run" }
+ganzir-sim = { path = "../ganzir-sim" }
+
+[lints.rust]
+unsafe_code = "forbid"

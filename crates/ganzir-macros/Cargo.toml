@@ -1,0 +1,30 @@
+[package]
+name = "ganzir-macros"
+description = "`no_std` macros that declare a Ganzir application's Messages, such as `fact!`, `request!` and `messages!`, and implement the kernel's Message traits for them."
+edition.workspace = true
+version.workspace = true
+rust-version.workspace = true
+publish = true
+license.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/ganzir-macros"
+readme.workspace = true
+keywords = ["deterministic", "replay", "message-passing", "plugin", "macros"]
+categories = ["rust-patterns"]
+include.workspace = true
+
+[package.metadata.cargo-machete]
+# Used by the Message serialization doctest.
+ignored = ["serde"]
+
+[dependencies]
+# The same version as this crate: the expansions name the kernel's traits, so
+# the kernel version is part of the macros' contract.
+ganzir.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+ganzir = { path = "../ganzir", features = ["serde"] }
+serde.workspace = true

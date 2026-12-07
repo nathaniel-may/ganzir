@@ -1,0 +1,30 @@
+[package]
+name = "ganzir-run"
+description = "Shared runtime startup, deadline reporting, instance ids, Witness hooks, and Ecosystem driver defaults for Ganzir."
+edition.workspace = true
+version.workspace = true
+rust-version.workspace = true
+publish = true
+license.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/ganzir-run"
+readme.workspace = true
+keywords.workspace = true
+categories = ["asynchronous", "simulation"]
+include.workspace = true
+
+[features]
+# `InstanceId::random`, from the operating system's generator. Off by
+# default, so the crate stays buildable on `no_std` targets.
+random = ["dep:getrandom"]
+
+[dependencies]
+ganzir.workspace = true
+uuid = { workspace = true }
+getrandom = { workspace = true, optional = true }
+
+[dev-dependencies]
+ganzir-macros = { path = "../ganzir-macros" }
+
+[lints]
+workspace = true

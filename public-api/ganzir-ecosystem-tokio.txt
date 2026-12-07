@@ -1,0 +1,28 @@
+pub mod ganzir_ecosystem_tokio
+pub enum ganzir_ecosystem_tokio::Tokio
+impl ganzir::adapter::Ecosystem for ganzir_ecosystem_tokio::Tokio
+pub type ganzir_ecosystem_tokio::Tokio::Cx<O> = ganzir_ecosystem_tokio::TokioCx<O>
+pub type ganzir_ecosystem_tokio::Tokio::Duration = core::time::Duration
+pub type ganzir_ecosystem_tokio::Tokio::Hub<M> = ganzir_ecosystem_tokio::TokioHub<M>
+pub type ganzir_ecosystem_tokio::Tokio::Instant = tokio::time::instant::Instant
+pub fn ganzir_ecosystem_tokio::Tokio::after(tokio::time::instant::Instant, core::time::Duration) -> tokio::time::instant::Instant
+pub fn ganzir_ecosystem_tokio::Tokio::execute<A, M>(&mut ganzir_ecosystem_tokio::TokioHub<M>, ganzir::envelope::PluginId, &mut A, <A as ganzir::adapter::Adapter>::Command) where A: ganzir::adapter::Adapter<Ecosystem = Self>, M: ganzir::message::Contains<<A as ganzir::adapter::Adapter>::Outcome> + core::marker::Send + 'static
+impl ganzir_run::DriverDefaults for ganzir_ecosystem_tokio::Tokio
+pub const ganzir_ecosystem_tokio::Tokio::QUANTUM: core::num::nonzero::NonZeroU32
+pub const ganzir_ecosystem_tokio::Tokio::STARTING_DEADLINE_MS: core::option::Option<u64>
+pub const ganzir_ecosystem_tokio::Tokio::STOPPING_DEADLINE_MS: core::option::Option<u64>
+pub fn ganzir_ecosystem_tokio::Tokio::from_millis(u64) -> core::time::Duration
+pub struct ganzir_ecosystem_tokio::Reporter<O>
+impl<O> ganzir_ecosystem_tokio::Reporter<O>
+pub fn ganzir_ecosystem_tokio::Reporter<O>::report(&self, O)
+impl<O> core::clone::Clone for ganzir_ecosystem_tokio::Reporter<O>
+pub fn ganzir_ecosystem_tokio::Reporter<O>::clone(&self) -> Self
+pub struct ganzir_ecosystem_tokio::TokioCx<O>
+impl<O> ganzir_ecosystem_tokio::TokioCx<O>
+pub fn ganzir_ecosystem_tokio::TokioCx<O>::handle(&self) -> &tokio::runtime::handle::Handle
+pub fn ganzir_ecosystem_tokio::TokioCx<O>::report(&self, O)
+pub fn ganzir_ecosystem_tokio::TokioCx<O>::reporter(&self) -> ganzir_ecosystem_tokio::Reporter<O>
+pub fn ganzir_ecosystem_tokio::TokioCx<O>::spawn<F>(&self, F) where F: core::future::future::Future<Output = ()> + core::marker::Send + 'static
+pub struct ganzir_ecosystem_tokio::TokioHub<M>
+impl<M> ganzir_ecosystem_tokio::TokioHub<M>
+pub fn ganzir_ecosystem_tokio::TokioHub<M>::new(tokio::runtime::handle::Handle) -> (Self, tokio::sync::mpsc::unbounded::UnboundedReceiver<(ganzir::envelope::PluginId, M)>)

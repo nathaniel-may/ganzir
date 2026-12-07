@@ -1,0 +1,29 @@
+pub mod ganzir_ecosystem_sim
+pub enum ganzir_ecosystem_sim::Sim
+impl ganzir::adapter::Ecosystem for ganzir_ecosystem_sim::Sim
+pub type ganzir_ecosystem_sim::Sim::Cx<O> = ganzir_ecosystem_sim::SimCx<O>
+pub type ganzir_ecosystem_sim::Sim::Duration = ganzir_ecosystem_sim::VirtualDuration
+pub type ganzir_ecosystem_sim::Sim::Hub<M> = ganzir_ecosystem_sim::SimHub<M>
+pub type ganzir_ecosystem_sim::Sim::Instant = ganzir_ecosystem_sim::VirtualTime
+pub fn ganzir_ecosystem_sim::Sim::after(ganzir_ecosystem_sim::VirtualTime, ganzir_ecosystem_sim::VirtualDuration) -> ganzir_ecosystem_sim::VirtualTime
+pub fn ganzir_ecosystem_sim::Sim::execute<A, M>(&mut ganzir_ecosystem_sim::SimHub<M>, ganzir::envelope::PluginId, &mut A, <A as ganzir::adapter::Adapter>::Command) where A: ganzir::adapter::Adapter<Ecosystem = Self>, M: ganzir::message::Contains<<A as ganzir::adapter::Adapter>::Outcome> + core::marker::Send + 'static
+impl ganzir_run::DriverDefaults for ganzir_ecosystem_sim::Sim
+pub const ganzir_ecosystem_sim::Sim::QUANTUM: core::num::nonzero::NonZeroU32
+pub const ganzir_ecosystem_sim::Sim::STARTING_DEADLINE_MS: core::option::Option<u64>
+pub const ganzir_ecosystem_sim::Sim::STOPPING_DEADLINE_MS: core::option::Option<u64>
+pub fn ganzir_ecosystem_sim::Sim::from_millis(u64) -> ganzir_ecosystem_sim::VirtualDuration
+pub struct ganzir_ecosystem_sim::SimCx<O>
+impl<O> ganzir_ecosystem_sim::SimCx<O>
+pub fn ganzir_ecosystem_sim::SimCx<O>::now(&self) -> ganzir_ecosystem_sim::VirtualTime
+pub fn ganzir_ecosystem_sim::SimCx<O>::schedule_at(&mut self, ganzir_ecosystem_sim::VirtualTime, O)
+pub fn ganzir_ecosystem_sim::SimCx<O>::submit_now(&mut self, O)
+pub struct ganzir_ecosystem_sim::SimHub<M>
+impl<M> ganzir_ecosystem_sim::SimHub<M>
+pub fn ganzir_ecosystem_sim::SimHub<M>::advance_to(&mut self, ganzir_ecosystem_sim::VirtualTime)
+pub fn ganzir_ecosystem_sim::SimHub<M>::new(ganzir_ecosystem_sim::VirtualTime) -> Self
+pub fn ganzir_ecosystem_sim::SimHub<M>::next_at(&self) -> core::option::Option<ganzir_ecosystem_sim::VirtualTime>
+pub fn ganzir_ecosystem_sim::SimHub<M>::now(&self) -> ganzir_ecosystem_sim::VirtualTime
+pub fn ganzir_ecosystem_sim::SimHub<M>::pop_next(&mut self) -> core::option::Option<(ganzir::envelope::PluginId, M)>
+pub fn ganzir_ecosystem_sim::SimHub<M>::take_due(&mut self) -> alloc::vec::Vec<(ganzir::envelope::PluginId, M)>
+pub struct ganzir_ecosystem_sim::VirtualDuration(pub u64)
+pub struct ganzir_ecosystem_sim::VirtualTime(pub u64)

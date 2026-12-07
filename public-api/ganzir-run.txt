@@ -1,0 +1,44 @@
+pub mod ganzir_run
+pub struct ganzir_run::InstanceId(_)
+impl ganzir_run::InstanceId
+pub fn ganzir_run::InstanceId::as_uuid(self) -> uuid::Uuid
+pub fn ganzir_run::InstanceId::from_seed(u64) -> Self
+pub fn ganzir_run::InstanceId::from_uuid(uuid::Uuid) -> Self
+pub fn ganzir_run::InstanceId::random() -> core::result::Result<Self, ganzir_run::RandomError>
+impl core::fmt::Display for ganzir_run::InstanceId
+pub fn ganzir_run::InstanceId::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ganzir_run::NoWitness
+impl<M> ganzir::driver::Witness<M> for ganzir_run::NoWitness
+pub fn ganzir_run::NoWitness::chose(&mut self, &ganzir::schedule::ChoicePoint<'_>, usize)
+pub fn ganzir_run::NoWitness::commanded<C: core::fmt::Debug>(&mut self, ganzir::envelope::PluginId, &C)
+pub fn ganzir_run::NoWitness::delivered(&mut self, &ganzir::envelope::Envelope<M>)
+pub fn ganzir_run::NoWitness::started(&mut self, &ganzir::roster::Start<'_>)
+impl<M> ganzir_run::RunWitness<M> for ganzir_run::NoWitness
+pub fn ganzir_run::NoWitness::run_started(&mut self, &ganzir_run::RunStart<'_>)
+pub struct ganzir_run::RandomError(_)
+impl core::error::Error for ganzir_run::RandomError
+impl core::fmt::Display for ganzir_run::RandomError
+pub fn ganzir_run::RandomError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+#[non_exhaustive] pub struct ganzir_run::RunStart<'a>
+pub ganzir_run::RunStart::config: &'a dyn core::fmt::Debug
+pub ganzir_run::RunStart::instance: ganzir_run::InstanceId
+pub ganzir_run::RunStart::runtime: &'a dyn ganzir_run::RuntimeConfig
+pub ganzir_run::RunStart::settings: &'a dyn core::fmt::Debug
+impl<'a> ganzir_run::RunStart<'a>
+pub fn ganzir_run::RunStart<'a>::new(ganzir_run::InstanceId, &'a dyn core::fmt::Debug, &'a dyn ganzir_run::RuntimeConfig, &'a dyn core::fmt::Debug) -> Self
+pub trait ganzir_run::DriverDefaults: ganzir::adapter::Ecosystem
+pub const ganzir_run::DriverDefaults::QUANTUM: core::num::nonzero::NonZeroU32
+pub const ganzir_run::DriverDefaults::STARTING_DEADLINE_MS: core::option::Option<u64>
+pub const ganzir_run::DriverDefaults::STOPPING_DEADLINE_MS: core::option::Option<u64>
+pub fn ganzir_run::DriverDefaults::default_settings() -> ganzir::driver::DriverSettings<Self> where Self: core::marker::Sized
+pub fn ganzir_run::DriverDefaults::from_millis(u64) -> Self::Duration
+pub trait ganzir_run::RunWitness<M>: ganzir::driver::Witness<M>
+pub fn ganzir_run::RunWitness::run_started(&mut self, &ganzir_run::RunStart<'_>)
+impl<M> ganzir_run::RunWitness<M> for ganzir_run::NoWitness
+pub fn ganzir_run::NoWitness::run_started(&mut self, &ganzir_run::RunStart<'_>)
+pub trait ganzir_run::RuntimeConfig: core::fmt::Debug + core::any::Any
+pub fn ganzir_run::RuntimeConfig::as_any(&self) -> &dyn core::any::Any
+impl<T: core::fmt::Debug + core::any::Any> ganzir_run::RuntimeConfig for T
+pub fn T::as_any(&self) -> &(dyn core::any::Any + 'static)
+pub fn ganzir_run::passed_deadline<E: ganzir::adapter::Ecosystem>(&ganzir::lifecycle::ExitReason, &ganzir::driver::DriverSettings<E>) -> core::option::Option<<E as ganzir::adapter::Ecosystem>::Duration>
+pub fn ganzir_run::start_run<E, M, P, W, R, C>(ganzir::app::App<E, M, P>, ganzir::driver::DriverSettings<E>, ganzir_run::InstanceId, &R, &C, &mut W) -> core::result::Result<ganzir::driver::Driver<E, M, P>, ganzir::preflight::PreflightReport> where E: ganzir::adapter::Ecosystem, M: ganzir::message::Messages, P: ganzir::app::Plugins<E, M>, W: ganzir_run::RunWitness<M>, R: ganzir_run::RuntimeConfig, C: core::fmt::Debug + ?core::marker::Sized

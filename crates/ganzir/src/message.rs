@@ -1,0 +1,202 @@
+//! Message types and the application's closed set of them.
+// Vocabulary the trusted declarations in verification/ name (`--no-cheating`).
+#![cfg_attr(verus_only, verus::trusted)]
+
+use core::convert::Infallible;
+use core::fmt::Debug;
+
+/// What a Message type is, which decides how the driver routes it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Kind {
+    /// "This happened": delivered to every handler for its type.
+    Fact,
+    /// "Do this": delivered to its one handler, with a [`Reply`](crate::Reply).
+    Request,
+    /// The answer to a Request, delivered only to the plugin that sent it.
+    Response,
+    /// Reported by one plugin's adapter, delivered only to that plugin.
+    // design-basis:outcomes-re-enter
+    Outcome,
+}
+
+/// A type that can travel on the queue.
+///
+/// Implement it with `ganzir_macros::fact!`, `ganzir_macros::request!` or
+/// `ganzir_macros::outcome!`, or write it only as the macros would. The
+/// kernel declares `ShutdownRequested` that way. Preflight's
+/// exactly-one-handler check is computed from what each plugin wires, not
+/// from how a Message was declared, so it holds for a hand-written impl too.
+///
+/// Every Message is a plain value: `Debug`, `Clone` and `Eq`. Witnesses
+/// record what they see and replay compares it with what it recorded,
+/// so a Message must be copyable and comparable, and it must
+/// never hold anything that cannot be, such as a secret or a live resource.
+/// A payload missing one of them fails where it is declared:
+///
+/// ```compile_fail,E0277
+/// #[derive(Debug, PartialEq, Eq)] // no `Clone`
+/// pub struct Ping;
+/// ganzir_macros::fact!(Ping); // "the trait bound `Ping: Clone` is not satisfied"
+/// ```
+// design-basis:outcomes-re-enter, design-basis:plugins-are-trusted
+pub trait Message: Sized + 'static + Debug + Clone + Eq {
+    /// The type's name, for diagnostics only: Preflight reports, exits and
+    /// logs.
+    const NAME: &'static str;
+    /// Which kind of Message it is, which decides its routing.
+    const KIND: Kind;
+    /// For a Request, its Response type; for a Response, its Request type;
+    /// for anything else, itself. Lets the driver find the Response a
+    /// Request's sender must handle, and Preflight find the Request a
+    /// Response's handler sends, each with one lookup.
+    type Paired: Message;
+}
+
+/// A Message that says "this happened", delivered to every handler for its
+/// type.
+///
+/// The only kind [`Out::send`](crate::Out::send) accepts. The kernel's
+/// [`Starting`](crate::Starting), [`Started`](crate::Started) and
+/// [`Stopping`](crate::Stopping) are Facts by [`Kind`] but do not implement
+/// this trait, so no plugin can send one. Implement it with
+/// `ganzir_macros::fact!`.
+pub trait Fact: Message {}
+
+/// A Message an adapter reports back to its own plugin's logic.
+///
+/// Bounds [`Adapter::Outcome`](crate::Adapter::Outcome), so an adapter
+/// cannot report a Fact, Request or Response. Implement it with
+/// `ganzir_macros::outcome!`, or write it only as the macro would.
+///
+/// A Fact as an adapter's Outcome does not compile:
+///
+/// ```compile_fail,E0277
+/// use ganzir::Adapter;
+/// # pub enum Here {}
+/// # impl ganzir::Ecosystem for Here {
+/// #     type Cx<O> = ();
+/// #     type Hub<M> = ();
+/// #     type Instant = u64; type Duration = u64;
+/// #     fn after(at: u64, d: u64) -> u64 { at.saturating_add(d) }
+/// #     fn execute<A: Adapter<Ecosystem = Self>, M: ganzir::Contains<A::Outcome> + Send + 'static>(_: &mut (), _: ganzir::PluginId, _: &mut A, _: A::Command) {}
+/// # }
+/// #[derive(Debug, Clone, PartialEq, Eq)]
+/// pub struct Ping;
+/// ganzir_macros::fact!(Ping); // `outcome!(Ping)` compiles
+/// pub struct PingAdapter;
+/// impl Adapter for PingAdapter {
+///     type Ecosystem = Here;
+///     type Command = ();
+///     type Outcome = Ping;
+///     fn execute(&mut self, _: (), _: &mut ()) {}
+/// }
+/// ```
+// design-basis:outcomes-re-enter
+pub trait Outcome: Message {}
+
+/// The Outcome of a logic with no adapter, which can never be reported.
+impl Message for Infallible {
+    const NAME: &'static str = "Infallible";
+    const KIND: Kind = Kind::Outcome;
+    type Paired = Self;
+}
+impl Outcome for Infallible {}
+
+/// A Message that says "do this", delivered to exactly one handler, whose
+/// Response goes back only to the requester.
+///
+/// Implement it with `ganzir_macros::request!`.
+pub trait Request: Message {
+    /// The one Response type that answers this Request.
+    type Response: Response<Request = Self>;
+}
+
+/// A Message that answers a Request, delivered only to the plugin that sent
+/// it.
+///
+/// Its handler receives the [`RequestId`](crate::RequestId) of the Request
+/// it answers. Implement it with `ganzir_macros::request!`.
+pub trait Response: Message {
+    /// The one Request type this answers.
+    type Request: Request<Response = Self>;
+}
+
+/// The application's closed set of Message types, Lifecycle Messages included.
+///
+/// Implemented by the enum `ganzir_macros::messages!` declares; write it by
+/// hand only as the macro would. Each variant's position is its index; the
+/// slices below are indexed by it.
+pub trait Messages:
+    Sized
+    + 'static
+    + Clone
+    + Contains<crate::Starting>
+    + Contains<crate::Started>
+    + Contains<crate::ShutdownRequested>
+    + Contains<crate::Stopping>
+    + Contains<crate::Cancel>
+    + Contains<crate::Cancellation>
+{
+    /// Each variant's [`Message::NAME`].
+    const NAMES: &'static [&'static str];
+    /// Each variant's [`Message::KIND`].
+    const KINDS: &'static [Kind];
+    /// For each variant, the index of its [`Message::Paired`] type: a
+    /// Request's Response, a Response's Request, and otherwise itself.
+    const PAIRED: &'static [usize];
+    /// The index of this value's variant.
+    fn index(&self) -> usize;
+}
+
+/// The application's message enum `Self` has a variant for the Message type `T`.
+///
+/// Implemented by `ganzir_macros::messages!`. A plugin generic over the
+/// application's enum names the types it needs as one bound with
+/// `ganzir_macros::uses!`.
+///
+/// The diagnostic names the fix. A plugin that sends a type missing from
+/// its `uses!` list does not compile, and the error says "add `Pong` to
+/// the application's `ganzir_macros::messages!` (or, in a plugin, to its
+/// `ganzir_macros::uses!` list)":
+///
+/// ```compile_fail,E0277
+/// use core::convert::Infallible;
+/// use ganzir::{Logic, LogicDefinition, Out, Wiring};
+///
+/// #[derive(Debug, Clone, PartialEq, Eq)]
+/// pub struct Ping;
+/// #[derive(Debug, Clone, PartialEq, Eq)]
+/// pub struct Pong;
+/// ganzir_macros::fact!(Ping, Pong);
+/// ganzir_macros::uses!(
+///     /// Every message enum a `PingReader` can join.
+///     pub trait PingReaderMessages: Ping // `Ping, Pong` compiles
+/// );
+///
+/// pub struct PingReader;
+/// impl LogicDefinition for PingReader {
+///     type Command = Infallible;
+///     type Outcome = Infallible;
+///     fn name() -> std::borrow::Cow<'static, str> {
+///         "ping-reader".into()
+///     }
+/// }
+/// impl<M: PingReaderMessages> Logic<M> for PingReader {
+///     fn wire(w: &mut Wiring<Self, M>) {
+///         w.on(|_: &mut Self, _: &Ping, out: &mut Out<M, Self>| out.send(Pong));
+///     }
+/// }
+/// ```
+#[diagnostic::on_unimplemented(
+    message = "the application's message enum `{Self}` has no variant for `{T}`",
+    label = "add `{T}` to the application's `ganzir_macros::messages!` (or, in a plugin, to its `ganzir_macros::uses!` list)",
+    note = "every Message type a plugin handles or emits, and every Outcome its adapter reports, must be in both"
+)]
+pub trait Contains<T: Message> {
+    /// The index of `T`'s variant.
+    const INDEX: usize;
+    /// Wraps `t` in its variant.
+    fn inject(t: T) -> Self;
+    /// The `T` inside, or `None` if this value is another variant.
+    fn project(&self) -> Option<&T>;
+}

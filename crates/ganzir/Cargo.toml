@@ -1,0 +1,41 @@
+[package]
+name = "ganzir"
+description = "The Ganzir kernel: compose an application from plugins at compile time, and drive it as a pure, replayable state machine."
+edition.workspace = true
+version.workspace = true
+rust-version.workspace = true
+publish = true
+license.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/ganzir"
+readme.workspace = true
+keywords.workspace = true
+categories = ["asynchronous", "simulation"]
+include.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# Off by default. The kernel has no dependencies with this feature off.
+# Adds encode-only Serialize derives for PluginId, Reply, RequestId, the
+# Lifecycle Messages, Cancel, Cancellation, and Canceled.
+serde = ["dep:serde"]
+# Off by default. Only `cargo verus verify --features verus` turns it on.
+verus = ["dep:vstd"]
+
+[dependencies]
+# Optional and no_std. The derive macro builds on the host.
+serde = { version = "1.0.229", default-features = false, features = ["derive"], optional = true }
+vstd = { version = "=0.0.0-2026-11-29-0413", default-features = false, features = ["alloc"], optional = true }
+
+[dev-dependencies]
+proptest = "1.12.0"
+# The kernel's integration tests and doctests declare their message enums
+# with the macros. Unit tests in `src/` cannot: there the expansions would
+# target the copy of the kernel `ganzir-macros` depends on, not the crate
+# under test.
+ganzir-macros = { path = "../ganzir-macros" }
+
+[package.metadata.verus]
+verify = true

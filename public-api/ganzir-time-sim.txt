@@ -1,0 +1,7 @@
+pub mod ganzir_time_sim
+pub struct ganzir_time_sim::SimTime
+impl ganzir::adapter::Adapter for ganzir_time_sim::SimTime
+pub type ganzir_time_sim::SimTime::Command = ganzir_time::TimeCommand
+pub type ganzir_time_sim::SimTime::Ecosystem = ganzir_ecosystem_sim::Sim
+pub type ganzir_time_sim::SimTime::Outcome = ganzir_time::TimeOutcome
+pub fn ganzir_time_sim::SimTime::execute(&mut self, ganzir_time::TimeCommand, &mut ganzir_ecosystem_sim::SimCx<ganzir_time::TimeOutcome>)

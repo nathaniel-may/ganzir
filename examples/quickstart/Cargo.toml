@@ -1,0 +1,25 @@
+[package]
+name = "quickstart"
+version = "0.0.0"
+publish = false
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ganzir = { path = "../../crates/ganzir" }
+ganzir-ecosystem-sim = { path = "../../crates/ganzir-ecosystem-sim" }
+ganzir-ecosystem-tokio = { path = "../../crates/ganzir-ecosystem-tokio" }
+ganzir-macros = { path = "../../crates/ganzir-macros" }
+ganzir-run = { path = "../../crates/ganzir-run", features = ["random"] }
+ganzir-signal = { path = "../../crates/ganzir-signal" }
+ganzir-signal-sim = { path = "../../crates/ganzir-signal-sim" }
+ganzir-signal-tokio = { path = "../../crates/ganzir-signal-tokio" }
+ganzir-sim = { path = "../../crates/ganzir-sim" }
+ganzir-tokio = { path = "../../crates/ganzir-tokio" }
+tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time"] }
+
+[dev-dependencies]
+ganzir-test = { path = "../../crates/ganzir-test" }
+
+[lints.rust]
+unsafe_code = "forbid"

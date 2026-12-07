@@ -1,0 +1,101 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/ganzir",
+    "crates/ganzir-macros",
+    "crates/ganzir-macros-renamed",
+    "crates/ganzir-test",
+    "crates/ganzir-requests",
+    "crates/ganzir-ecosystem-sim",
+    "crates/ganzir-sim",
+    "crates/ganzir-run",
+    "crates/ganzir-ecosystem-tokio",
+    "crates/ganzir-tokio",
+    "crates/ganzir-witness-registry-tests",
+    "crates/ganzir-time",
+    "crates/ganzir-time-sim",
+    "crates/ganzir-time-tokio",
+    "crates/ganzir-signal",
+    "crates/ganzir-signal-sim",
+    "crates/ganzir-signal-tokio",
+    "examples/quickstart",
+    "examples/release-check",
+]
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+rust-version = "1.89"
+# Unpublishable by default. Cargo applies this only to a member that writes
+# `publish.workspace = true`, which `cargo new` does; a member that leaves
+# `publish` out is publishable. `crates/ganzir-witness-registry-tests/tests/
+# publish_set.rs` fails unless the publishable members are exactly the
+# shipped crates.
+publish = false
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/nathaniel-may/ganzir"
+readme = "README.md"
+# Shared crates.io discovery fields; a crate whose subject is narrower states its own.
+keywords = ["deterministic", "simulation", "replay", "message-passing", "plugin"]
+categories = ["asynchronous", "simulation"]
+# What each crate's archive holds besides `Cargo.toml` and the readme. Tests
+# and maintainer docs stay out: they cannot build or link from an archive.
+include = ["src/**", "LICENSE-MIT", "LICENSE-APACHE"]
+
+# The pure-logic rules from AGENTS.md. Only the kernel and logic crates opt in
+# (`[lints] workspace = true`); adapters are effectful by design.
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(verus_only)', 'cfg(verus_canary)'] }
+
+# The workspace's `publish = false` is for `cargo new` to inherit, so it is
+# deliberately unused while every member states `publish` itself.
+[workspace.lints.cargo]
+unused_workspace_package_fields = "allow"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+indexing_slicing = "deny"
+float_arithmetic = "deny"
+std_instead_of_core = "deny"
+std_instead_of_alloc = "deny"
+# Docs and attributes a reader of the published API relies on.
+missing_errors_doc = "warn"
+missing_panics_doc = "warn"
+doc_markdown = "warn"
+too_long_first_doc_paragraph = "warn"
+undocumented_unsafe_blocks = "warn"
+unnecessary_safety_comment = "warn"
+unnecessary_safety_doc = "warn"
+allow_attributes_without_reason = "warn"
+dbg_macro = "warn"
+todo = "warn"
+print_stdout = "warn"
+
+# A Ganzir crate listed here carries its path and its version, and normal
+# dependencies on it go through this entry. A dev-dependency on a Ganzir
+# crate is path-only, `{ path = "../<name>" }`, never `workspace = true`:
+# `cargo publish` then drops it, so no dev-dependency cycle (the kernel's
+# tests use `ganzir-macros`, which depends on the kernel) reaches the registry.
+# A crate that is only ever a dev-dependency has no entry here.
+[workspace.dependencies]
+ganzir = { path = "crates/ganzir", version = "0.1.0" }
+ganzir-macros = { path = "crates/ganzir-macros", version = "0.1.0" }
+ganzir-requests = { path = "crates/ganzir-requests", version = "0.1.0" }
+ganzir-ecosystem-sim = { path = "crates/ganzir-ecosystem-sim", version = "0.1.0" }
+ganzir-sim = { path = "crates/ganzir-sim", version = "0.1.0" }
+ganzir-run = { path = "crates/ganzir-run", version = "0.1.0" }
+ganzir-ecosystem-tokio = { path = "crates/ganzir-ecosystem-tokio", version = "0.1.0" }
+ganzir-time = { path = "crates/ganzir-time", version = "0.1.0" }
+ganzir-time-sim = { path = "crates/ganzir-time-sim", version = "0.1.0" }
+ganzir-signal = { path = "crates/ganzir-signal", version = "0.1.0" }
+ganzir-signal-sim = { path = "crates/ganzir-signal-sim", version = "0.1.0" }
+# `no_std`: pure crates derive `Deserialize` with only `alloc`.
+serde = { version = "1.0.229", default-features = false, features = ["derive", "alloc"] }
+tokio = { version = "1.54", default-features = false }
+tracing = { version = "0.1.44", default-features = false }
+# `ganzir-run`'s instance id. `no_std`: no default features.
+uuid = { version = "1", default-features = false }
+getrandom = { version = "0.4", default-features = false }

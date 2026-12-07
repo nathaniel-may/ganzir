@@ -1,0 +1,21 @@
+pub mod ganzir_signal
+pub enum ganzir_signal::SignalCommand
+pub ganzir_signal::SignalCommand::Listen
+pub enum ganzir_signal::SignalOutcome
+pub ganzir_signal::SignalOutcome::Interrupted
+impl ganzir::message::Message for ganzir_signal::SignalOutcome
+pub type ganzir_signal::SignalOutcome::Paired = ganzir_signal::SignalOutcome
+pub const ganzir_signal::SignalOutcome::KIND: ganzir::message::Kind
+pub const ganzir_signal::SignalOutcome::NAME: &'static str
+impl ganzir::message::Outcome for ganzir_signal::SignalOutcome
+pub struct ganzir_signal::SignalLogic
+impl ganzir::plugin::LogicDefinition for ganzir_signal::SignalLogic
+pub type ganzir_signal::SignalLogic::Command = ganzir_signal::SignalCommand
+pub type ganzir_signal::SignalLogic::Outcome = ganzir_signal::SignalOutcome
+pub const ganzir_signal::SignalLogic::ORDERING: ganzir::ordering::OrderingLevel
+pub fn ganzir_signal::SignalLogic::name() -> alloc::borrow::Cow<'static, str>
+impl<M: ganzir_signal::SignalMessages> ganzir::plugin::Logic<M> for ganzir_signal::SignalLogic
+pub fn ganzir_signal::SignalLogic::wire(&mut ganzir::plugin::Wiring<'_, Self, M>)
+pub trait ganzir_signal::SignalMessages: ganzir::message::Messages + ganzir::message::Contains<ganzir_signal::SignalOutcome>
+impl<M: ganzir::message::Messages + ganzir::message::Contains<ganzir_signal::SignalOutcome>> ganzir_signal::SignalMessages for M
+pub fn ganzir_signal::plugin<A: ganzir::adapter::AdapterFor<ganzir_signal::SignalLogic>>(A) -> (ganzir_signal::SignalLogic, A)
