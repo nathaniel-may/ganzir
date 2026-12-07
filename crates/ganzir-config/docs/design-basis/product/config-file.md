@@ -1,6 +1,6 @@
 ---
 kind: product
-parents: [compose-an-application, start-and-drain-an-instance]
+parents: [ganzir-config/configure-without-rebuilding, ganzir-config/give-a-plugin-settings]
 related: [ganzir-config/config-contract, ganzir-config/live-config-contract, ganzir-config/secrets-from-commands]
 evidence:
   - claim: optional-file

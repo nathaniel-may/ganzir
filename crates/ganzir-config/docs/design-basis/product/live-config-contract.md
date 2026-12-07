@@ -1,7 +1,7 @@
 ---
 kind: product
-parents: [replace-a-component, connect-a-plugin-to-the-outside-world, start-and-drain-an-instance]
-related: [ganzir-config/config-contract, ganzir-config/config-file, default-plugins, ganzir-config/secrets-from-commands]
+parents: [ganzir-config/change-settings-while-running]
+related: [ganzir-config/config-contract, ganzir-config/config-file, ganzir-config/secrets-from-commands]
 evidence:
   - claim: rejected-baseline
     tier: test

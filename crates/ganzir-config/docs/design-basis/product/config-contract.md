@@ -1,7 +1,7 @@
 ---
 kind: product
-parents: [replace-a-component, record-and-replay, start-and-drain-an-instance]
-related: [ganzir-config/config-file, default-plugins, ganzir-config/live-config-contract]
+parents: [ganzir-config/configure-without-rebuilding, ganzir-config/give-a-plugin-settings, ganzir-config/see-a-past-runs-config]
+related: [record-and-replay, ganzir-config/config-file, ganzir-config/live-config-contract]
 evidence:
   - claim: loaded-defaults
     tier: test
