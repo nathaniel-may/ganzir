@@ -1,0 +1,37 @@
+pub mod ganzir_log_tokio
+pub enum ganzir_log_tokio::InstallError
+pub ganzir_log_tokio::InstallError::File(std::io::error::Error)
+pub ganzir_log_tokio::InstallError::Subscriber(tracing_core::dispatcher::SetGlobalDefaultError)
+impl core::error::Error for ganzir_log_tokio::InstallError
+pub fn ganzir_log_tokio::InstallError::source(&self) -> core::option::Option<&(dyn core::error::Error + 'static)>
+impl core::fmt::Display for ganzir_log_tokio::InstallError
+pub fn ganzir_log_tokio::InstallError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ganzir_log_tokio::LevelHandle(_)
+impl ganzir_log_tokio::LevelHandle
+pub fn ganzir_log_tokio::LevelHandle::set(&self, ganzir_log::config::LogLevels)
+pub struct ganzir_log_tokio::LogSink
+impl core::ops::drop::Drop for ganzir_log_tokio::LogSink
+pub fn ganzir_log_tokio::LogSink::drop(&mut self)
+impl ganzir_log::witness::Sink for ganzir_log_tokio::LogSink
+pub fn ganzir_log_tokio::LogSink::deregister(&mut self)
+pub fn ganzir_log_tokio::LogSink::enabled(&self, ganzir_log::head::Level) -> bool
+pub fn ganzir_log_tokio::LogSink::now_ms(&self) -> u64
+pub fn ganzir_log_tokio::LogSink::register(&mut self, ganzir_run::InstanceId, &[(usize, &str)])
+pub fn ganzir_log_tokio::LogSink::write(&mut self, &ganzir_log::head::Head<'_>, &ganzir_log::value::Payload)
+pub struct ganzir_log_tokio::Logging
+impl ganzir_log_tokio::Logging
+pub fn ganzir_log_tokio::Logging::levels(&self) -> ganzir_log_tokio::LevelHandle
+pub fn ganzir_log_tokio::Logging::set_default(&self) -> tracing_core::dispatcher::DefaultGuard
+pub fn ganzir_log_tokio::Logging::sink(&self, &ganzir_log::config::LogConfig) -> std::io::error::Result<ganzir_log_tokio::LogSink>
+pub fn ganzir_log_tokio::Logging::sink_with_outputs(&self, impl core::ops::function::Fn() -> u64 + core::marker::Send + core::marker::Sync + 'static, ganzir_log_tokio::OutputWriter, core::option::Option<ganzir_log_tokio::OutputWriter>, core::option::Option<usize>) -> ganzir_log_tokio::LogSink
+pub fn ganzir_log_tokio::Logging::with_outputs(ganzir_log::config::LogLevels, impl core::ops::function::Fn() -> u64 + core::marker::Send + core::marker::Sync + 'static, ganzir_log_tokio::OutputWriter, core::option::Option<ganzir_log_tokio::OutputWriter>, core::option::Option<usize>) -> Self
+pub struct ganzir_log_tokio::TokioLog(_)
+impl ganzir_log_tokio::TokioLog
+pub fn ganzir_log_tokio::TokioLog::new(&ganzir_log_tokio::Logging) -> Self
+impl ganzir::adapter::Adapter for ganzir_log_tokio::TokioLog
+pub type ganzir_log_tokio::TokioLog::Command = ganzir_log::config::LogLevels
+pub type ganzir_log_tokio::TokioLog::Ecosystem = ganzir_ecosystem_tokio::Tokio
+pub type ganzir_log_tokio::TokioLog::Outcome = ganzir_log::live::LogLevelsApplied
+pub fn ganzir_log_tokio::TokioLog::execute(&mut self, ganzir_log::config::LogLevels, &mut ganzir_ecosystem_tokio::TokioCx<ganzir_log::live::LogLevelsApplied>)
+pub fn ganzir_log_tokio::install(&ganzir_log::config::LogConfig) -> core::result::Result<ganzir_log_tokio::Logging, ganzir_log_tokio::InstallError>
+pub type ganzir_log_tokio::OutputWriter = (ganzir_log::format::Format, alloc::boxed::Box<(dyn std::io::Write + core::marker::Send)>)
