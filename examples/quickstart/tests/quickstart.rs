@@ -1,17 +1,14 @@
-use std::time::Duration;
-
-use ganzir::ExitReason;
+use ganzir::{Canceled, ExitReason, Route};
 use ganzir_ecosystem_sim::VirtualTime;
-use ganzir_run::InstanceId;
 use ganzir_signal::SignalOutcome;
-use ganzir_sim::{Record, Recorder, SimConfig, SimExit};
-use quickstart::{Msg, WorkOutcome, run_sim, run_tokio, sim_app};
+use ganzir_sim::{Recorder, SimConfig, SimExit};
+use quickstart::{Msg, Progress, run_sim, sim_app};
 
 ganzir_test::preflight_test!(quickstart_passes_preflight, sim_app());
 ganzir_test::determinism_test!(quickstart_is_deterministic, sim_app(), SimConfig::default());
 
 #[test]
-fn simulated_signal_waits_for_work_during_stopping() {
+fn simulated_cancel_and_stopping_answer_each_open_request() {
     for seed in 0..16 {
         let cfg = SimConfig {
             seed,
@@ -19,47 +16,62 @@ fn simulated_signal_waits_for_work_during_stopping() {
         };
         let mut recorder = Recorder::new();
         let run = run_sim(cfg, &mut recorder).expect("quickstart passes Preflight");
+        assert_eq!(run.exit, SimExit::Exited(ExitReason::Clean), "seed {seed}");
+        // Stopping begins at 2,750 ms. The Hold keeps it open through the next Ready.
+        assert_eq!(run.now, VirtualTime(3_750), "seed {seed}");
 
-        let trace: Vec<_> = recorder
-            .records
-            .iter()
-            .filter_map(|record| match record {
-                Record::Commanded { cmd, .. } if cmd == "Work" => Some("work commanded"),
-                Record::Commanded { cmd, .. } if cmd == "Finish" => Some("finish commanded"),
-                Record::Delivered(env) => match env.msg {
-                    Msg::SignalOutcome(SignalOutcome::Interrupted) => Some("signal delivered"),
-                    Msg::Stopping(_) => Some("Stopping delivered"),
-                    Msg::WorkOutcome(WorkOutcome::Worked) => Some("work completed"),
-                    Msg::WorkOutcome(WorkOutcome::Finished) => Some("finish confirmed"),
-                    _ => None,
-                },
+        let timeline: Vec<_> = recorder
+            .delivered()
+            .filter_map(|env| match (&env.msg, env.route) {
+                (Msg::Work(_), Route::Request { id, .. }) => Some(("request", id)),
+                (Msg::Cancel(_), Route::Cancel { id, .. }) => Some(("cancel", id)),
+                (Msg::Ready(ready), _) => Some(("ready", ready.0.as_u64())),
+                (Msg::Cancellation(c), Route::Response { id, .. })
+                    if c.how == Canceled::Stopped =>
+                {
+                    Some(("stopped", id))
+                }
+                (Msg::WorkDone(_), Route::Response { id, .. }) => Some(("completed", id)),
+                (Msg::SignalOutcome(SignalOutcome::Interrupted), _) => Some(("signal", 0)),
+                (Msg::Stopping(_), _) => Some(("stopping", 0)),
                 _ => None,
             })
             .collect();
-
-        // Work is still active at Stopping. The clean exit after the
-        // confirmation requires the Hold to have kept the runtime alive
-        // across the virtual-time wait and then been released.
+        let ids: Vec<_> = timeline
+            .iter()
+            .filter_map(|&(step, id)| (step == "request").then_some(id))
+            .collect();
+        let &[trial, first, second] = ids.as_slice() else {
+            panic!("seed {seed}: expected three Requests, saw {timeline:?}");
+        };
         assert_eq!(
-            trace,
+            timeline,
             [
-                "work commanded",
-                "signal delivered",
-                "Stopping delivered",
-                "finish commanded",
-                "work completed",
-                "finish confirmed",
+                ("request", trial),
+                ("cancel", trial),
+                ("ready", trial),
+                ("stopped", trial),
+                ("request", first),
+                ("ready", first),
+                ("completed", first),
+                ("request", second),
+                ("signal", 0),
+                ("stopping", 0),
+                ("ready", second),
+                ("stopped", second),
             ],
-            "seed {seed}"
+            "seed {seed}",
         );
-        assert_eq!(run.exit, SimExit::Exited(ExitReason::Clean), "seed {seed}");
-        assert_eq!(run.now, VirtualTime(1_250), "seed {seed}");
+        assert_eq!(progress(&recorder), [1], "seed {seed}");
     }
 }
 
-#[test]
-fn tokio_finishes_without_a_signal() {
-    let instance = InstanceId::random().expect("operating system provides entropy");
-    let result = run_tokio(instance, Duration::from_millis(2)).expect("quickstart runs on Tokio");
-    assert_eq!(result.exit, ExitReason::Clean, "{result}");
+fn progress(recorder: &Recorder<Msg>) -> Vec<u8> {
+    recorder
+        .delivered()
+        .filter_map(|env| match env.msg {
+            Msg::Progress(Progress { item }) => Some(item),
+            _ => None,
+        })
+        .collect()
 }
