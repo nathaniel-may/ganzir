@@ -5,6 +5,12 @@ All notable changes to the Ganzir crates are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- The Quickstart prints when the trial is canceled, when each regular item completes, and when pending work drains during Stopping.
+
 ## [0.2.0]
 
 Released as the Git tag `v0.2.0` of <https://github.com/nathaniel-may/ganzir>. Install it as a Git dependency.
