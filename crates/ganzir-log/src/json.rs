@@ -8,7 +8,7 @@ use crate::digest::Digests;
 use crate::head::Head;
 use crate::scalar::{self, Float};
 use crate::time::write_time;
-use crate::value::{Error, Key, Name, Payload, Value, rid_rule};
+use crate::value::{Key, Name, Payload, Value, rid_rule};
 
 /// The object up to `msg`, left open: everything but `msg` and the closing
 /// brace.
@@ -57,11 +57,7 @@ pub(crate) fn head(head: &Head<'_>, name: &Name, rid: Option<u64>) -> String {
     out
 }
 
-pub(crate) fn line(
-    head: &Head<'_>,
-    payload: &Payload,
-    digests: &mut Digests<'_>,
-) -> Result<String, Error> {
+pub(crate) fn line(head: &Head<'_>, payload: &Payload, digests: &mut Digests<'_>) -> String {
     let body = payload.body();
     let (rid, drop_reply) = rid_rule(head.rid, body);
     let mut out = self::head(head, payload.name(), rid);
@@ -85,7 +81,7 @@ pub(crate) fn line(
         }
     }
     out.push('}');
-    Ok(out)
+    out
 }
 
 struct Msg<'o, 'd, 'r> {

@@ -46,14 +46,14 @@ fn sleep_line_cost() {
         let region = Region::new(GLOBAL);
         let payload = Payload::from_serialize(&sleep).expect("serializable");
         let built = region.change();
-        let line = render(format, &head, &payload, None).expect("renders");
+        let line = render(format, &head, &payload, None);
         let total = region.change();
         assert!(!line.line.is_empty());
 
         let start = Instant::now();
         for _ in 0..LINES {
             let payload = Payload::from_serialize(&sleep).expect("serializable");
-            let line = render(format, &head, &payload, None).expect("renders");
+            let line = render(format, &head, &payload, None);
             std::hint::black_box(line);
         }
         let per_line = start.elapsed() / LINES;

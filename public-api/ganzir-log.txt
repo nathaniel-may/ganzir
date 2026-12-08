@@ -164,7 +164,7 @@ pub fn ganzir_log::Sink::write(&mut self, &ganzir_log::Head<'_>, &ganzir_log::Pa
 pub fn ganzir_log::format_from_args<I>(I) -> core::option::Option<ganzir_log::Format> where I: core::iter::traits::collect::IntoIterator, <I as core::iter::traits::collect::IntoIterator>::Item: core::convert::AsRef<str>
 pub fn ganzir_log::format_time(u64) -> alloc::string::String
 pub fn ganzir_log::plugin<A: ganzir::adapter::AdapterFor<ganzir_log::Log>>(A) -> (ganzir_log::Log, A)
-pub fn ganzir_log::render(ganzir_log::Format, &ganzir_log::Head<'_>, &ganzir_log::Payload, core::option::Option<&mut ganzir_log::DigestOver>) -> core::result::Result<ganzir_log::Rendered, ganzir_log::Error>
+pub fn ganzir_log::render(ganzir_log::Format, &ganzir_log::Head<'_>, &ganzir_log::Payload, core::option::Option<&mut ganzir_log::DigestOver>) -> ganzir_log::Rendered
 pub fn ganzir_log::report_line(ganzir_log::Format, &ganzir_log::Head<'_>, &ganzir_log::DigestReport) -> alloc::string::String
 pub fn ganzir_log::roster_line(ganzir_log::Format, u64, ganzir_run::InstanceId, &[ganzir_log::PluginRef<'_>]) -> alloc::string::String
 pub fn ganzir_log::run_line(ganzir_log::Format, u64, ganzir_run::InstanceId) -> alloc::string::String

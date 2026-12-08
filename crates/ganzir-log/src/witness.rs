@@ -42,12 +42,26 @@ pub trait Sink {
 }
 
 type Render = fn(&dyn Any) -> Result<Payload, Error>;
-type Registry = BTreeMap<TypeId, Render>;
+// The private constructor keeps the sealed method out of downstream code.
+pub struct Registry(BTreeMap<TypeId, Render>);
 
 /// A plugin list whose every adapted plugin has a serializable Command.
 ///
 /// This trait is sealed. Ganzir supplies the implementations for plugin
 /// lists composed through [`App`].
+///
+/// # Examples
+///
+/// Code outside this crate cannot invoke Command registration through the bound.
+///
+/// ```compile_fail,E0308
+/// use ganzir_log::AllCommandsSerialize;
+/// use std::collections::BTreeMap;
+///
+/// fn register_commands<P: AllCommandsSerialize>() {
+///     P::register(&mut BTreeMap::new());
+/// }
+/// ```
 #[diagnostic::on_unimplemented(
     message = "the log Witness requires every adapted plugin's Command to implement `serde::Serialize`",
     label = "this plugin list contains a Command that the log Witness cannot serialize",
@@ -84,7 +98,7 @@ mod sealed {
 
     impl<X, A, C: Serialize + Any, T: AllCommandsSerialize> Register for Cons<X, Adapted<A>, C, T> {
         fn register(registry: &mut Registry) {
-            registry.insert(TypeId::of::<C>(), |cmd| {
+            registry.0.insert(TypeId::of::<C>(), |cmd| {
                 let cmd = cmd
                     .downcast_ref::<C>()
                     .ok_or_else(|| Error::Serialize("Command type mismatch".into()))?;
@@ -205,7 +219,7 @@ impl<M: Messages + Serialize, S: Sink> LogWitness<M, S> {
         levels: fn(&M) -> Level,
         sink: S,
     ) -> Self {
-        let mut registry = Registry::new();
+        let mut registry = Registry(BTreeMap::new());
         P::register(&mut registry);
         Self {
             levels,
@@ -292,7 +306,7 @@ impl<M: Messages + Serialize, S: Sink> Witness<M> for LogWitness<M, S> {
 
     fn commanded<C: Debug + Any>(&mut self, plugin: PluginId, cmd: &C) {
         if self.sink.enabled(Level::Debug) {
-            let payload = self.registry.get(&TypeId::of::<C>()).map_or_else(
+            let payload = self.registry.0.get(&TypeId::of::<C>()).map_or_else(
                 || Err(Error::Serialize("Command missing from registry".into())),
                 |render| render(cmd),
             );
