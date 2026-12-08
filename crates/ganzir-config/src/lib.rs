@@ -292,10 +292,11 @@ pub enum LoadError {
     Invalid {
         /// The section.
         section: String,
-        /// Where deserializing stopped inside the section, one step per
-        /// table key or array index. Empty when it stopped at the section
-        /// itself, as it does for a missing top-level field: a missing key
-        /// is never read, so the path ends at the table missing it.
+        /// Where deserializing stopped inside the section.
+        ///
+        /// The path can include table keys, array indices and enum labels
+        /// from the file. A missing key is never read, so the path ends at
+        /// the table missing it. An empty path refers to the section itself.
         path: Vec<String>,
         /// Why the field's type rejected the input or which required key is missing.
         ///
