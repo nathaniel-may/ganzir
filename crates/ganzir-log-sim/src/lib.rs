@@ -1,9 +1,11 @@
 //! Capture deterministic log lines from the simulation runtime.
 //!
-//! [`install`] scopes the subscriber to the current thread. Give each
-//! Witness a sink from [`Installed::capture`], then read the lines from its
-//! [`Capture`]. Each capture has its own clock, starting at zero and
-//! advancing one millisecond per read. It is independent of virtual time.
+//! Call [`install`] on the simulation thread and keep the returned
+//! [`Installed`] alive during the run. Give each [`LogWitness`](ganzir_log::LogWitness)
+//! a sink from [`Installed::capture`], then read the recording from
+//! [`Capture::lines`]. Each sink and the default output have separate
+//! clocks that start at zero and advance one millisecond per read,
+//! independently of virtual time.
 //!
 //! # Examples
 //!
@@ -12,7 +14,7 @@
 //!
 //! let logging = ganzir_log_sim::install(LogLevels::default(), Format::Text, None);
 //! tracing::info!("ready");
-//! assert!(logging.default_capture().lines()[0].contains("ready"));
+//! assert!(logging.default_capture().lines().iter().any(|line| line.contains("ready")));
 //! ```
 #![forbid(unsafe_code)]
 #![deny(dead_code)]
@@ -28,12 +30,20 @@ use ganzir_log::{Format, LogLevels, LogLevelsApplied};
 use ganzir_log_tokio::{LevelHandle, Logging};
 use tracing::dispatcher::DefaultGuard;
 
-#[doc(inline)]
+/// The instance sink returned by [`Installed::capture`] and [`Installed::capture_with_file`].
 pub use ganzir_log_tokio::LogSink;
 
-/// Installs the scoped subscriber with a stdout capture for untagged events.
+/// Installs a subscriber on this thread and captures events outside an instance.
 ///
-/// The levels are shared with all instance captures.
+/// The returned handle keeps that subscriber installed until dropped. The
+/// default capture uses `format`, the stdout threshold in `levels`, and an
+/// optional byte limit for digesting long payload strings. Instance sinks
+/// share the subscriber's live thresholds.
+///
+/// # Panics
+///
+/// Propagates a panic from a tracing subscriber's callsite registration
+/// callback during subscriber creation or refresh.
 pub fn install(levels: LogLevels, format: Format, digest_over: Option<usize>) -> Installed {
     let capture = Capture::default();
     let logging = Logging::with_outputs(
@@ -51,7 +61,10 @@ pub fn install(levels: LogLevels, format: Format, digest_over: Option<usize>) ->
     }
 }
 
-/// A scoped subscriber and the capture for events outside any instance.
+/// Keeps the current thread's capture subscriber installed until dropped.
+///
+/// Use [`Self::capture`] for an instance and [`Self::default_capture`] for
+/// events outside an instance.
 pub struct Installed {
     _guard: DefaultGuard,
     logging: Logging,
@@ -59,7 +72,11 @@ pub struct Installed {
 }
 
 impl Installed {
-    /// Creates an instance sink and a handle to read its stdout capture.
+    /// Creates an instance sink and its in-memory stdout recording.
+    ///
+    /// Give the sink to a [`LogWitness`](ganzir_log::LogWitness) and retain the
+    /// [`Capture`] to inspect the lines. When supplied, `digest_over` sets
+    /// the maximum undigested size in bytes for payload strings.
     pub fn capture(&self, format: Format, digest_over: Option<usize>) -> (LogSink, Capture) {
         let capture = Capture::default();
         let sink =
@@ -68,7 +85,16 @@ impl Installed {
         (sink, capture)
     }
 
-    /// Creates an instance sink and separate stdout and file captures.
+    /// Creates an instance sink followed by its stdout and file captures.
+    ///
+    /// Both destinations are in memory. Each uses its supplied format and
+    /// its own live level threshold and digest history. The optional
+    /// `digest_over` limit applies to both destinations.
+    ///
+    /// # Panics
+    ///
+    /// Adding the first file capture can refresh tracing's callsite cache
+    /// and propagate a panic from a subscriber's registration callback.
     pub fn capture_with_file(
         &self,
         stdout_format: Format,
@@ -86,13 +112,17 @@ impl Installed {
         (sink, stdout, file)
     }
 
-    /// Reads the buffer for events outside any instance.
+    /// Borrows the capture for events emitted outside an instance.
     pub fn default_capture(&self) -> &Capture {
         &self.capture
     }
 }
 
-/// Applies live log levels to a scoped simulation subscriber.
+/// Applies live severity thresholds to a simulation subscriber and its captures.
+///
+/// Pass this adapter to [`ganzir_log::plugin`] to apply [`LogLevels`] Commands
+/// during the simulation. Each update submits a [`LogLevelsApplied`] Outcome
+/// at the current virtual time.
 pub struct SimLog(LevelHandle);
 
 impl SimLog {
@@ -107,6 +137,12 @@ impl Adapter for SimLog {
     type Command = LogLevels;
     type Outcome = LogLevelsApplied;
 
+    /// Applies both thresholds, then submits [`LogLevelsApplied`] at the current virtual time.
+    ///
+    /// # Panics
+    ///
+    /// Propagates a panic from a tracing subscriber's callsite registration
+    /// callback when a changed threshold triggers a cache refresh.
     fn execute(&mut self, levels: LogLevels, cx: &mut SimCx<LogLevelsApplied>) {
         self.0.set(levels);
         cx.submit_now(LogLevelsApplied);
@@ -118,12 +154,15 @@ fn clock() -> impl Fn() -> u64 {
     move || counter.fetch_add(1, Ordering::Relaxed)
 }
 
-/// The in-memory lines of one log output.
+/// Shares an in-memory record of one log destination.
+///
+/// Clone the handle to read the same recording from another owner. A
+/// default-constructed capture starts empty.
 #[derive(Clone, Default)]
 pub struct Capture(Arc<Mutex<Vec<String>>>);
 
 impl Capture {
-    /// Copies the captured lines in the order they were written.
+    /// Copies the recording so far in write order, with newline terminators removed.
     pub fn lines(&self) -> Vec<String> {
         self.0
             .lock()

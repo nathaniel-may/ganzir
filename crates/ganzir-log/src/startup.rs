@@ -11,9 +11,10 @@ use crate::head::{Head, Kind, Level, PluginRef};
 use crate::value::Name;
 use crate::{json, scalar, text};
 
-/// The log format's version, written on the run line as `log-format=1`.
-/// Any change to the text head, the glyphs, the tail rules or the JSON
-/// shape bumps it.
+/// Identifies the log schema in the `log-format` field of [`run_line`].
+///
+/// Use this version to select the parser for the text head, glyphs, tail
+/// rules and JSON records.
 pub const LOG_FORMAT: u32 = 1;
 
 fn startup_head(time_ms: u64, instance: InstanceId) -> Head<'static> {
@@ -23,8 +24,10 @@ fn startup_head(time_ms: u64, instance: InstanceId) -> Head<'static> {
     }
 }
 
-/// The run line, written first: kind `log`, level info, NAME `"run"`, and
-/// the tail `instance=<uuid> log-format=1`.
+/// Renders the first startup record with the instance id and [`LOG_FORMAT`].
+///
+/// The record uses `time_ms` as its Unix timestamp in milliseconds, info
+/// as its level and `"run"` as its name. It has no trailing newline.
 ///
 /// # Examples
 ///
@@ -63,7 +66,19 @@ pub fn run_line(format: Format, time_ms: u64, instance: InstanceId) -> String {
 /// The info record has kind `log`, name `"roster"`, and a tail such as
 /// `plugins=[0:time,1:demo]` with the order and name of each plugin. A name that isn't
 /// bare is JSON-quoted after the colon in text (`3:"my plugin"`). In JSON
-/// each entry is a string holding the raw name (`"3:my plugin"`).
+/// each entry is a string holding the raw name (`"3:my plugin"`). The
+/// entries retain the requested order and the line has no trailing newline.
+///
+/// # Examples
+///
+/// ```
+/// use ganzir_log::{Format, PluginRef, roster_line};
+/// use ganzir_run::InstanceId;
+///
+/// let plugins = [PluginRef { order: 0, name: "time" }];
+/// let line = roster_line(Format::Text, 1, InstanceId::from_seed(7), &plugins);
+/// assert!(line.ends_with("plugins=[0:time]"));
+/// ```
 pub fn roster_line(
     format: Format,
     time_ms: u64,

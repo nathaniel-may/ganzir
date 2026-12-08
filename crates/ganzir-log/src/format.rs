@@ -1,6 +1,6 @@
 //! Which of the two outputs a line is rendered in.
 
-/// The two ways a line is written.
+/// Selects text for terminal output or JSON for structured log consumers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Format {
@@ -12,11 +12,15 @@ pub enum Format {
     Json,
 }
 
-/// `Some(Format::Json)` when `args` holds `--json`, `None` otherwise.
+/// Returns a [`Format::Json`] override if any argument exactly matches `--json`.
 ///
-/// Takes `main`'s arguments as they come, so `std::env::args()` passes
-/// directly. It looks for the flag only: the caller applies the result to
-/// stdout's format, and the rest of the arguments are its own.
+/// Pass `std::env::args()` directly or pass a borrowed iterator with `&mut`.
+/// The scan stops at the first match. Apply the returned override to
+/// [`LogConfig::stdout`](crate::LogConfig::stdout), or keep the configured
+/// format when it returns `None`. Use `std::env::args_os()` and handle
+/// non-Unicode values separately when the application accepts them.
+///
+/// # Examples
 ///
 /// ```
 /// use ganzir_log::{Format, format_from_args};
@@ -24,6 +28,11 @@ pub enum Format {
 /// assert_eq!(format_from_args(["app", "--json"]), Some(Format::Json));
 /// assert_eq!(format_from_args(["app"]), None);
 /// ```
+///
+/// # Panics
+///
+/// Propagates panics from the supplied iterator or its argument conversions.
+/// For example, iterating `std::env::args()` panics on non-Unicode arguments.
 pub fn format_from_args<I>(args: I) -> Option<Format>
 where
     I: IntoIterator,

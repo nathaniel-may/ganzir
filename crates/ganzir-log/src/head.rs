@@ -2,20 +2,33 @@
 
 use ganzir_run::InstanceId;
 
-/// A record's head: the fields the runtime supplies around a payload.
+/// Supplies a log record's timestamp, severity, routing and timing metadata.
 ///
 /// Use [`Head::new`] and struct-update syntax to set the optional fields.
 /// Text uses `-` for missing sequence, cause, plugin, or Request number
 /// after any Request number inferred from the payload. Duration appears
 /// in the tail when present, and the instance id appears in JSON. JSON
 /// omits fields with no value.
+///
+/// # Examples
+///
+/// ```
+/// use ganzir_log::{Head, Kind, Level};
+///
+/// let delivery = Head {
+///     seq: Some(12),
+///     cause: Some(10),
+///     ..Head::new(42, Level::Debug, Kind::Fact)
+/// };
+/// assert_eq!(delivery.cause, Some(10));
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Head<'a> {
     /// Unix time in milliseconds, written as UTC with milliseconds.
     pub time_ms: u64,
     /// How severe the record is.
     pub level: Level,
-    /// The Envelope's `seq`, for a delivery.
+    /// The delivery's [sequence number](ganzir::Envelope::seq).
     pub seq: Option<u64>,
     /// The `seq` of the Message being handled when this one was emitted.
     pub cause: Option<u64>,
@@ -54,10 +67,9 @@ impl Head<'_> {
     }
 }
 
-/// Identifies a plugin by its position in the App and its name.
+/// Identifies a plugin in a record or roster by its position and name.
 ///
-/// Plain values, so a head can be built outside the kernel. The order is
-/// what identifies the plugin, since names need not be unique.
+/// The position distinguishes plugins with the same name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PluginRef<'a> {
     /// The plugin's position, counting from zero.
@@ -66,7 +78,7 @@ pub struct PluginRef<'a> {
     pub name: &'a str,
 }
 
-/// How severe a record is.
+/// Orders log severities from most verbose to most severe.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Level {
     /// Written `T` in text and `trace` in JSON.
@@ -82,7 +94,7 @@ pub enum Level {
 }
 
 impl Level {
-    /// The text head's letter.
+    /// Returns the severity initial used in the text head.
     pub fn letter(self) -> char {
         match self {
             Level::Trace => 'T',
@@ -93,7 +105,7 @@ impl Level {
         }
     }
 
-    /// The JSON `level` word.
+    /// Returns the lowercase severity used in JSON.
     pub fn word(self) -> &'static str {
         match self {
             Level::Trace => "trace",
@@ -105,8 +117,7 @@ impl Level {
     }
 }
 
-/// What a record is. Wider than the kernel's `Kind`: it also names
-/// Commands, Cancels, Late answers and adapter lines.
+/// Classifies a record by its Message route, Command or log origin.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     /// A Request. Glyph `→`.
@@ -129,7 +140,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    /// The text head's glyph.
+    /// Returns the glyph used for this kind of record in the text head.
     pub fn glyph(self) -> char {
         match self {
             Kind::Request => '\u{2192}',
@@ -143,7 +154,7 @@ impl Kind {
         }
     }
 
-    /// The JSON `kind` word.
+    /// Returns the lowercase record kind used in JSON.
     pub fn word(self) -> &'static str {
         match self {
             Kind::Request => "request",

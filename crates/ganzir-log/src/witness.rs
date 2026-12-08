@@ -15,17 +15,29 @@ use serde::Serialize;
 
 use crate::{Error, Head, Key, Kind, Level, Name, Payload, PluginRef, Value};
 
-/// The output and clock a log Witness uses for one instance.
+/// Supplies a clock and receives log records for a [`LogWitness`].
+///
+/// Implement this trait to write records to a custom destination. A
+/// Witness can test the severity before building the payload. A sink may
+/// apply stricter thresholds to individual destinations in [`Self::write`].
 pub trait Sink {
-    /// Whether this level is enabled for a Witness line.
+    /// Returns whether the Witness should prepare records of this severity.
     fn enabled(&self, level: Level) -> bool;
-    /// Reads the sink's clock in Unix milliseconds.
+    /// Reads the timestamp in Unix milliseconds.
+    ///
+    /// The Witness also uses readings to measure how long Requests stay open.
     fn now_ms(&self) -> u64;
-    /// Associates this sink with an instance and its plugin roster.
+    /// Associates this sink with an instance and its roster of plugin positions and names.
+    ///
+    /// A sink that routes adapter events can use this association to send
+    /// them to the same destination as the Witness records.
     fn register(&mut self, instance: InstanceId, roster: &[(usize, &str)]);
     /// Removes the association made by [`Self::register`].
     fn deregister(&mut self);
-    /// Writes one record. Pass both parts through [`crate::render`].
+    /// Receives the record metadata and payload for one log record.
+    ///
+    /// Use [`crate::render`] for the log formats and keep a separate
+    /// [`DigestOver`](crate::DigestOver) for each output that uses digesting.
     fn write(&mut self, head: &Head<'_>, payload: &Payload);
 }
 
@@ -53,6 +65,7 @@ impl<X, A, C: Serialize + Any, T: AllCommandsSerialize> AllCommandsSerialize
 }
 
 mod sealed {
+    // Register is reachable only as the sealed bound on AllCommandsSerialize.
     use super::*;
 
     pub trait Register {
@@ -82,7 +95,17 @@ mod sealed {
     }
 }
 
-/// Logs an instance's deliveries and Commands to its sink.
+/// Sends an instance's Message deliveries and Commands to a [`Sink`].
+///
+/// Construct one with [`Self::for_app`] and pass it to the runtime as its
+/// [`RunWitness`]. At instance start it registers the sink and offers the
+/// run and roster records at info. It deregisters the sink on drop or when
+/// it starts another instance.
+///
+/// When a selected Message or Command cannot be serialized, the Witness
+/// offers a `serialization error` record at error severity if enabled.
+/// Panics from the sink, the message level function or a serializer
+/// propagate through the runtime's calls to the Witness.
 pub struct LogWitness<M, S: Sink> {
     levels: fn(&M) -> Level,
     sink: S,
@@ -94,12 +117,39 @@ pub struct LogWitness<M, S: Sink> {
 }
 
 impl<M: Messages + Serialize, S: Sink> LogWitness<M, S> {
-    /// Builds the Command registry for `app` and directs its log to `sink`.
+    /// Prepares a Witness for the application's Message and Command types.
     ///
-    /// `levels` assigns Message levels. Commands use debug and the startup
-    /// lines use info. The Tokio sink applies the configured thresholds to each output.
+    /// Use the same plugin composition when running the Witness. The
+    /// Message type and every adapted plugin's Command must implement
+    /// [`Serialize`]. The `levels` function assigns Message severity and runs
+    /// on each delivery. Commands use [`Level::Debug`].
     ///
     /// # Examples
+    ///
+    /// Capture the startup records of a simulation.
+    ///
+    /// ```
+    /// use ganzir::App;
+    /// use ganzir_ecosystem_sim::{Sim, VirtualTime};
+    /// use ganzir_log::{Format, Level, LogLevels, LogWitness};
+    /// use ganzir_sim::{SimConfig, run_with};
+    /// # ganzir_macros::messages! {
+    /// #     #[derive(serde::Serialize)]
+    /// #     enum Msg {}
+    /// # }
+    ///
+    /// let logging = ganzir_log_sim::install(LogLevels::default(), Format::Text, None);
+    /// let (sink, capture) = logging.capture(Format::Text, None);
+    /// let app = App::<Sim, Msg>::new();
+    /// let mut witness = LogWitness::for_app(&app, |_| Level::Info, sink);
+    /// let config = SimConfig { shutdown_at: Some(VirtualTime(1)), ..SimConfig::default() };
+    /// run_with(app, config, &(), &mut witness)?;
+    /// assert!(capture.lines().iter().any(|line| line.contains("log-format=")));
+    /// # Ok::<(), ganzir::PreflightReport>(())
+    /// ```
+    ///
+    /// On Tokio, load the bootstrap config before composing the application.
+    /// The same log configuration supplies startup output and live levels.
     ///
     #[doc = include_str!("wiring.md")]
     ///

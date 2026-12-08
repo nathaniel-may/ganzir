@@ -1,12 +1,15 @@
 //! Send Witness lines and tracing events to stdout and an optional file.
 //!
-//! [`install`] sets up the subscriber. Give each instance a [`LogSink`]
-//! from the returned [`Logging`]. The same sink receives its Witness lines
-//! and its adapter events, with a level, format and digest history for each
-//! output. Error, warn and info support operation. Debug adds detail for
-//! diagnosing bugs, including Messages and Commands at their assigned level.
-//! Trace is reserved for developer optimization detail and is unavailable
-//! in config.
+//! Call [`install`] once from `main` to set the process-wide tracing
+//! subscriber. Create a [`LogSink`] with [`Logging::sink`] for each instance
+//! and give it to [`LogWitness::for_app`](ganzir_log::LogWitness::for_app).
+//! The sink receives both its Witness records and its adapter events.
+//! Events outside an instance go to the default outputs. Each destination
+//! uses its own threshold, format and digest history.
+//!
+//! To change thresholds through the log plugin at runtime, give
+//! [`TokioLog`] to [`ganzir_log::plugin`]. For a scoped subscriber with custom
+//! writers, start with [`Logging::with_outputs`].
 //!
 //! # Examples
 //!
@@ -48,19 +51,32 @@ use output::Output;
 #[doc(inline)]
 pub use levels::LevelHandle;
 
-/// Format and writer for one output.
+/// Pairs a line format with an owned writer for one output.
+///
+/// Pass a boxed [`Write`] implementation to supply a custom destination.
+/// Writers run synchronously. Keep write callbacks from logging back into
+/// the same output, where they would wait for the write already in progress.
 pub type OutputWriter = (Format, Box<dyn Write + Send>);
 
-/// Installs the global subscriber with the configured default outputs.
+/// Installs the process-wide tracing subscriber and configures its default outputs.
 ///
-/// The log config sets stdout and file levels. The presence of the legacy
-/// environment variable `RUST_LOG` triggers a startup warning. If neither
-/// configured output admits warn, the warning goes to stderr.
+/// The initial thresholds come from `config`. The configured file is opened
+/// for append and created if absent. The presence of `RUST_LOG` triggers
+/// a startup warning, sent to stderr if both configured outputs filter it.
+/// The subscriber stays installed for the life of the process.
 ///
 /// # Errors
 ///
-/// Returns [`InstallError::File`] if the file cannot be opened, or
-/// [`InstallError::Subscriber`] if the global subscriber is already set.
+/// Returns [`InstallError::File`] if the configured file cannot be opened or
+/// created, or [`InstallError::Subscriber`] if the process already has a
+/// global subscriber. The file is opened before the subscriber is installed,
+/// so it can be created even when installation fails.
+///
+/// # Panics
+///
+/// Propagates a panic from a tracing subscriber's callsite registration
+/// callback during subscriber creation or refresh. A panic during refresh
+/// can occur after the global subscriber is installed.
 pub fn install(config: &LogConfig) -> Result<Logging, InstallError> {
     let levels = LevelHandle::new(config.levels(), config.file.is_some());
     let output = production_output(config, levels.clone()).map_err(InstallError::File)?;
@@ -80,7 +96,7 @@ pub fn install(config: &LogConfig) -> Result<Logging, InstallError> {
     Ok(logging)
 }
 
-/// Why the global log could not be installed.
+/// Distinguishes output setup failures from a conflicting global subscriber.
 #[derive(Debug)]
 pub enum InstallError {
     /// The configured file could not be opened.
@@ -107,7 +123,10 @@ impl std::error::Error for InstallError {
     }
 }
 
-/// The subscriber and its instance routing table.
+/// Creates instance sinks and controls the tracing subscriber that routes their events.
+///
+/// Create production logging with [`install`] or use [`Self::with_outputs`]
+/// to supply a scoped subscriber's writers and clock.
 pub struct Logging {
     dispatch: Dispatch,
     routing: Arc<Routing>,
@@ -129,9 +148,35 @@ impl Logging {
         Self { dispatch, routing }
     }
 
-    /// Builds a subscriber with custom stdout and optional file writers.
+    /// Builds a scoped subscriber with custom writers for events outside an instance.
     ///
-    /// Install it on the current thread with [`Self::set_default`].
+    /// The clock supplies Unix milliseconds. The writers receive complete
+    /// newline-terminated records and use independent thresholds from
+    /// `levels`. An optional `digest_over` sets the maximum undigested size
+    /// in bytes for payload strings. The subscriber takes ownership of the
+    /// writers. Install it on the current thread with [`Self::set_default`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use ganzir_log::{Format, LogLevels};
+    /// use ganzir_log_tokio::Logging;
+    ///
+    /// let logging = Logging::with_outputs(
+    ///     LogLevels::default(),
+    ///     || 0,
+    ///     (Format::Text, Box::new(std::io::sink())),
+    ///     None,
+    ///     None,
+    /// );
+    /// let _guard = logging.set_default();
+    /// tracing::info!("handled by the scoped subscriber");
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// Propagates a panic from a tracing subscriber's callsite registration
+    /// callback during subscriber creation.
     pub fn with_outputs(
         levels: LogLevels,
         clock: impl Fn() -> u64 + Send + Sync + 'static,
@@ -151,26 +196,51 @@ impl Logging {
         self.routing.levels.clone()
     }
 
-    /// Uses this subscriber on the current thread until the guard is dropped.
+    /// Sets the current thread's subscriber and returns a guard that restores the previous one.
+    ///
+    /// Keep the guard alive for the scope that emits tracing events.
+    /// The thread-local default applies to events emitted on this thread.
+    ///
+    /// # Panics
+    ///
+    /// Propagates a panic from a tracing subscriber's callsite registration
+    /// callback during refresh.
     pub fn set_default(&self) -> DefaultGuard {
         let guard = dispatcher::set_default(&self.dispatch);
         self.routing.levels.refresh();
         guard
     }
 
-    /// Opens stdout and the configured file for one instance's Witness.
+    /// Creates an instance sink using stdout and the configured optional file.
     ///
-    /// The sink shares the subscriber's levels. The config supplies its
-    /// writers, formats and digest limit.
+    /// The sink shares [`Self::levels`] with the subscriber. The config
+    /// supplies its destinations, formats and digest limit. The file is
+    /// opened for append and created if absent.
     ///
     /// # Errors
     ///
-    /// Returns the IO error if the configured file cannot be opened.
+    /// Returns the underlying IO error if the configured file cannot be
+    /// opened or created.
+    ///
+    /// # Panics
+    ///
+    /// Adding the first file destination can refresh tracing's callsite
+    /// cache and propagate a panic from a subscriber's registration callback.
     pub fn sink(&self, config: &LogConfig) -> io::Result<LogSink> {
         production_output(config, self.levels()).map(|output| self.make_sink(output))
     }
 
-    /// Builds a sink for one instance with a custom clock and outputs.
+    /// Creates an instance sink with a custom Unix-millisecond clock and writers.
+    ///
+    /// The sink takes ownership of the writers, shares the subscriber's
+    /// thresholds and enables digesting for strings longer than `digest_over`
+    /// bytes when a limit is supplied. See [`Self::with_outputs`] for the
+    /// writer contract.
+    ///
+    /// # Panics
+    ///
+    /// Adding the first file destination can refresh tracing's callsite
+    /// cache and propagate a panic from a subscriber's registration callback.
     pub fn sink_with_outputs(
         &self,
         clock: impl Fn() -> u64 + Send + Sync + 'static,
@@ -217,7 +287,11 @@ fn production_output(config: &LogConfig, levels: LevelHandle) -> io::Result<Outp
     ))
 }
 
-/// Applies the log plugin's live levels on tokio.
+/// Applies live log thresholds to the subscriber and its destinations on Tokio.
+///
+/// Construct it from [`Logging`] and pass it to [`ganzir_log::plugin`].
+/// Each [`LogLevels`] Command applies both thresholds before the adapter
+/// reports [`LogLevelsApplied`].
 pub struct TokioLog(LevelHandle);
 
 impl TokioLog {
@@ -232,13 +306,34 @@ impl Adapter for TokioLog {
     type Command = LogLevels;
     type Outcome = LogLevelsApplied;
 
+    /// Applies the requested thresholds, then reports [`LogLevelsApplied`].
+    ///
+    /// # Panics
+    ///
+    /// See [`LevelHandle::set`] for panics during tracing's callsite refresh.
     fn execute(&mut self, levels: LogLevels, cx: &mut TokioCx<LogLevelsApplied>) {
         self.0.set(levels);
         cx.reporter().report(LogLevelsApplied);
     }
 }
 
-/// A sink that a log Witness registers for one instance at a time.
+/// Writes a Witness's records and the tracing events routed to its instance.
+///
+/// A [`ganzir_log::LogWitness`] registers the sink for the instance at
+/// startup. Registration for a given instance id replaces any previous
+/// registration for that id in this subscriber. Dropping the sink removes
+/// its own registration.
+///
+/// Output errors are handled inside the sink. When the outputs are released,
+/// counted dropped lines are reported to stderr. A custom writer's panic
+/// propagates to the caller and its callbacks must avoid logging into
+/// the same output.
+///
+/// # Panics
+///
+/// Dropping the last sink with a file destination can refresh tracing's
+/// callsite cache and propagate a panic from a subscriber's registration
+/// callback.
 pub struct LogSink {
     output: Arc<Output>,
     routing: Arc<Routing>,
@@ -246,10 +341,18 @@ pub struct LogSink {
 }
 
 impl Sink for LogSink {
+    /// Checks the subscriber-wide gate across stdout and any attached file destinations.
+    ///
+    /// The sink applies its own destination thresholds when writing.
     fn enabled(&self, level: Level) -> bool {
         self.routing.levels.enabled(level)
     }
 
+    /// Reads the sink's configured clock.
+    ///
+    /// # Panics
+    ///
+    /// Propagates a panic from a custom clock.
     fn now_ms(&self) -> u64 {
         self.output.now_ms()
     }
@@ -288,6 +391,15 @@ impl Sink for LogSink {
         }
     }
 
+    /// Writes the record to each destination that admits its level.
+    ///
+    /// # Panics
+    ///
+    /// Propagates a panic from a custom writer.
+    ///
+    /// # Abort
+    ///
+    /// See [`ganzir_log::render`] for the nesting limit imposed by the call stack.
     fn write(&mut self, head: &Head<'_>, payload: &Payload) {
         self.output.write(head, payload);
     }
