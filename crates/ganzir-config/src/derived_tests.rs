@@ -118,7 +118,7 @@ fn a_derived_value_refuses_every_value_that_is_not_a_command_without_echoing_it(
             message.contains("{ command = \"<command>\" }"),
             "{value}: {message}"
         );
-        assert!(message.contains("SecretRef"), "{value}: {message}");
+        assert!(message.contains("Derived"), "{value}: {message}");
         for echoed in ["val_", "8080"] {
             assert!(!message.contains(echoed), "{value}: {message}");
         }

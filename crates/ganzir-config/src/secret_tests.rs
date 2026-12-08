@@ -383,17 +383,38 @@ fn a_reload_rejected_by_a_time_limit_carries_no_value() {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Echo;
+
+impl<'de> Deserialize<'de> for Echo {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let input = String::deserialize(d)?;
+        Err(serde::de::Error::custom(format!(
+            "invalid value: '{input}', expected u32"
+        )))
+    }
+}
+
+#[test]
+fn startup_invalid_message_omits_input_quoted_by_a_custom_deserializer() {
+    struct Loud;
+    config_section! {
+        plugin Loud;
+        restart struct LoudConfig { echo: Echo => "echo" }
+    }
+    let err = TypedLoader::<Sim, _>::new(plugin_as::<Loud>("loud"))
+        .unwrap()
+        .load_document(Document::parse(Some("[loud]\necho = 'ghp_startup_secret'\n")).unwrap())
+        .unwrap_err();
+
+    let (section, key, message) = invalid_at(err);
+    assert_eq!((section.as_str(), key.as_str()), ("loud", "echo"));
+    assert!(message.ends_with("::Echo"), "{message}");
+    assert!(!message.contains("ghp_startup_secret"), "{message}");
+}
+
 #[test]
 fn a_reload_rejected_by_an_echoing_deserializer_carries_no_value() {
-    /// Repeats whatever it was given, in plain prose.
-    #[derive(Debug, Clone, PartialEq, Eq)]
-    struct Echo;
-    impl<'de> Deserialize<'de> for Echo {
-        fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-            let s = String::deserialize(d)?;
-            Err(serde::de::Error::custom(format!("cannot use {s} here")))
-        }
-    }
     /// An enum whose variant label is the TOML string it is given, and
     /// whose payload is then refused, so the label is in serde's path.
     #[derive(Debug, Clone, PartialEq, Eq)]

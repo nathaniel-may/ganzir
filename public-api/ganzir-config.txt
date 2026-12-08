@@ -92,7 +92,7 @@ pub fn ganzir_config::typed::TypedLoader<E, R>::start(self, core::option::Option
 pub fn ganzir_config::typed::TypedLoader<E, R>::start_document(self, ganzir_config::Document) -> core::result::Result<ganzir_config::typed::Startup<E, R>, ganzir_config::LoadError>
 impl<E, R: core::fmt::Debug> core::fmt::Debug for ganzir_config::typed::TypedLoader<E, R>
 pub fn ganzir_config::typed::TypedLoader<E, R>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-pub trait ganzir_config::typed::Registrations
+pub trait ganzir_config::typed::Registrations: ganzir_config::typed::private::Sealed<Self::Snapshot>
 pub type ganzir_config::typed::Registrations::Snapshot: core::fmt::Debug
 impl ganzir_config::typed::Registrations for ()
 pub type ()::Snapshot = ()

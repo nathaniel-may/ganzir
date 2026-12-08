@@ -211,10 +211,14 @@ fn a_missing_required_field_is_invalid() {
     ] {
         match load(plugin_as::<Required>("r"), Some(text)).unwrap_err() {
             LoadError::Invalid {
-                section, message, ..
+                section,
+                path,
+                message,
+                ..
             } => {
                 assert_eq!(section, "r");
-                assert!(message.contains(missing), "{message}");
+                assert_eq!(path, [missing]);
+                assert_eq!(message, "a required field is missing");
             }
             other => panic!("{other:?}"),
         }

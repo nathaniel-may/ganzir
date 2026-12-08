@@ -162,6 +162,7 @@
 #![warn(missing_docs)]
 #![deny(dead_code)]
 
+use std::cell::Cell;
 use std::fmt;
 use std::io;
 use std::num::NonZeroU32;
@@ -171,6 +172,8 @@ use ganzir::DriverSettings;
 use ganzir_run::DriverDefaults;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
+
+use diagnostic::{Hint, Observe};
 
 pub use derived::{DeriveError, DeriveFailure, ResolveDerived};
 pub use ganzir_configurable::{
@@ -184,6 +187,7 @@ use ganzir_configurable::PathStep;
 pub mod typed;
 
 mod derived;
+mod diagnostic;
 mod run;
 mod secret;
 
@@ -292,21 +296,21 @@ pub enum LoadError {
     Invalid {
         /// The section.
         section: String,
-        /// Where deserializing stopped inside the section, one step per
-        /// table key or array index. Empty when it stopped at the section
-        /// itself, as it does for a missing top-level field: a missing key
-        /// is never read, so the path ends at the table missing it.
+        /// Where deserializing stopped inside the section.
+        ///
+        /// The path may include enum labels from the file. When the schema
+        /// identifies a missing field, the path ends with that field's name.
+        /// An empty path refers to the section itself.
         path: Vec<String>,
-        /// serde's description of the failure, which names the key. It is
-        /// for operators. The loader attempts to redact quoted string
-        /// values from the failing input. The diagnostic can still contain
-        /// input from a custom deserializer.
-        /// `path` is for the operator; `at` below is what a reload's
-        /// rejection carries.
+        /// Describes the failure and the expected type or form when known.
+        ///
+        /// The loader builds this diagnostic without including any values
+        /// from the file. The section and key location are in the other fields.
         message: String,
-        /// The structural part of `path`: its table keys and array indices,
-        /// up to the first step that is neither, such as an enum variant's
-        /// label, which may come from a value.
+        /// The table keys and array indices read before the failure.
+        ///
+        /// This path stops at the first other kind of step, such as an
+        /// enum label. A missing field's name is omitted.
         at: FieldPath,
     },
     /// A section no plugin claims, which is usually a typo or a plugin
@@ -447,6 +451,22 @@ fn read_driver<E: DriverDefaults>(file: &mut toml::Table) -> Result<DriverConfig
         DRIVER_SECTION,
         file.remove(DRIVER_SECTION)
             .unwrap_or_else(|| toml::Value::Table(toml::Table::new())),
+        |error, hint| {
+            (
+                hint,
+                match error.path().iter().next() {
+                    Some(serde_path_to_error::Segment::Map { key }) if key == "quantum" => {
+                        "expected a positive u32".to_owned()
+                    }
+                    Some(serde_path_to_error::Segment::Map { key })
+                        if key == "starting-deadline" || key == "stopping-deadline" =>
+                    {
+                        "expected a duration string such as \"25 seconds\" or \"none\"".to_owned()
+                    }
+                    _ => "expected a table of driver settings".to_owned(),
+                },
+            )
+        },
     )?;
     Ok(DriverConfig {
         quantum: driver.quantum.unwrap_or(E::QUANTUM),
@@ -521,39 +541,32 @@ fn collect_steps(
 /// it failed after reading them.
 fn read_ignoring<T: DeserializeOwned>(
     value: toml::Value,
-) -> (
-    Result<T, serde_path_to_error::Error<toml::de::Error>>,
-    Vec<Ignored>,
-) {
+    hint: &Cell<Option<Hint>>,
+) -> (Result<T, DeserializeError>, Vec<Ignored>) {
     let mut ignored = Vec::new();
     let result = {
         let mut on_ignored = |path: serde_ignored::Path<'_>| ignored.push(Ignored::new(&path));
-        serde_path_to_error::deserialize(serde_ignored::Deserializer::new(value, &mut on_ignored))
+        serde_path_to_error::deserialize(Observe::new(
+            serde_ignored::Deserializer::new(value, &mut on_ignored),
+            hint,
+        ))
     };
     (result, ignored)
 }
 
-/// A failure to deserialize `value`, the whole of `section`, located by
-/// its path.
-///
-/// serde's message may quote the value it rejected, so every string in the
-/// value at that path is scrubbed from it.
+type DeserializeError = serde_path_to_error::Error<toml::de::Error>;
+
 fn invalid(
     section: &str,
-    e: &serde_path_to_error::Error<toml::de::Error>,
-    value: &toml::Value,
+    error: &DeserializeError,
+    hint: Option<Hint>,
+    message: String,
 ) -> LoadError {
-    let path: Vec<String> = e.path().iter().map(segment).collect();
-    let mut hidden = Vec::new();
-    let failing = path.iter().try_fold(value, |value, step| match value {
-        toml::Value::Table(table) => table.get(step),
-        toml::Value::Array(array) => array.get(step.parse::<usize>().ok()?),
-        _ => None,
-    });
-    strings(failing.unwrap_or(value), &mut hidden);
-    // The structural part only: a table key or array index, up to the
-    // first step that is neither.
-    let at = FieldPath::from_steps(e.path().iter().map_while(|step| match step {
+    let mut path: Vec<String> = error.path().iter().map(segment).collect();
+    if let Some(Hint::Missing(key)) = hint {
+        path.push(key.to_owned());
+    }
+    let at = FieldPath::from_steps(error.path().iter().map_while(|step| match step {
         serde_path_to_error::Segment::Map { key } => Some(PathStep::Key(key.clone())),
         serde_path_to_error::Segment::Seq { index } => Some(PathStep::Index(*index)),
         serde_path_to_error::Segment::Enum { .. } | serde_path_to_error::Segment::Unknown => None,
@@ -561,48 +574,29 @@ fn invalid(
     LoadError::Invalid {
         section: section.to_owned(),
         path,
-        message: scrub(e.inner().message(), &hidden),
+        message,
         at,
     }
 }
 
-/// Every string anywhere in `value`.
-fn strings(value: &toml::Value, found: &mut Vec<String>) {
-    match value {
-        toml::Value::String(s) => found.push(s.clone()),
-        toml::Value::Table(table) => table.values().for_each(|v| strings(v, found)),
-        toml::Value::Array(array) => array.iter().for_each(|v| strings(v, found)),
-        _ => {}
-    }
-}
-
-/// `message` with each of `values` replaced wherever it is quoted, as serde
-/// quotes a value it rejects: `"value"` or `` `value` ``.
-fn scrub(message: &str, values: &[String]) -> String {
-    let mut message = message.to_owned();
-    for value in values.iter().filter(|v| !v.is_empty()) {
-        message = message
-            .replace(&format!("{value:?}"), "\"…\"")
-            .replace(&format!("`{value}`"), "`…`");
-    }
-    message
-}
-
-/// Deserializes `value`, the whole of `section`, as `T`, naming where any
-/// error is.
-///
-/// Both locations are structural, as in Cargo and axum: `serde_ignored`
-/// reports the path of each key the type ignored, which is an unknown key,
-/// and `serde_path_to_error` reports the path where deserializing failed.
-/// serde's message is carried for display and never parsed.
-fn read<T: DeserializeOwned>(section: &str, value: toml::Value) -> Result<T, LoadError> {
-    let (result, unknown) = read_ignoring::<T>(value.clone());
+/// Reads the section and reports the structural locations of unknown keys
+/// or values the deserializer rejected.
+fn read<T: DeserializeOwned>(
+    section: &str,
+    value: toml::Value,
+    diagnostic: impl FnOnce(&DeserializeError, Option<Hint>) -> (Option<Hint>, String),
+) -> Result<T, LoadError> {
+    let hint = Cell::new(None);
+    let (result, unknown) = read_ignoring::<T>(value, &hint);
     // An unknown key first: a misspelt key also leaves the real one
     // missing, and the misspelling is what to fix.
     if let Some(ignored) = unknown.into_iter().next() {
         return Err(ignored.unknown_in(section));
     }
-    result.map_err(|e| invalid(section, &e, &value))
+    result.map_err(|error| {
+        let (hint, message) = diagnostic(&error, hint.get());
+        invalid(section, &error, hint, message)
+    })
 }
 
 /// One step of a path into a section: a table key or an array index.

@@ -125,10 +125,14 @@ fn the_client_style_loads_its_defaults_given_only_its_required_key() {
 fn the_client_style_without_its_required_key_is_invalid() {
     match load(None).unwrap_err() {
         LoadError::Invalid {
-            section, message, ..
+            section,
+            path,
+            message,
+            ..
         } => {
             assert_eq!(section, "client");
-            assert!(message.contains("runs"), "{message}");
+            assert_eq!(path, ["runs"]);
+            assert_eq!(message, "a required field is missing");
         }
         other => panic!("{other:?}"),
     }

@@ -359,7 +359,7 @@ fn each_rejected_time_limit_is_invalid_listing_the_accepted_forms() {
 }
 
 #[test]
-fn a_missing_nested_field_names_the_table_missing_it() {
+fn a_missing_nested_field_names_the_field_and_its_table() {
     struct Nested;
     config_section! {
         plugin Nested;
@@ -375,13 +375,14 @@ fn a_missing_nested_field_names_the_table_missing_it() {
             section,
             path,
             message,
-            ..
+            at,
         }) => {
             assert_eq!(
                 (section.as_str(), path),
-                ("nested", vec!["inner".to_owned()])
+                ("nested", vec!["inner".to_owned(), "required".to_owned()])
             );
-            assert!(message.contains("required"), "{message}");
+            assert_eq!(message, "a required field is missing");
+            assert_eq!(at.to_string(), "inner");
         }
         other => panic!("{other:?}"),
     }
@@ -482,7 +483,7 @@ fn errors_inside_arrays_and_variants_name_their_path() {
         Err(LoadError::Invalid { section, path, .. }) => {
             assert_eq!(
                 (section.as_str(), dotted(&path).as_str()),
-                ("shapes", "retry.backoff")
+                ("shapes", "retry.backoff.limit")
             );
         }
         other => panic!("{other:?}"),

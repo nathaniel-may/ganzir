@@ -13,7 +13,9 @@ use std::path::Path;
 use ganzir_configurable::{FileChanges, NoLive, SectionSchema};
 use ganzir_run::DriverDefaults;
 
-use super::{Declared, Registration, RegistrationError, Registrations, Snapshot, TypedLoader};
+use super::{
+    Declared, Registration, RegistrationError, Registrations, Sealed, Snapshot, TypedLoader,
+};
 use crate::{DRIVER_SECTION, Document, DriverConfig, LoadError, RejectReason};
 
 /// A watched section registration for constructing live updates when its values change.
@@ -81,7 +83,9 @@ where
 
 impl<P: SectionSchema, U> Registrations for Section<P, U> {
     type Snapshot = Declared<P>;
+}
 
+impl<P: SectionSchema, U> Sealed<Declared<P>> for Section<P, U> {
     fn register(&self, names: &mut BTreeSet<String>) -> Result<(), RegistrationError> {
         self.registration.register(names)
     }
@@ -175,7 +179,9 @@ where
 
 impl<P: SectionSchema<Live = NoLive>, U> Registrations for RestartOnly<P, U> {
     type Snapshot = Declared<P>;
+}
 
+impl<P: SectionSchema<Live = NoLive>, U> Sealed<Declared<P>> for RestartOnly<P, U> {
     fn register(&self, names: &mut BTreeSet<String>) -> Result<(), RegistrationError> {
         self.registration.register(names)
     }
@@ -209,8 +215,9 @@ fn restart_changes<P: SectionSchema, U>(
 
 /// Registrations a [`BoundFile`] routes reloads to.
 ///
-/// A [`Section`], a [`RestartOnly`], or a possibly nested tuple of them
-/// share the same update type.
+/// This trait is sealed. It is implemented by [`Section`], [`RestartOnly`],
+/// and tuples of these types, including nested tuples. Every registration
+/// in a tuple shares the same update type.
 pub trait Routes: Registrations {
     /// The application's update type, built by each live registration's constructor.
     type Update;
