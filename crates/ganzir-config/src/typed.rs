@@ -173,7 +173,7 @@ pub fn plugin<P: SectionSchema + LogicDefinition>() -> Registration<P> {
     plugin_as::<P>(P::name())
 }
 
-/// Registers a section under an application-selected name.
+/// Registers config for a renamed plugin or for the application's own named section.
 ///
 /// Use the same name as [`App::add_plugin_as`](ganzir::App::add_plugin_as)
 /// for a renamed plugin, or name a section that supplies application settings.
@@ -453,9 +453,9 @@ pub struct Snapshot<E, S> {
 }
 
 impl<E: DriverDefaults, S> Snapshot<E, S> {
-    /// Returns driver settings with deadlines in the Ecosystem's duration type.
+    /// Supplies settings for [`Driver::start`](ganzir::Driver::start).
     ///
-    /// Pass the settings to [`Driver::start`](ganzir::Driver::start).
+    /// Deadlines use the Ecosystem's duration type.
     ///
     /// # Panics
     ///

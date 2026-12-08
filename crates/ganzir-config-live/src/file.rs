@@ -79,7 +79,7 @@ pub trait Publish<M: Messages>: Clone + Debug + Eq + 'static {
     fn publish(&self, out: &mut Out<M, FileLogic<Self>>);
 }
 
-/// Pairs config logic with the Adapter that owns the watched file.
+/// Builds a plugin that publishes config Facts for every registration in the Adapter's bound file.
 ///
 /// Pass the pair to [`App::add_plugin`](ganzir::App::add_plugin). The
 /// Adapter handles [`ConfigCommand`] and reports [`FileOutcome<U>`]

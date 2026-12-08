@@ -55,7 +55,7 @@ use ganzir_config::typed::{BoundFile, Routes};
 use ganzir_config_live::{ConfigCommand, FileOutcome};
 use ganzir_ecosystem_sim::{Sim, SimCx, VirtualTime};
 
-/// Schedules reload Outcomes for scripted edits to one config file.
+/// Schedules reload Outcomes for scripted config edits on the simulation's virtual timeline.
 ///
 /// On [`ConfigCommand::Watch`], compares revisions in timestamp order
 /// against the latest accepted revision. Equal timestamps keep input

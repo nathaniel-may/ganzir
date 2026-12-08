@@ -107,9 +107,8 @@ impl Serialize for FieldPath {
     }
 }
 
-/// Identifies why a reload was rejected, with structural locations when available.
+/// Explains a rejected reload in the config plugin's `ConfigRejected` Fact.
 ///
-/// The config plugin sends this reason in its `ConfigRejected` Fact.
 /// Locations can include line and column numbers, section names, table keys
 /// and array indices. Values, command output and deserializer messages are
 /// omitted. Report a startup load error separately when the operator needs

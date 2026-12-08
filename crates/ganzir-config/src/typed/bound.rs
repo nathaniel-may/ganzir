@@ -16,7 +16,7 @@ use ganzir_run::DriverDefaults;
 use super::{Declared, Registration, RegistrationError, Registrations, Snapshot, TypedLoader};
 use crate::{DRIVER_SECTION, Document, DriverConfig, LoadError, RejectReason};
 
-/// Associates a watched section with its typed live update constructor.
+/// A watched section registration for constructing live updates when its values change.
 ///
 /// Create one with [`section`] and pass it to [`TypedLoader::new`].
 pub struct Section<P: SectionSchema, U> {
@@ -399,7 +399,7 @@ impl<E, R: Routes> Startup<E, R> {
     }
 }
 
-/// Compares complete config revisions against the last accepted revision.
+/// Compares config revisions to report live updates and keys that take effect on restart.
 ///
 /// Only a successful [`Startup::assemble`] returns one, holding the startup
 /// revision as its first baseline. An adapter can move it to a watcher thread

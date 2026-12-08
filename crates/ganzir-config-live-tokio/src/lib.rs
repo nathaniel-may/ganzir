@@ -1,4 +1,4 @@
-//! Watches the application's config file for changes in a Tokio runtime.
+//! Reloads the application's config when the watched file changes in a Tokio runtime.
 //!
 //! Give [`FileWatcher::new`] the startup file's path and its assembled
 //! revision, then pair it with [`file_plugin`](ganzir_config_live::file_plugin).

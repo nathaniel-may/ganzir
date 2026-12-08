@@ -20,7 +20,7 @@ const UNITS: [(&str, u64); 5] = [
     ("millisecond", 1),
 ];
 
-/// Represents a finite timeout in milliseconds or a wait with no limit.
+/// Specifies a waiting limit, such as a Lifecycle phase deadline or plugin Request timeout.
 ///
 /// A config file writes it as a length with a spelled-out unit, or
 /// `"none"`, as Cargo writes its durations:
@@ -81,7 +81,10 @@ pub enum TimeLimit {
 }
 
 impl TimeLimit {
-    /// Creates a limit in milliseconds, using [`TimeLimit::None`] for an absent duration.
+    /// Builds a time limit from optional milliseconds, such as an Ecosystem's default deadline.
+    ///
+    /// The `DriverDefaults` trait in `ganzir-run` uses this form. An absent
+    /// duration gives [`TimeLimit::None`].
     pub fn from_millis(ms: Option<u64>) -> Self {
         match ms {
             Some(ms) => Self::After(ms),
