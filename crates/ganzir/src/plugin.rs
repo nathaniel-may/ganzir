@@ -36,39 +36,41 @@ use crate::roster::PluginLabel;
 ///     type Outcome = Infallible;
 /// }
 /// ```
-///
-/// The same logic with its name compiles:
-///
-/// ```
-/// use std::borrow::Cow;
-/// use core::convert::Infallible;
-/// use ganzir::LogicDefinition;
-/// pub struct Named;
-/// impl LogicDefinition for Named {
-///     type Command = Infallible;
-///     type Outcome = Infallible;
-///     fn name() -> Cow<'static, str> {
-///         "named".into()
-///     }
-/// }
-/// ```
 // design-basis:adapters-keyed-on-ecosystem
 pub trait LogicDefinition: Sized {
-    /// The plugin's name: the label it has in config, logs and the kernel's
-    /// reports.
+    /// Labels the plugin in config, logs and the kernel's reports.
     ///
-    /// Required, with no default, because consumers such as a config loader
-    /// key on it. An application can give the plugin another with
-    /// [`App::add_plugin_as`](crate::App::add_plugin_as).
+    /// Choose a specific kebab-case name such as `timed-work`. The first-party
+    /// config loader rejects two plugins claiming the same section. An application
+    /// can give either plugin a different name with
+    /// [`App::add_plugin_as`](crate::App::add_plugin_as) and use the same name
+    /// when registering its section with the loader.
     ///
-    /// The kernel guarantees nothing about it: any string is a name, and two
-    /// plugins in one application may share one. The plugin's position is what
-    /// identifies it, so the kernel's reports and the
-    /// [`Roster`](crate::Roster) a Witness gets print a
-    /// [`PluginLabel`](crate::PluginLabel), with the position and type path
-    /// beside the name. A consumer that needs more, such as a config loader
-    /// refusing two plugins that claim one section, checks it itself.
-    /// Choose a specific name, so an application rarely needs to rename yours.
+    /// The kernel accepts any string and allows duplicate names. It
+    /// identifies plugins by position. Its reports and the
+    /// [`Roster`](crate::Roster) a Witness receives use a
+    /// [`PluginLabel`](crate::PluginLabel) with the position, name and type path.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::borrow::Cow;
+    /// use std::convert::Infallible;
+    /// use ganzir::LogicDefinition;
+    ///
+    /// struct TimedWork;
+    ///
+    /// impl LogicDefinition for TimedWork {
+    ///     type Command = Infallible;
+    ///     type Outcome = Infallible;
+    ///
+    ///     fn name() -> Cow<'static, str> {
+    ///         "timed-work".into()
+    ///     }
+    /// }
+    ///
+    /// assert_eq!(TimedWork::name(), "timed-work");
+    /// ```
     // design-basis:plugin-names, design-basis:admission
     fn name() -> Cow<'static, str>;
     /// What this logic asks its adapter to do. `Debug` because Witnesses see

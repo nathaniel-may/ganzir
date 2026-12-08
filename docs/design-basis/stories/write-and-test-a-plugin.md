@@ -7,7 +7,7 @@ evidence: []
 
 # Write and test a plugin
 
-A library author writes a plugin's logic against the kernel's promises alone and tests it without a running application: Preflight and determinism in one line each, and single handlers driven directly.
+A plugin author works on a plugin for their own application or for other applications to import. They write its logic against the kernel's promises alone and test it without a running application: Preflight and determinism in one line each, and single handlers driven directly.
 
 ## Scope
 

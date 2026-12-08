@@ -10,6 +10,7 @@ ganzir = { path = "../../crates/ganzir" }
 ganzir-ecosystem-sim = { path = "../../crates/ganzir-ecosystem-sim" }
 ganzir-ecosystem-tokio = { path = "../../crates/ganzir-ecosystem-tokio" }
 ganzir-macros = { path = "../../crates/ganzir-macros" }
+ganzir-requests = { path = "../../crates/ganzir-requests" }
 ganzir-run = { path = "../../crates/ganzir-run", features = ["random"] }
 ganzir-signal = { path = "../../crates/ganzir-signal" }
 ganzir-signal-sim = { path = "../../crates/ganzir-signal-sim" }

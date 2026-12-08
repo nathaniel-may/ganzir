@@ -74,22 +74,14 @@ Run `cargo test`. To see what the test catches, remove `out.send(ShutdownRequest
 
 ### Quickstart
 
-[The Quickstart example](examples/quickstart/src/lib.rs) finishes three timed work items on Tokio, with the same Logic tested in seeded simulation.
+[The Quickstart example](examples/quickstart/src/lib.rs) on the default branch runs three timed work items on Tokio, showing how to cancel a Request, answer through `OpenRequests`, and publish progress as a Fact. If you press Ctrl+C during a work item, a Hold keeps Stopping open while the provider drains that work, then the instance prints `exited cleanly`.
 
 ```sh
-git clone --branch v0.1.0 https://github.com/nathaniel-may/ganzir
+git clone https://github.com/nathaniel-may/ganzir
 cd ganzir
 cargo run -p quickstart
+cargo test -p quickstart
 ```
-
-After about four seconds the run prints:
-
-```text
-exited cleanly
-```
-
-Press Ctrl+C during a run to finish the active item and stop cleanly.
-Run `cargo test -p quickstart` to check Preflight, determinism, and clean exit on Tokio and in seeded simulation.
 
 ## Change one rule and see the test catch it
 

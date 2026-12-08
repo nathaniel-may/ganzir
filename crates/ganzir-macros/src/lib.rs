@@ -119,13 +119,19 @@ macro_rules! outcome {
     )+};
 }
 
-/// Declares a trait naming the Message types a plugin uses, as one bound on
-/// the application's enum.
+/// Declares a bound on the application's enum for the Message types a plugin uses.
 ///
 /// The trait is implemented by every message enum that has all of them, and
 /// the kernel's own Messages, Lifecycle and cancellation, which every enum
-/// has. Attributes, including doc
-/// comments, are passed on to the trait.
+/// has. Attributes, including doc comments, are passed on to the trait.
+///
+/// Adding a Message type to a published plugin's bound is a breaking change
+/// for applications that must add it to their [`messages!`] declaration.
+///
+/// # Examples
+///
+/// When a plugin that uses `Ping` adds `Reset`, its application's Message
+/// enum must contain both types to satisfy the new bound.
 ///
 /// ```
 /// use core::convert::Infallible;
@@ -133,10 +139,12 @@ macro_rules! outcome {
 ///
 /// #[derive(Debug, Clone, PartialEq, Eq)]
 /// pub struct Ping;
-/// ganzir_macros::fact!(Ping);
+/// #[derive(Debug, Clone, PartialEq, Eq)]
+/// pub struct Reset;
+/// ganzir_macros::fact!(Ping, Reset);
 /// ganzir_macros::uses!(
 ///     /// Every message enum a `PingReader` can join.
-///     pub trait PingReaderMessages: Ping
+///     pub trait PingReaderMessages: Ping, Reset
 /// );
 ///
 /// pub struct PingReader;
@@ -149,9 +157,14 @@ macro_rules! outcome {
 /// }
 /// impl<M: PingReaderMessages> Logic<M> for PingReader {
 ///     fn wire(w: &mut Wiring<Self, M>) {
-///         w.on(|_: &mut Self, _: &Ping, _: &mut Out<M, Self>| {});
+///         w.on(|_: &mut Self, _: &Ping, _: &mut Out<M, Self>| {})
+///             .on(|_: &mut Self, _: &Reset, _: &mut Out<M, Self>| {});
 ///     }
 /// }
+///
+/// ganzir_macros::messages! { pub enum Msg { Ping(Ping), Reset(Reset) } }
+/// # fn accepts_reader<L: Logic<Msg>>(_: L) {}
+/// # accepts_reader(PingReader);
 /// ```
 #[macro_export]
 macro_rules! uses {

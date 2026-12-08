@@ -768,6 +768,7 @@ dependencies = [
  "ganzir-ecosystem-sim",
  "ganzir-ecosystem-tokio",
  "ganzir-macros",
+ "ganzir-requests",
  "ganzir-run",
  "ganzir-signal",
  "ganzir-signal-sim",

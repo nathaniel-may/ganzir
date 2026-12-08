@@ -6,45 +6,30 @@ use core::fmt;
 
 use ganzir::{Contains, LogicDefinition, Messages, Out, Reply, Request, RequestId};
 
-/// A provider's table of the Requests of type `R` it has received and not
-/// yet answered or [stopped](Out::stopped), each with the provider's own
-/// state `T` for it, in id order.
+/// Tracks a provider's open Requests of type `R` with their state `T`.
 ///
-/// The kernel keeps no list of a provider's open Requests: the provider
-/// sees every Request it receives and every answer it sends, so it can keep
-/// the list itself. Erlang's `gen_server` works the same way: a server that
-/// answers later keeps the caller's
-/// [`From`](https://www.erlang.org/doc/apps/stdlib/gen_server.html#c:handle_call/3)
-/// tag and calls `reply(From, Reply)`, and Akka actors keep the
-/// [`sender`](https://doc.akka.io/libraries/akka-core/current/actors.html#reply-to-messages)
-/// to answer. Neither runtime tracks open requests for the server.
+/// Record each Request with [`insert`](Self::insert). Use
+/// [`respond`](Self::respond) to send its Response or [`stopped`](Self::stopped)
+/// to report confirmed cleanup after its cancel handler runs or during
+/// [Stopping](ganzir::Stopping). Each operation removes the entry as it
+/// answers. [`respond_all`](Self::respond_all) and
+/// [`stopped_all`](Self::stopped_all) answer the remaining entries in
+/// Request id order.
 ///
-/// Insert each Request in its handler with [`insert`](Self::insert), and
-/// answer it with [`respond`](Self::respond) or report it stopped with
-/// [`stopped`](Self::stopped). Both remove the entry as they answer it, so
-/// a Request answered through the table is answered once, and
-/// [`respond_all`](Self::respond_all) and [`stopped_all`](Self::stopped_all)
-/// answer only what is still open.
+/// Answering an inserted Request directly with [`Out::respond`] or
+/// [`Out::stopped`] leaves the entry open in this table. If you later answer
+/// that entry through the table, the instance stops with
+/// [`Miswired::AnsweredTwice`](ganzir::Miswired::AnsweredTwice). You can use
+/// `Out::respond` for an immediate Response and skip inserting that Request.
 ///
-/// **For a Request you put in the table, answer through the table, never
-/// with [`Out::respond`] or [`Out::stopped`] directly.** A Request answered
-/// directly stays in the table, so a later `respond_all` answers it a second
-/// time, and the kernel stops the instance with
-/// [`Miswired::AnsweredTwice`](ganzir::Miswired::AnsweredTwice). The
-/// mistake is loud, never silent. A Request answered at once, without ever
-/// being inserted, is answered with `Out::respond` as usual.
-///
-/// Backed by a `BTreeMap`, so iteration is deterministic. Ids
-/// count up in the order the kernel issued them, so id order is the order
-/// the Requests were sent.
+/// Entries iterate in the order their Request ids were issued.
 ///
 /// # Examples
 ///
-/// A provider that keeps each Job open until its adapter reports back, and
-/// reports the ones still open stopped on Stopping, which is valid without a
-/// Cancel. Its adapter here has nothing to clean up; one that
-/// must confirm a stop places a Hold and reports each Job as it is
-/// confirmed.
+/// This provider records every Job, responds when its Adapter reports
+/// completion, and stops the remaining Jobs on Stopping. If an Adapter needs
+/// to finish cleanup first, place a [Hold](Out::hold) and report each Job
+/// stopped once cleanup is confirmed.
 ///
 /// ```
 /// use ganzir::{Canceled, Logic, LogicDefinition, Out, Reply, Stopping, Wiring};
@@ -56,7 +41,7 @@ use ganzir::{Contains, LogicDefinition, Messages, Out, Reply, Request, RequestId
 /// #[derive(Debug, Clone, PartialEq, Eq)]
 /// pub struct JobDone;
 /// ganzir_macros::request!(Job => JobDone);
-/// /// What the adapter reports: the Job it ran.
+/// /// The Job the Adapter completed.
 /// #[derive(Debug, Clone, PartialEq, Eq)]
 /// pub struct Ran(pub Reply<Job>);
 /// ganzir_macros::outcome!(Ran);
@@ -64,7 +49,6 @@ use ganzir::{Contains, LogicDefinition, Messages, Out, Reply, Request, RequestId
 ///
 /// #[derive(Default)]
 /// pub struct Worker {
-///     /// Each open Job, with how many steps it takes.
 ///     jobs: OpenRequests<Job, u32>,
 /// }
 /// impl LogicDefinition for Worker {
@@ -85,7 +69,6 @@ use ganzir::{Contains, LogicDefinition, Messages, Out, Reply, Request, RequestId
 ///         out.command(reply);
 ///     }
 ///     fn on_ran(&mut self, r: &Ran, out: &mut Out<Msg, Self>) {
-///         // Through the table: a Job already answered is not answered again.
 ///         self.jobs.respond(out, r.0.id(), JobDone);
 ///     }
 ///     fn on_stopping(&mut self, _: &Stopping, out: &mut Out<Msg, Self>) {
@@ -95,18 +78,22 @@ use ganzir::{Contains, LogicDefinition, Messages, Out, Reply, Request, RequestId
 ///
 /// let mut seed = Seed::<Msg>::new();
 /// let mut worker = Worker::default();
-/// let first = seed.deliver(&mut worker, Msg::Job(Job { steps: 2 })).expect("wired");
-/// let [a] = *first.commands() else { panic!() };
-/// let second = seed.deliver(&mut worker, Msg::Job(Job { steps: 3 })).expect("wired");
-/// let [b] = *second.commands() else { panic!() };
+/// let first = seed.deliver(&mut worker, Msg::Job(Job { steps: 2 })).ok_or("Job not wired")?;
+/// let a = *first.commands().first().ok_or("Job not commanded")?;
+/// let second = seed.deliver(&mut worker, Msg::Job(Job { steps: 3 })).ok_or("Job not wired")?;
+/// let b = *second.commands().first().ok_or("Job not commanded")?;
 /// assert_eq!(worker.jobs.len(), 2);
 ///
-/// // The first Job finishes, then the application stops: each Job is answered once.
-/// let out = seed.deliver(&mut worker, Msg::Ran(Ran(a))).expect("wired");
+/// let out = seed.deliver(&mut worker, Msg::Ran(Ran(a))).ok_or("Ran not wired")?;
 /// assert_eq!(out.sent().collect::<Vec<_>>(), [&Msg::JobDone(JobDone)]);
-/// let out = seed.deliver(&mut worker, Msg::Stopping(Stopping)).expect("wired");
+/// let out = seed.deliver(&mut worker, Msg::Stopping(Stopping)).ok_or("Stopping not wired")?;
 /// assert_eq!(out.stops::<Job>().collect::<Vec<_>>(), [(b, Canceled::Stopped)]);
 /// assert!(worker.jobs.is_empty());
+///
+/// // A completion arriving after the stop cannot answer the Job again.
+/// let out = seed.deliver(&mut worker, Msg::Ran(Ran(b))).ok_or("Ran not wired")?;
+/// assert_eq!(out.sent().count(), 0);
+/// # Ok::<(), &str>(())
 /// ```
 // design-basis:pure-logic, design-basis:request-lifecycle
 pub struct OpenRequests<R: Request, T = ()> {
