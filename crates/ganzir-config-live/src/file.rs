@@ -13,7 +13,11 @@ use ganzir_configurable::FileChanges;
 
 use crate::{ConfigCommand, ConfigRejected, RejectReason, TakesEffectOnRestart};
 
-/// The result of reloading one revision of the config file.
+/// Carries an Adapter's reload result to the config plugin.
+///
+/// When the plugin is watching, an accepted revision clears rejection
+/// suppression and publishes its changes. A rejected revision can yield
+/// [`ConfigRejected`] without changing the effective config.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct FileOutcome<U>(
@@ -29,12 +33,57 @@ impl<U: Clone + Debug + Eq + 'static> Message for FileOutcome<U> {
 impl<U: Clone + Debug + Eq + 'static> Outcome for FileOutcome<U> {}
 
 /// Dispatches each variant of an application's update enum to its typed live Fact.
+///
+/// # Examples
+///
+/// Forward the update to the plugin instances that handle its Fact.
+///
+/// ```
+/// use ganzir::Out;
+/// use ganzir_config_live::{FileLogic, LiveConfig, Publish};
+/// # use ganzir_config_live::{ConfigRejected, FileOutcome, TakesEffectOnRestart};
+/// # use ganzir_configurable::{Configurable, LiveConfigurable};
+/// # #[derive(Debug)]
+/// # struct Mirror;
+/// # impl Configurable for Mirror { type Config = (); }
+/// # impl LiveConfigurable for Mirror { type Live = bool; }
+/// # ganzir_macros::messages! {
+/// #     enum Msg {
+/// #         Live(LiveConfig<Mirror>),
+/// #         File(FileOutcome<Update>),
+/// #         Rejected(ConfigRejected),
+/// #         Restart(TakesEffectOnRestart),
+/// #     }
+/// # }
+///
+/// #[derive(Clone, Debug, PartialEq, Eq)]
+/// enum Update {
+///     Mirror(LiveConfig<Mirror>),
+/// }
+///
+/// impl Publish<Msg> for Update {
+///     fn publish(&self, out: &mut Out<Msg, FileLogic<Self>>) {
+///         match self {
+///             Self::Mirror(fact) => out.send(fact.clone()),
+///         }
+///     }
+/// }
+///
+/// let _update = Update::Mirror(LiveConfig { section: "mirror".into(), values: true });
+/// ```
 pub trait Publish<M: Messages>: Clone + Debug + Eq + 'static {
-    /// Emits the typed Fact for this update with its registered section name.
+    /// Sends the update's typed Fact with the registered section name.
+    ///
+    /// Carry the full live values supplied by the registration so a
+    /// receiver can replace its values after checking the section name.
     fn publish(&self, out: &mut Out<M, FileLogic<Self>>);
 }
 
-/// Adds the config plugin for all registrations in the adapter's bound file.
+/// Builds a plugin that publishes config Facts for every registration in the Adapter's bound file.
+///
+/// Pass the pair to [`App::add_plugin`](ganzir::App::add_plugin). The
+/// Adapter handles [`ConfigCommand`] and reports [`FileOutcome<U>`]
+/// while the logic sends the registered Facts.
 pub fn file_plugin<U, A>(adapter: A) -> (FileLogic<U>, A)
 where
     U: Clone + Debug + Eq + 'static,
@@ -43,7 +92,10 @@ where
     (FileLogic::default(), adapter)
 }
 
-/// The config plugin that serves every registration from one file watcher.
+/// Sends config Facts for revisions reported by one file watcher.
+///
+/// Use [`file_plugin`] to pair this logic with its Adapter. The plugin
+/// processes Outcomes from [`Started`] until [`Stopping`].
 #[derive(Debug)]
 pub struct FileLogic<U> {
     watching: bool,

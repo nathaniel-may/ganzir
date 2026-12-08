@@ -22,7 +22,7 @@ impl SectionName {
         Self(String::from(key))
     }
 
-    /// The section's name.
+    /// Borrows the section name as it appeared in the config file.
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -35,6 +35,11 @@ impl fmt::Display for SectionName {
 }
 
 impl Serialize for SectionName {
+    /// Encodes the section name as a string.
+    ///
+    /// # Errors
+    ///
+    /// Returns the serializer's error if it cannot encode the value.
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(&self.0)
     }
@@ -53,8 +58,10 @@ pub enum PathStep {
     Index(usize),
 }
 
-/// Where in a section something is: its table keys and array indices,
-/// dotted. Empty for the section itself.
+/// Locates a field within a section using table keys and array indices.
+///
+/// Display joins the path components with dots. An empty path refers to the
+/// section itself.
 #[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct FieldPath(Vec<PathStep>);
 
@@ -68,7 +75,7 @@ impl FieldPath {
         Self(steps.into_iter().collect())
     }
 
-    /// Whether it names the section itself.
+    /// Returns whether the path refers to the section itself.
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
@@ -90,35 +97,36 @@ impl fmt::Display for FieldPath {
 }
 
 impl Serialize for FieldPath {
+    /// Encodes the displayed dotted path as a string.
+    ///
+    /// # Errors
+    ///
+    /// Returns the serializer's error if it cannot encode the path.
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.collect_str(self)
     }
 }
 
-/// Why a config file was rejected, as the config plugin's `ConfigRejected`
-/// Fact carries it.
+/// Explains a rejected reload in the config plugin's `ConfigRejected` Fact.
 ///
-/// It holds only locations: line and column numbers, and the file's
-/// structural names, its section names, table keys and array indices. It
-/// never holds a value from the file, a command's output or a
-/// deserializer's message, which could quote a pasted secret into the
-/// queue (design-basis:plugins-are-trusted). Its wording is fixed, in its
-/// `Display`. The operator sees serde's own message when the application next
-/// starts with the file.
+/// Locations can include line and column numbers, section names, table keys
+/// and array indices. Values, command output and deserializer messages are
+/// omitted. Report a startup load error separately when the operator needs
+/// the full diagnostic.
 ///
-/// A registration error cannot appear as a reload rejection.
-///
-/// ```compile_fail
-/// use ganzir_configurable::RejectReason::NotLive;
-/// ```
+/// # Examples
 ///
 /// ```
-/// use ganzir_configurable::RejectReason::UnknownKey;
+/// use ganzir_configurable::RejectReason;
+///
+/// let reason = RejectReason::Parse { line: Some(3), column: Some(5) };
+/// assert!(matches!(reason, RejectReason::Parse { line: Some(3), .. }));
 /// ```
+// design-basis:plugins-are-trusted
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[non_exhaustive]
 pub enum RejectReason {
-    /// The file exists but could not be read.
+    /// The config file could not be read.
     Unreadable,
     /// The file is not valid TOML.
     Parse {

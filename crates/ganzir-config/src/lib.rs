@@ -1,68 +1,31 @@
-//! Loads an application's optional TOML config once, in `main` (design-basis:ganzir-config/config-file).
+//! Loads typed bootstrap config from an optional TOML file.
 //!
-//! An application can start without a config file when all registered fields
-//! have defaults. An optional file supplies overrides and required fields. `main` names the plugins
-//! that take config with a [`typed::TypedLoader`], loads the file, passes each plugin
-//! its typed section through its constructor, and passes the loaded
-//! [`typed::Snapshot`] to the runtime, which gives it to its Witness, so the Witness
-//! records what ran (design-basis:instance-id).
+//! In `main`, register the plugin sections with [`typed::TypedLoader`],
+//! then load a [`typed::Snapshot`]. Pass each plugin its section through
+//! its constructor and give the runtime the snapshot for its Witness.
+//! Missing fields use declared defaults. Missing required fields, unknown
+//! sections or keys, and invalid values produce a [`LoadError`].
 //!
-//! The file has one `[section]` per plugin, named by its plugin name
-//! (`LogicDefinition::name()`, design-basis:plugin-names) or by the name `main` gave it,
-//! plus `[driver]` for the driver's settings.
-//! Keys are kebab-case, as in Cargo:
+//! The file uses one named TOML table per section and reserves [`DRIVER_SECTION`]
+//! for the driver's settings. Use the same section name at registration
+//! and when constructing the plugin.
 //!
-//! ```toml
-//! [driver]
-//! quantum = 4
-//! stopping-deadline = "25 seconds"
-//! starting-deadline = "none"
+//! For live reloads, load with [`typed::TypedLoader::start`]. Use
+//! [`typed::Startup::assemble`] to build the Adapters from the startup
+//! snapshot. Give the resulting [`typed::BoundFile`] to the file watcher.
+//! Each [`reload`](typed::BoundFile::reload) compares a complete revision
+//! against the last one accepted and reports changed live values and
+//! restart-only key locations in [`FileChanges`].
 //!
-//! [github-upstream]
-//! repository = "octo/upstream"
-//! ```
+//! # Examples
 //!
-//! Defaults are applied while loading, so the [`typed::Snapshot`] holds only the
-//! values that will run, and nothing downstream knows which were defaults.
-//! Every problem with the file is a [`LoadError`], never a panic.
-//!
-//! # The stages: read, parse, assemble, run
-//!
-//! The typed loader takes the file through four stages, each returning a
-//! type that rules out what it checked (design-basis:ganzir-config/config-file):
-//!
-//! 1. **Read.** [`Document::read`] reads one revision of the file, once.
-//!    Every later stage works from that one revision, so two reads can't be
-//!    combined.
-//! 2. **Parse.** [`typed::TypedLoader`] checks the registrations before any
-//!    file is read, then parses the revision into a typed
-//!    [`typed::Snapshot`] of every declared section, defaults applied.
-//!    An unknown section or key, or an invalid value, is a [`LoadError`].
-//! 3. **Assemble.** [`typed::TypedLoader::start`] loads the startup
-//!    revision, and [`typed::Startup::assemble`] hands its snapshot, the
-//!    restart-only values included, to `main`'s one assembly step. That is
-//!    where `main` resolves each [`SecretRef`] and [`Derived<T>`](Derived)
-//!    its adapters need and builds them. A failed resolve fails assembly,
-//!    so the application never starts. Only a successful assembly returns the
-//!    [`typed::BoundFile`]: the one reloader, holding the startup revision
-//!    as its baseline and the registrations it routes to.
-//! 4. **Run.** [`typed::BoundFile::reload`] parses each new revision whole,
-//!    restart-only values included, and compares it with the baseline by
-//!    the typed values' own `Eq`. It returns [`FileChanges`]: one update
-//!    per registration whose `Live` values changed, built by that
-//!    registration's constructor, and the location of each restart-only
-//!    key that changed. A rejected revision gives a location-only
-//!    [`RejectReason`] and keeps the baseline. A reload runs no command and
-//!    returns no restart-only value.
-//!
-//! Live or restart-only is decided per top-level key, as the section
-//! declares it. A `Live` type holding a [`SecretRef`] compiles, and is a
-//! mistake: nothing inspects field types to find one.
+//! Load a startup revision from memory, apply the defaults, and compare a
+//! later revision. The command reference stays unresolved during both loads.
 //!
 //! ```
 //! use ganzir_config::config_section;
 //! use ganzir_config::typed::{TypedLoader, section};
-//! use ganzir_config::{Document, ResolveSecret, SecretRef, TimeLimit};
+//! use ganzir_config::{Document, SecretRef, TimeLimit};
 //! use ganzir_ecosystem_sim::Sim;
 //!
 //! pub struct Github;
@@ -89,29 +52,27 @@
 //!     Github(String, GithubLive),
 //! }
 //!
-//! // Parse: the registrations are checked first, then one revision loads.
 //! let startup = TypedLoader::<Sim, _>::new(section::<Github, _>("github", Update::Github))?
 //!     .start_document(Document::parse(Some(
-//!         "[github]\ntoken = { secret = 'echo ghp_example' }\npoll = '60 seconds'\n",
+//!         "[github]\ntoken = { secret = 'printenv GH_TOKEN' }\n",
 //!     ))?)?;
 //!
-//! // Assemble: resolve the secret where the adapter is built. A failure
-//! // here means no bound file and no application.
-//! let (token, mut file) = startup.assemble(|snapshot| {
+//! let ((command, poll), mut file) = startup.assemble(|snapshot| {
 //!     let github = snapshot.sections();
-//!     github.config.token.resolve::<String>()
+//!     Ok::<_, std::convert::Infallible>((github.config.token.command().to_owned(), github.live.poll))
 //! })?;
-//! assert_eq!(token.expose_secret(), "ghp_example");
+//! assert_eq!(command, "printenv GH_TOKEN");
+//! assert_eq!(poll, TimeLimit::After(60_000));
 //!
-//! // Run: a new spelling of the same value is no change.
+//! // The explicit duration matches the loaded default.
 //! let changes = file.reload(Document::parse(Some(
-//!     "[github]\ntoken = { secret = 'echo ghp_example' }\npoll = '1 minute'\n",
+//!     "[github]\ntoken = { secret = 'printenv GH_TOKEN' }\npoll = '1 minute'\n",
 //! )));
 //! assert!(changes.is_ok_and(|changes| changes.is_empty()));
 //!
 //! // A live edit is one typed update; a changed reference is a location.
 //! let changes = file.reload(Document::parse(Some(
-//!     "[github]\ntoken = { secret = 'echo ghp_rotated' }\npoll = '5 seconds'\n",
+//!     "[github]\ntoken = { secret = 'printenv ROTATED_GH_TOKEN' }\npoll = '5 seconds'\n",
 //! )))
 //! .map_err(|reason| reason.to_string())?;
 //! assert_eq!(
@@ -148,9 +109,8 @@
 //!
 //! # Secrets
 //!
-//! Use a secret reference for a credential supplied by a command
-//! (design-basis:ganzir-config/secrets-from-commands). The loaded snapshot records the
-//! command text as supplied. Keep sensitive literals in the referenced source.
+//! Use a secret reference for a credential supplied by a command.
+//! The loaded snapshot records the command text verbatim. Keep sensitive literals in the referenced source.
 //!
 //! ```toml
 //! [github]
@@ -196,15 +156,8 @@
 //! When watching a file, use [`typed::section`] for live config and
 //! [`typed::restart_only`] for sections declared without live keys.
 //!
-//! The per-plugin loader has been removed.
-//!
-//! ```compile_fail
-//! use ganzir_config::Loader;
-//! ```
-//!
-//! ```
-//! use ganzir_config::typed::TypedLoader;
-//! ```
+// design-basis:ganzir-config/config-file, design-basis:ganzir-config/secrets-from-commands
+// design-basis:instance-id, design-basis:plugin-names
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 #![deny(dead_code)]
@@ -268,6 +221,16 @@ impl Document {
 
     /// Parses TOML in memory, using an empty document when `text` is `None`.
     ///
+    /// # Examples
+    ///
+    /// ```
+    /// use ganzir_config::Document;
+    ///
+    /// let doc = Document::parse(Some("[driver]\nquantum = 4"))?;
+    /// assert_eq!(doc.table()["driver"]["quantum"].as_integer(), Some(4));
+    /// # Ok::<(), ganzir_config::LoadError>(())
+    /// ```
+    ///
     /// # Errors
     ///
     /// Returns [`LoadError::Parse`] if the text is invalid TOML.
@@ -284,20 +247,22 @@ impl Document {
     }
 }
 
-/// Why a config file could not be loaded.
+/// Identifies why the bootstrap config could not be loaded.
 ///
-/// Its `Display` names the section and the key, so `main` can report it
-/// and exit. An unknown section or key is data. A missing field or an
-/// invalid value carries its section, the path as far as it is known, and
-/// serde's own message, which names the key; the loader never parses that
-/// message, since serde does not guarantee its wording (design-basis:ganzir-config/config-file). A string
-/// value it quotes from the file is scrubbed, and a parse error leaves out
-/// the line itself.
+/// Use the variant and its location fields for programmatic handling.
+/// Display includes the diagnostic for the operator. For a reload Fact,
+/// use [`reject_reason`](Self::reject_reason) to retain the structural
+/// location while omitting values and deserializer messages.
 ///
-/// It is for the operator. A reload's rejection, which becomes a Fact,
-/// carries [`reject_reason`](Self::reject_reason) instead. That keeps the
-/// file's structural names, its section names, table keys and array
-/// indices, and omits every value and deserializer message.
+/// # Examples
+///
+/// ```
+/// use ganzir_config::{Document, LoadError};
+///
+/// let result = Document::parse(Some("[server"));
+/// assert!(matches!(result, Err(LoadError::Parse { line: Some(1), .. })));
+/// ```
+// design-basis:ganzir-config/config-file
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum LoadError {
@@ -333,8 +298,9 @@ pub enum LoadError {
         /// is never read, so the path ends at the table missing it.
         path: Vec<String>,
         /// serde's description of the failure, which names the key. It is
-        /// for people: the loader shows it and never parses it. Each string
-        /// value it quotes from the failing value is replaced with `…`.
+        /// for operators. The loader attempts to redact quoted string
+        /// values from the failing input. The diagnostic can still contain
+        /// input from a custom deserializer.
         /// `path` is for the operator; `at` below is what a reload's
         /// rejection carries.
         message: String,
@@ -441,15 +407,15 @@ impl std::error::Error for LoadError {
 /// and otherwise the Ecosystem's default, from its
 /// [`DriverDefaults`].
 ///
-/// [`typed::Snapshot::driver`] converts it to the `DriverSettings` that
-/// `Driver::start` takes.
+/// [`typed::Snapshot::driver`] converts it to [`DriverSettings`] for
+/// [`Driver::start`](ganzir::Driver::start).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DriverConfig {
     /// How many Messages a flow delivers in its turn of a round.
     pub quantum: NonZeroU32,
-    /// How long Starting may last.
+    /// How long Starting may last, set by the `starting-deadline` TOML key.
     pub starting_deadline: TimeLimit,
-    /// How long Stopping may last.
+    /// How long Stopping may last, set by the `stopping-deadline` TOML key.
     pub stopping_deadline: TimeLimit,
 }
 

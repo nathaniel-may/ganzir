@@ -20,8 +20,7 @@ const UNITS: [(&str, u64); 5] = [
     ("millisecond", 1),
 ];
 
-/// A length of time, or none: how long something may take before it is
-/// cut off, such as a phase deadline or a plugin's request timeout.
+/// Specifies a waiting limit, such as a Lifecycle phase deadline or plugin Request timeout.
 ///
 /// A config file writes it as a length with a spelled-out unit, or
 /// `"none"`, as Cargo writes its durations:
@@ -76,14 +75,16 @@ pub enum TimeLimit {
     /// Cut off after this many milliseconds.
     After(u64),
     /// No limit: wait as long as it takes. For a phase deadline, the phase
-    /// waits as long as Holds remain (design-basis:holds-gate-phases).
+    /// waits as long as Holds remain.
+    // design-basis:holds-gate-phases
     None,
 }
 
 impl TimeLimit {
-    /// The time limit for optional milliseconds, as an Ecosystem's
-    /// `DriverDefaults` (`ganzir-run`) state its default deadlines:
-    /// `Some(ms)` is [`After`](Self::After), `None` is [`None`](Self::None).
+    /// Builds a time limit from optional milliseconds, such as an Ecosystem's default deadline.
+    ///
+    /// The `DriverDefaults` trait in `ganzir-run` uses this form. An absent
+    /// duration gives [`TimeLimit::None`].
     pub fn from_millis(ms: Option<u64>) -> Self {
         match ms {
             Some(ms) => Self::After(ms),
@@ -91,7 +92,7 @@ impl TimeLimit {
         }
     }
 
-    /// The time limit as optional milliseconds, the inverse of
+    /// Returns the finite duration in milliseconds, reversing
     /// [`from_millis`](Self::from_millis).
     pub fn millis(self) -> Option<u64> {
         match self {
@@ -152,6 +153,12 @@ impl core::error::Error for InvalidTimeLimit {}
 impl core::str::FromStr for TimeLimit {
     type Err = InvalidTimeLimit;
 
+    /// Parses a duration with a spelled-out unit or the exact string `"none"`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`InvalidTimeLimit`] for an invalid spelling or a duration
+    /// that exceeds `u64::MAX` milliseconds.
     fn from_str(text: &str) -> Result<Self, InvalidTimeLimit> {
         let invalid = |overflow| InvalidTimeLimit {
             text: text.to_owned(),
@@ -181,6 +188,12 @@ impl core::str::FromStr for TimeLimit {
 impl TryFrom<String> for TimeLimit {
     type Error = InvalidTimeLimit;
 
+    /// Parses an owned string using the same syntax as [`core::str::FromStr`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`InvalidTimeLimit`] for an invalid spelling or a duration
+    /// that exceeds `u64::MAX` milliseconds.
     fn try_from(text: String) -> Result<Self, InvalidTimeLimit> {
         text.parse()
     }
@@ -188,12 +201,23 @@ impl TryFrom<String> for TimeLimit {
 
 #[cfg(feature = "serde")]
 impl serde::Serialize for TimeLimit {
+    /// Encodes the canonical time limit as a string.
+    ///
+    /// # Errors
+    ///
+    /// Returns the serializer's error if it cannot encode the value.
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.collect_str(self)
     }
 }
 
 impl<'de> Deserialize<'de> for TimeLimit {
+    /// Deserializes the string forms accepted by [`TimeLimit`].
+    ///
+    /// # Errors
+    ///
+    /// Returns the deserializer's error for a non-string input or a string
+    /// that cannot be parsed as a time limit.
     fn deserialize<D: Deserializer<'de>>(de: D) -> Result<Self, D::Error> {
         // A hand-written visitor rather than `#[serde(try_from = "String")]`,
         // so that a value of the wrong type (`25000`, `false`) is reported

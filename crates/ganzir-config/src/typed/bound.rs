@@ -2,7 +2,8 @@
 //!
 //! Use [`Startup::assemble`] to build Adapters from typed bootstrap config.
 //! The resulting [`BoundFile`] retains the startup baseline and compares each
-//! subsequent revision with the last one it accepted (design-basis:ganzir-config/live-config-contract).
+//! subsequent revision with the last one it accepted.
+// design-basis:ganzir-config/live-config-contract
 
 use std::collections::BTreeSet;
 use std::fmt::{self, Debug};
@@ -15,13 +16,9 @@ use ganzir_run::DriverDefaults;
 use super::{Declared, Registration, RegistrationError, Registrations, Snapshot, TypedLoader};
 use crate::{DRIVER_SECTION, Document, DriverConfig, LoadError, RejectReason};
 
-/// One declared section `main` expects, with the constructor that turns
-/// its changed `Live` values into the application's own update `U`.
+/// A watched section registration for constructing live updates when its values change.
 ///
-/// Make one with [`section`]. A [`BoundFile`] routes each reload's live
-/// change to the registration that declared the section, by calling its
-/// constructor with the section's name, so nothing looks a plugin up by
-/// name or type at reload.
+/// Create one with [`section`] and pass it to [`TypedLoader::new`].
 pub struct Section<P: SectionSchema, U> {
     registration: Registration<P>,
     update: fn(String, P::Live) -> U,
@@ -47,13 +44,30 @@ impl<P: SectionSchema, U> Debug for Section<P, U> {
 /// its new `Live` values whenever a reload changes them.
 ///
 /// `name` is the plugin's name ([`LogicDefinition::name`](ganzir::LogicDefinition::name)),
-/// or the name `main` gave it with `add_plugin_as` (design-basis:plugin-names). `update` is
+/// or the name `main` gave it with [`App::add_plugin_as`](ganzir::App::add_plugin_as). `update` is
 /// usually a variant of the application's own update enum, such as
 /// `Update::Github`, called with the section's name and its new values.
 ///
 /// `P::Config` is `Send`, as `P::Live` already is, so the [`BoundFile`]
 /// can move into a watcher's thread. Use [`restart_only`] for a section
 /// declared without a live struct.
+///
+/// # Examples
+///
+/// ```
+/// use ganzir_config::{config_section, typed::section};
+///
+/// struct Worker;
+/// config_section! {
+///     plugin Worker;
+///     restart struct Startup {}
+///     live struct Settings { paused: bool => "paused" }
+/// }
+///
+/// let registration = section::<Worker, _>("worker", |name, settings| (name, settings));
+/// assert_eq!(registration.name(), "worker");
+/// ```
+// design-basis:plugin-names
 pub fn section<P, U>(name: impl Into<String>, update: fn(String, P::Live) -> U) -> Section<P, U>
 where
     P: SectionSchema,
@@ -301,6 +315,11 @@ impl<E: DriverDefaults, R: Routes> TypedLoader<E, R> {
     ///
     /// A [`LoadError`] for a file that exists but can't be read or isn't
     /// TOML, and every error [`load_document`](Self::load_document) gives.
+    ///
+    /// # Panics
+    ///
+    /// Propagates application-supplied panics as described by
+    /// [`load_document`](Self::load_document).
     pub fn start(self, path: Option<&Path>) -> Result<Startup<E, R>, LoadError> {
         self.start_document(Document::read(path)?)
     }
@@ -313,6 +332,11 @@ impl<E: DriverDefaults, R: Routes> TypedLoader<E, R> {
     /// # Errors
     ///
     /// Every error [`load_document`](Self::load_document) gives.
+    ///
+    /// # Panics
+    ///
+    /// Propagates application-supplied panics as described by
+    /// [`load_document`](Self::load_document).
     pub fn start_document(self, document: Document) -> Result<Startup<E, R>, LoadError> {
         let snapshot = self.load_document(document)?;
         Ok(Startup {
@@ -324,9 +348,8 @@ impl<E: DriverDefaults, R: Routes> TypedLoader<E, R> {
 
 /// The revision the application starts from, before its adapters are built.
 ///
-/// Its only use is [`assemble`](Self::assemble), the one place the
-/// restart-only values are handed out, and the only way to get a
-/// [`BoundFile`].
+/// Call [`assemble`](Self::assemble) to use the loaded values and bind
+/// the startup revision as the [`BoundFile`]'s first baseline.
 pub struct Startup<E, R: Registrations> {
     loader: TypedLoader<E, R>,
     snapshot: Snapshot<E, R::Snapshot>,
@@ -350,13 +373,17 @@ impl<E, R: Routes> Startup<E, R> {
     /// [`ResolveSecret::resolve`](crate::ResolveSecret::resolve) and each
     /// [`Derived<T>`](crate::Derived) with
     /// [`ResolveDerived::resolve`](crate::ResolveDerived::resolve) for the
-    /// adapter that needs it (design-basis:ganzir-config/secrets-from-commands), so a failed command is a failed
-    /// startup, never a running adapter's problem.
+    /// Adapter that needs it, and returns an error if resolution fails.
     ///
     /// # Errors
     ///
     /// `build`'s own error, such as a failed resolve. There is then no
-    /// bound file, and the application doesn't start.
+    /// bound file.
+    ///
+    /// # Panics
+    ///
+    /// Propagates a panic from `build`.
+    // design-basis:ganzir-config/secrets-from-commands
     pub fn assemble<A, F>(
         self,
         build: impl FnOnce(&Snapshot<E, R::Snapshot>) -> Result<A, F>,
@@ -372,14 +399,15 @@ impl<E, R: Routes> Startup<E, R> {
     }
 }
 
-/// The one reloader for the config file: the last accepted revision, as
-/// its baseline, and the registrations it routes changes to (design-basis:ganzir-config/live-config-contract).
+/// Compares config revisions to report live updates and keys that take effect on restart.
 ///
 /// Only a successful [`Startup::assemble`] returns one, holding the startup
 /// revision as its first baseline. An adapter can move it to a watcher thread
 /// when its registrations and their loaded snapshot are both [`Send`].
 ///
-/// A bound file can't be built without a successful assembly:
+/// # Examples
+///
+/// A loaded startup revision needs assembly before it can reload.
 ///
 /// ```compile_fail
 /// use ganzir_config::config_section;
@@ -410,7 +438,7 @@ impl<E, R: Routes> Startup<E, R> {
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
-/// Its twin, the same code going through `assemble`:
+/// Use [`Startup::assemble`] to bind the startup revision before loading edits.
 ///
 /// ```
 /// use ganzir_config::config_section;
@@ -475,6 +503,11 @@ impl<E: DriverDefaults, R: Routes> BoundFile<E, R> {
     /// The [`RejectReason`] of the revision's [`LoadError`], which holds
     /// locations only. The baseline stays, so a corrected revision reports
     /// every change from the last one accepted.
+    ///
+    /// # Panics
+    ///
+    /// Propagates application-supplied panics from loading the revision,
+    /// comparing typed values or constructing a live update.
     pub fn reload(
         &mut self,
         revision: Result<Document, LoadError>,

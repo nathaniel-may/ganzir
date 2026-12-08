@@ -3,9 +3,10 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-/// What one accepted revision of the config file changed, compared with
-/// the one before it by the typed values' own `Eq`, defaults applied
-/// (design-basis:ganzir-config/live-config-contract).
+/// Reports typed live updates and restart-only locations from an accepted config revision.
+///
+/// Changes are relative to the previous accepted revision, using equality
+/// on the loaded values with defaults applied.
 ///
 /// Each changed live section builds an application update of type `U`
 /// from the section name and its current live values. Changes to
@@ -16,6 +17,17 @@ use alloc::vec::Vec;
 /// An edit that changes no typed value, such as `"60 seconds"` rewritten
 /// as `"1 minute"`, a comment, or a key deleted that equalled its default,
 /// gives empty changes.
+///
+/// # Examples
+///
+/// ```
+/// use ganzir_configurable::FileChanges;
+///
+/// let mut changes = FileChanges::<()>::empty();
+/// changes.restart.push(("server".into(), "port".into()));
+/// assert!(!changes.is_empty());
+/// ```
+// design-basis:ganzir-config/live-config-contract
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct FileChanges<U> {
     /// One update per registration whose `Live` values changed, in
@@ -28,7 +40,7 @@ pub struct FileChanges<U> {
 }
 
 impl<U> FileChanges<U> {
-    /// No changes.
+    /// Creates a report with no live updates or restart locations.
     pub const fn empty() -> Self {
         Self {
             live: Vec::new(),
@@ -36,8 +48,7 @@ impl<U> FileChanges<U> {
         }
     }
 
-    /// Whether the revision changed nothing: no live update and no
-    /// restart-only key.
+    /// Returns whether the report contains neither live updates nor restart locations.
     pub fn is_empty(&self) -> bool {
         self.live.is_empty() && self.restart.is_empty()
     }

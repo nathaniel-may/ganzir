@@ -1,8 +1,7 @@
 //! A declared section: [`SectionSchema`] and the
 //! [`config_section!`](crate::config_section) macro that implements it.
 
-/// A plugin whose section is declared once, key by key, with
-/// [`config_section!`](crate::config_section).
+/// Defines how a named table loads as typed restart-only and live values.
 ///
 /// Each top-level key has exactly one owner: a restart-only key belongs to
 /// [`Configurable::Config`](crate::Configurable::Config), a live key to
@@ -14,9 +13,11 @@
 /// same contract, and `ganzir-config`'s typed loader still refuses one
 /// whose [`KEYS`](Self::KEYS) names a key twice.
 ///
-/// Both halves are `Eq` (design-basis:ganzir-config/config-file): `Live` always is, and this trait
-/// requires it of `Config` too, so a section written by hand can't hold an
-/// `f64` either.
+/// Both halves require [`Eq`] so the loader can compare decoded values.
+///
+/// # Examples
+///
+/// A restart-only field must implement [`Eq`], even for a hand-written schema.
 ///
 /// ```compile_fail
 /// # use ganzir_configurable::{Configurable, LiveConfigurable, SectionSchema};
@@ -38,7 +39,7 @@
 /// }
 /// ```
 ///
-/// Its twin, the same field as `u64`, which is `Eq`:
+/// Use an equality-comparable type such as [`u64`] for the field.
 ///
 /// ```
 /// # use ganzir_configurable::{Configurable, LiveConfigurable, SectionSchema};
@@ -59,6 +60,7 @@
 ///     fn restart_changes(_: &Restart, _: &Restart, _: impl FnMut(&'static str)) {}
 /// }
 /// ```
+// design-basis:ganzir-config/config-file
 pub trait SectionSchema: crate::LiveConfigurable + crate::Configurable<Config: Eq> {
     /// The TOML name of every top-level key, restart-only keys first, each
     /// in declaration order.
@@ -75,6 +77,10 @@ pub trait SectionSchema: crate::LiveConfigurable + crate::Configurable<Config: E
     ///
     /// The deserializer's error for a value a field rejects, a required
     /// field left out, or a section that isn't a table.
+    ///
+    /// # Panics
+    ///
+    /// Propagates panics from field defaults or deserializers.
     fn deserialize_section<'de, D: serde::Deserializer<'de>>(
         input: D,
     ) -> Result<(Self::Config, Self::Live), D::Error>;
@@ -84,7 +90,11 @@ pub trait SectionSchema: crate::LiveConfigurable + crate::Configurable<Config: E
     ///
     /// The comparison is the field type's own `Eq`, so two spellings of one
     /// value, such as `"60 seconds"` and `"1 minute"` for a
-    /// [`TimeLimit`](crate::TimeLimit), are not a change.
+    /// [`TimeLimit`](crate::TimeLimit), compare equal.
+    ///
+    /// # Panics
+    ///
+    /// Propagates a panic from `changed` or from a field's equality comparison.
     fn restart_changes(old: &Self::Config, new: &Self::Config, changed: impl FnMut(&'static str));
 }
 
@@ -122,9 +132,7 @@ const fn same(mut a: &[u8], mut b: &[u8]) -> bool {
     }
 }
 
-/// Declares a plugin's config section once: each top-level key with its
-/// TOML name, its Rust type, its class (restart-only or live) and an
-/// optional default.
+/// Declares a plugin's TOML keys, types, reload policy and defaults.
 ///
 /// From that one list it generates the plugin's
 /// [`Configurable::Config`](crate::Configurable::Config) (the `restart`
@@ -133,6 +141,8 @@ const fn same(mut a: &[u8], mut b: &[u8]) -> bool {
 /// [`Configurable`](crate::Configurable),
 /// [`LiveConfigurable`](crate::LiveConfigurable) and [`SectionSchema`] for
 /// the plugin, so the typed loader reads the section whole.
+///
+/// # Examples
 ///
 /// ```
 /// use ganzir_configurable::{config_section, TimeLimit};
@@ -237,11 +247,7 @@ const fn same(mut a: &[u8], mut b: &[u8]) -> bool {
 ///
 /// # Refused at compile time
 ///
-/// Each `compile_fail` example below has a twin beside it that differs only
-/// in the forbidden element and compiles, so it can't fail for some other
-/// reason.
-///
-/// A flattened field doesn't compile:
+/// A flattened field fails to compile.
 ///
 /// ```compile_fail
 /// # use ganzir_configurable::config_section;
@@ -261,7 +267,7 @@ const fn same(mut a: &[u8], mut b: &[u8]) -> bool {
 /// }
 /// ```
 ///
-/// Its twin, the same field without `#[serde(flatten)]`:
+/// Declare a named key for the nested table.
 ///
 /// ```
 /// # use ganzir_configurable::config_section;
@@ -297,7 +303,7 @@ const fn same(mut a: &[u8], mut b: &[u8]) -> bool {
 /// }
 /// ```
 ///
-/// Its twin, the same field as `u64`:
+/// Use a field type with equality, such as [`u64`].
 ///
 /// ```
 /// # use ganzir_configurable::config_section;
@@ -334,7 +340,7 @@ const fn same(mut a: &[u8], mut b: &[u8]) -> bool {
 /// }
 /// ```
 ///
-/// Its twin, the same names made distinct:
+/// Give each field its own name.
 ///
 /// ```
 /// # use ganzir_configurable::config_section;
