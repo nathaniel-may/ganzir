@@ -15,20 +15,21 @@ Ganzir needs Rust 1.89 or later. See [the release policy](#release-and-maintenan
 
 ### Write and test a plugin
 
-This plugin has one rule: when the application starts, request a clean shutdown. It uses two crates, ganzir for the plugin API and ganzir-macros for the application’s Message enum. The test adds ganzir-sim to run the application.
+This plugin has one rule: when the application starts, request a clean shutdown. It uses two crates, ganzir for the plugin API and ganzir-macros for the application’s Message enum. The tests use ganzir-test to drive the handler directly and ganzir-sim to run the application.
 
 Create a library with `cargo new --lib first-plugin`. Replace the empty `[dependencies]` section in `Cargo.toml` with this block:
 
 ```toml
 [dependencies]
-ganzir = { git = "https://github.com/nathaniel-may/ganzir", tag = "v0.1.0" }
-ganzir-macros = { git = "https://github.com/nathaniel-may/ganzir", tag = "v0.1.0" }
+ganzir = { git = "https://github.com/nathaniel-may/ganzir", tag = "v0.2.0" }
+ganzir-macros = { git = "https://github.com/nathaniel-may/ganzir", tag = "v0.2.0" }
 
 [dev-dependencies]
-ganzir-sim = { git = "https://github.com/nathaniel-may/ganzir", tag = "v0.1.0" }
+ganzir-test = { git = "https://github.com/nathaniel-may/ganzir", tag = "v0.2.0" }
+ganzir-sim = { git = "https://github.com/nathaniel-may/ganzir", tag = "v0.2.0" }
 ```
 
-Put the plugin and its test in `src/lib.rs`:
+Put the plugin and its tests in `src/lib.rs`:
 
 ```rust,ignore
 use std::{borrow::Cow, convert::Infallible};
@@ -58,6 +59,13 @@ impl Logic<Msg> for StopOnStart {
 }
 
 #[test]
+fn started_requests_shutdown() {
+    let handled = ganzir_test::deliver(&mut StopOnStart, Msg::Started(Started))
+        .expect("wired Started handler");
+    assert!(handled.sent().eq([&Msg::ShutdownRequested(ShutdownRequested)]));
+}
+
+#[test]
 fn stops_cleanly() {
     use ganzir::{App, ExitReason};
     use ganzir_sim::{Recorder, SimConfig, SimExit, run};
@@ -70,14 +78,14 @@ fn stops_cleanly() {
 }
 ```
 
-Run `cargo test`. To see what the test catches, remove `out.send(ShutdownRequested)` and run it again. The simulation reports Stalled: the application has finished starting and has no more work scheduled, but nothing asked it to stop.
+Run `cargo test`. Remove `out.send(ShutdownRequested)` and rerun the tests to see both fail. The direct test sees no shutdown request. The simulation test reports `Stalled` because the instance finishes starting with no work scheduled and no shutdown requested.
 
 ### Quickstart
 
-[The Quickstart example](examples/quickstart/src/lib.rs) on the default branch runs three timed work items on Tokio, showing how to cancel a Request, answer through `OpenRequests`, and publish progress as a Fact. If you press Ctrl+C during a work item, a Hold keeps Stopping open while the provider drains that work, then the instance prints `exited cleanly`.
+[The Quickstart example](examples/quickstart/src/lib.rs) runs three timed work items on Tokio, showing how to cancel a Request, answer through `OpenRequests`, and publish progress as a Fact. If you press Ctrl+C during a work item, a Hold keeps Stopping open while the provider drains that work, then the instance prints `exited cleanly`.
 
 ```sh
-git clone https://github.com/nathaniel-may/ganzir
+git clone --branch v0.2.0 https://github.com/nathaniel-may/ganzir
 cd ganzir
 cargo run -p quickstart
 cargo test -p quickstart
@@ -190,7 +198,7 @@ Pass secret _references_ in config and Messages. Resolve each reference inside t
 
 ## Release and maintenance
 
-**Maturity.** 0.1.0 is the first release.
+**Maturity.** v0.2.0 adds the config and log plugin families. Ganzir is available through Git release tags.
 
 **Compatibility.** For a published crate, a breaking change bumps the minor version before 1.0 (for example, 0.1 to 0.2) and the major version from 1.0 onward. Adding a Fact, Request or Outcome that an existing application must add to its enum is a breaking change for a published plugin. The [Message enum contract](docs/design-basis/architecture/message-enum-written-out.md) gives the mechanical edit. Cancellation support uses the driver’s existing Message variants and adds no enum entry. Local plugins carry no release obligation.
 
@@ -200,7 +208,7 @@ Pass secret _references_ in config and Messages. Resolve each reference inside t
 
 **MSRV.** The minimum supported Rust version (MSRV) is the `rust-version` in the root `Cargo.toml`, now 1.89. CI's MSRV job checks the published crates on it. Raising the MSRV is a breaking change and bumps the version as above. `rust-toolchain.toml` pins the newer toolchain that development, CI and Verus use, and bumping it does not change the MSRV.
 
-**Release checks.** `cargo-semver-checks` gates releases. CI and `scripts/rehearse-release.py` run `cargo-semver-checks` against each published crate's latest crates.io release. The Git release `v0.1.0` comes first. The first crates.io publication provides the baseline for subsequent releases.
+**Release checks.** `cargo-semver-checks` gates releases. For the `v0.2.0` Git release, check compatibility against the previous Git tag. CI and `scripts/rehearse-release.py` use each published crate's latest crates.io version once a registry baseline exists. The rehearsal builds the README tutorial and Quickstart against the candidate commit.
 
 **Public API.** Each published crate's public API is recorded in `public-api/<crate>.txt`. CI's Public API job regenerates the files and fails when they differ, so a change to the public API updates its file in the same pull request.
 
@@ -215,6 +223,10 @@ Pass secret _references_ in config and Messages. Resolve each reference inside t
 | `ganzir-run` | `random` | `InstanceId::random` using the operating system's generator |
 | `ganzir-time` | `serde` | `Serialize` derives for the time plugin's Messages and `ganzir/serde` |
 | `ganzir-signal` | `serde` | `Serialize` derives for the signal plugin's Messages and `ganzir/serde` |
+| `ganzir-configurable` | `serde` | `Serialize` support for `TimeLimit` |
+| `ganzir-config-live` | `serde` | `Serialize` support for live config Messages, plus the `ganzir/serde` and `ganzir-configurable/serde` features |
+
+The log family uses Serde in its regular dependencies. `ganzir-log` enables `ganzir/serde` and `ganzir-config-live/serde` when used.
 
 **License.** Licensed under either of
 

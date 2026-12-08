@@ -32,7 +32,7 @@ WORKFLOW = ROOT / ".github/workflows/ci.yml"
 EXAMPLE = ROOT / "examples/quickstart"
 FIRST_PLUGIN_HEADING = "Write and test a plugin"
 CONSUMER_DEPENDENCY_SECTIONS = ("dependencies", "dev-dependencies")
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 REPOSITORY = "https://github.com/nathaniel-may/ganzir"
 TAG = f"v{VERSION}"
 # The declared MSRV: `rust-version` in the root Cargo.toml. The pinned toolchain
