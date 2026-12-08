@@ -3,6 +3,7 @@
 #![allow(clippy::expect_used, clippy::panic, reason = "tests")]
 
 use std::convert::Infallible;
+use std::fmt::{self, Write};
 use std::path::PathBuf;
 use std::sync::mpsc;
 
@@ -23,6 +24,9 @@ use ganzir_run::{InstanceId, RunStart, RunWitness};
 use ganzir_time::{TimeIs, TimeOutcome, TimerFired, TimerRequested, When};
 use ganzir_time_tokio::TokioTime;
 use ganzir_tokio::{TokioConfig, run};
+use tracing::field::{Field, Visit};
+use tracing::{Event, Level, Subscriber};
+use tracing_subscriber::layer::{Context, Layer, SubscriberExt};
 
 struct Log;
 config_section! {
@@ -147,8 +151,36 @@ impl Drop for Dir {
     }
 }
 
+struct Warnings(mpsc::Sender<String>);
+
+impl<S: Subscriber> Layer<S> for Warnings {
+    fn on_event(&self, event: &Event<'_>, _: Context<'_, S>) {
+        if *event.metadata().level() == Level::WARN {
+            let mut text = WarningText(String::new());
+            event.record(&mut text);
+            let _ = self.0.send(text.0);
+        }
+    }
+}
+
+struct WarningText(String);
+
+impl Visit for WarningText {
+    fn record_debug(&mut self, _: &Field, value: &dyn fmt::Debug) {
+        let _ = writeln!(self.0, "{value:?}");
+    }
+}
+
 #[test]
 fn edits_to_the_file_become_facts() {
+    let (warnings, observed_warnings) = mpsc::channel();
+    // This integration test runs alone in its process. The global subscriber
+    // captures warnings from the watcher's reload thread.
+    tracing::subscriber::set_global_default(
+        tracing_subscriber::registry().with(Warnings(warnings)),
+    )
+    .expect("install test subscriber");
+
     let dir =
         Dir(std::env::temp_dir().join(format!("ganzir-config-live-tokio-{}", std::process::id())));
     std::fs::create_dir_all(&dir.0).expect("temp dir");
@@ -179,7 +211,7 @@ fn edits_to_the_file_become_facts() {
             if seen_steps.recv() != Ok(Step::Watching) {
                 return;
             }
-            std::fs::write(&path, "[log]\nlevel = 3\n").expect("write");
+            std::fs::write(&path, "[log]\njson = 'compact'\n").expect("write");
             if seen_steps.recv() != Ok(Step::Rejected) {
                 return;
             }
@@ -216,7 +248,21 @@ fn edits_to_the_file_become_facts() {
         panic!("{facts:?}")
     };
     let shown = rejected.reason.to_string();
-    assert!(shown.contains("[log.level]"), "{shown}");
+    assert!(shown.contains("[log.json]"), "{shown}");
+    assert!(!format!("{rejected:?}").contains("compact"), "{rejected:?}");
+    assert!(!shown.contains("compact"), "{shown}");
+
+    let warnings: Vec<_> = observed_warnings.try_iter().collect();
+    assert!(
+        warnings.iter().any(|warning| {
+            warning.contains("[log.json]")
+                && warning.contains("\"compact\"")
+                && warning.contains("expected a boolean")
+                && warning.contains("fix the config file")
+                && warning.contains("the previous values stay in effect")
+        }),
+        "{warnings:?}"
+    );
     assert_eq!(
         (restart.section.as_str(), restart.key.as_str()),
         ("log", "json")

@@ -111,8 +111,8 @@ impl Serialize for FieldPath {
 ///
 /// Locations can include line and column numbers, section names, table keys
 /// and array indices. Values, command output and deserializer messages are
-/// omitted. Report a startup load error separately when the operator needs
-/// the full diagnostic.
+/// omitted from the Fact. The loader's warning reports the full diagnostic
+/// separately.
 ///
 /// # Examples
 ///

@@ -508,8 +508,9 @@ impl<E: DriverDefaults, R: Routes> BoundFile<E, R> {
     /// # Errors
     ///
     /// The [`RejectReason`] of the revision's [`LoadError`], which holds
-    /// locations only. The baseline stays, so a corrected revision reports
-    /// every change from the last one accepted.
+    /// locations only. A warning gives the operator the full loader error,
+    /// which may quote a rejected ordinary value. The baseline stays, so
+    /// a corrected revision reports every change from the last one accepted.
     ///
     /// # Panics
     ///
@@ -521,7 +522,13 @@ impl<E: DriverDefaults, R: Routes> BoundFile<E, R> {
     ) -> Result<FileChanges<R::Update>, RejectReason> {
         let next = revision
             .and_then(|document| self.loader.load_document(document))
-            .map_err(|error| error.reject_reason())?;
+            .map_err(|error| {
+                tracing::warn!(
+                    error = %error,
+                    "fix the config file; the previous values stay in effect"
+                );
+                error.reject_reason()
+            })?;
         let mut changes = FileChanges::empty();
         driver_changes(
             self.baseline.driver_config(),

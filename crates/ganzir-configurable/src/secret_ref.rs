@@ -25,8 +25,9 @@ const HOW_TO_GIVE_ONE: &str = "a secret is given as a reference, \
 ///
 /// Loading accepts only a table of the form `{ secret = "<command>" }` and
 /// stores the command text as supplied. Debug and serialization include that
-/// text. Keep sensitive literals in the referenced source. The loader omits
-/// rejected values from its error message.
+/// text. Keep sensitive literals in the referenced source. An invalid
+/// reference reports the expected table syntax without echoing the rejected
+/// value.
 ///
 /// At startup, `ganzir-config`'s `ResolveSecret::resolve` can run the command
 /// and return a redacting `Secret<T>` for the Adapter that needs it. A reload compares the command text

@@ -115,15 +115,19 @@ fn a_secret_ref_refuses_every_value_that_is_not_a_reference_without_echoing_it()
         "{ command = \"printf '%s%s' ghp_ derived\" }",
     ] {
         let text = format!("[github]\ntoken = {value}\n");
-        let (section, key, message) = invalid_at(load(&text).unwrap_err());
+        let error = load(&text).unwrap_err();
+        let display = error.to_string();
+        let debug = format!("{error:?}");
+        let (section, key, _) = invalid_at(error);
         // At the field, or at its `secret` key when that holds a non-string.
         assert_eq!(section, "github", "{value}");
         assert!(key == "token" || key == "token.secret", "{value}: {key}");
         assert!(
-            message.contains("{ secret = \"<command>\" }"),
-            "{value}: {message}"
+            display.contains("{ secret = \"<command>\" }"),
+            "{value}: {display}"
         );
-        assert!(!message.contains("ghp_"), "{value}: {message}");
+        assert!(!display.contains("ghp_"), "{value}: {display}");
+        assert!(!debug.contains("ghp_"), "{value}: {debug}");
     }
 }
 
@@ -383,38 +387,17 @@ fn a_reload_rejected_by_a_time_limit_carries_no_value() {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Echo;
-
-impl<'de> Deserialize<'de> for Echo {
-    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let input = String::deserialize(d)?;
-        Err(serde::de::Error::custom(format!(
-            "invalid value: '{input}', expected u32"
-        )))
-    }
-}
-
-#[test]
-fn startup_invalid_message_omits_input_quoted_by_a_custom_deserializer() {
-    struct Loud;
-    config_section! {
-        plugin Loud;
-        restart struct LoudConfig { echo: Echo => "echo" }
-    }
-    let err = TypedLoader::<Sim, _>::new(plugin_as::<Loud>("loud"))
-        .unwrap()
-        .load_document(Document::parse(Some("[loud]\necho = 'ghp_startup_secret'\n")).unwrap())
-        .unwrap_err();
-
-    let (section, key, message) = invalid_at(err);
-    assert_eq!((section.as_str(), key.as_str()), ("loud", "echo"));
-    assert!(message.ends_with("::Echo"), "{message}");
-    assert!(!message.contains("ghp_startup_secret"), "{message}");
-}
-
 #[test]
 fn a_reload_rejected_by_an_echoing_deserializer_carries_no_value() {
+    /// Repeats whatever it was given, in plain prose.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    struct Echo;
+    impl<'de> Deserialize<'de> for Echo {
+        fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+            let s = String::deserialize(d)?;
+            Err(serde::de::Error::custom(format!("cannot use {s} here")))
+        }
+    }
     /// An enum whose variant label is the TOML string it is given, and
     /// whose payload is then refused, so the label is in serde's path.
     #[derive(Debug, Clone, PartialEq, Eq)]

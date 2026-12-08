@@ -82,7 +82,6 @@
 // design-basis:ganzir-config/config-file, design-basis:ganzir-config/config-contract
 // design-basis:ganzir-config/secrets-from-commands, design-basis:plugin-names, design-basis:instance-id
 
-use std::any::type_name;
 use std::collections::BTreeSet;
 use std::fmt::{self, Debug};
 use std::marker::PhantomData;
@@ -92,8 +91,8 @@ use ganzir::{DriverSettings, LogicDefinition};
 use ganzir_run::DriverDefaults;
 
 use crate::{
-    DRIVER_SECTION, DeserializeError, Document, DriverConfig, FieldPath, Hint, LoadError,
-    SectionSchema, driver_settings, read, read_driver,
+    DRIVER_SECTION, Document, DriverConfig, FieldPath, LoadError, SectionSchema, driver_settings,
+    read, read_driver,
 };
 
 /// Why [`TypedLoader::new`] refused the registrations, before any file was
@@ -311,48 +310,13 @@ impl<P: SectionSchema> Sealed<Declared<P>> for Registration<P> {
                 at: FieldPath::default(),
             });
         }
-        let Halves(config, live) = read::<Halves<P>>(&self.name, value, section_diagnostic::<P>)?;
+        let Halves(config, live) = read::<Halves<P>>(&self.name, value)?;
         Ok(Declared {
             name: self.name.clone(),
             config,
             live,
         })
     }
-}
-
-fn section_diagnostic<P: SectionSchema>(
-    error: &DeserializeError,
-    mut hint: Option<Hint>,
-) -> (Option<Hint>, String) {
-    let raw = error.inner().message();
-    if error.path().iter().next().is_none()
-        && let Some(key) = P::KEYS
-            .iter()
-            .copied()
-            .find(|key| raw == format!("missing field `{key}`"))
-    {
-        hint = Some(Hint::Missing(key));
-    }
-
-    // Raw diagnostics can select fixed wording. The text we return comes
-    // from compiler type names and literals, including for command references.
-    let message = if raw.starts_with("unknown field `") {
-        "unknown field".to_owned()
-    } else if matches!(hint, Some(Hint::Missing(_))) || raw.starts_with("missing field `") {
-        "a required field is missing".to_owned()
-    } else if raw.starts_with("a secret is given as a reference, `{ secret = \"<command>\" }`") {
-        "expected a SecretRef table such as `{ secret = \"<command>\" }`".to_owned()
-    } else if raw.starts_with("a derived value is given as `{ command = \"<command>\" }`") {
-        "expected a Derived table such as `{ command = \"<command>\" }`".to_owned()
-    } else if let Some(Hint::Expected(expected)) = hint {
-        format!("invalid config field, expected {expected}")
-    } else {
-        format!(
-            "invalid config section, expected {}",
-            type_name::<P::Config>()
-        )
-    };
-    (hint, message)
 }
 
 impl Registrations for () {
