@@ -190,6 +190,7 @@ the lint reasons cite the tracing issues. The log ignores the value of
 
 ## Not promised
 
+- Distinct JSON member names for a map whose keys mix strings, integers and bools. Such a map can render two members with the same name, and a JSON reader may keep only one.
 - A log is not a recording. It need not hold everything a run needs to be reproduced; reconstructing a run from a log is best effort. Use a recording to reproduce a run exactly.
 - Concurrent Adapters may emit records in different orders across runs.
 - Digest reports can collide when distinct values have the same recorded prefix and byte length.

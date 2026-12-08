@@ -53,12 +53,12 @@
 //!     rid: Some(22),
 //!     ..Head::new(1_795_327_837_882, Level::Debug, Kind::Request)
 //! };
-//! let text = render(Format::Text, &head, &payload, None)?;
+//! let text = render(Format::Text, &head, &payload, None);
 //! assert_eq!(
 //!     text.line,
 //!     "2026-11-22T06:10:37.882Z D #85 84 3:demo → TimerRequested r22 when.After=60000",
 //! );
-//! let json = render(Format::Json, &head, &payload, None)?;
+//! let json = render(Format::Json, &head, &payload, None);
 //! assert_eq!(
 //!     json.line,
 //!     r#"{"ts":"2026-11-22T06:10:37.882Z","level":"debug","seq":85,"cause":84,"plugin":"3:demo","kind":"request","name":"TimerRequested","rid":22,"msg":{"when":{"After":60000}}}"#,
@@ -121,6 +121,7 @@ pub struct Rendered {
 /// Long payload strings are replaced with their digests, and each new digest
 /// is added to [`DigestOver::seen`] and returned in [`Rendered::reports`].
 /// Startup records from the Witness are exempt from digesting.
+/// Use [`Payload::from_serialize`] to build a payload from a serializable value.
 ///
 /// # Examples
 ///
@@ -131,17 +132,10 @@ pub struct Rendered {
 /// let fields = vec![("host".into(), Value::Str("example.org".into()))];
 /// let payload = Payload::adapter_line("connected", fields);
 /// let mut history = DigestOver::new(8);
-/// let first = render(Format::Text, &head, &payload, Some(&mut history))?;
+/// let first = render(Format::Text, &head, &payload, Some(&mut history));
 /// assert_eq!(first.reports[0].value, "example.org");
-/// assert!(render(Format::Text, &head, &payload, Some(&mut history))?.reports.is_empty());
-/// # Ok::<(), ganzir_log::Error>(())
+/// assert!(render(Format::Text, &head, &payload, Some(&mut history)).reports.is_empty());
 /// ```
-///
-/// # Errors
-///
-/// Both supported formats succeed for an already constructed [`Payload`].
-/// [`Payload::from_serialize`] reports failures when building one from a
-/// serializable value.
 ///
 /// # Abort
 ///
@@ -151,18 +145,18 @@ pub fn render(
     head: &Head<'_>,
     payload: &Payload,
     digest: Option<&mut DigestOver>,
-) -> Result<Rendered, Error> {
+) -> Rendered {
     if let Some(line) = payload.startup_line(format, head) {
-        return Ok(Rendered {
+        return Rendered {
             line,
             reports: Vec::new(),
-        });
+        };
     }
     let mut reports = Vec::new();
     let mut digests = digest::Digests::new(digest, &mut reports);
     let line = match format {
         Format::Text => text::line(head, payload, &mut digests),
         Format::Json => json::line(head, payload, &mut digests),
-    }?;
-    Ok(Rendered { line, reports })
+    };
+    Rendered { line, reports }
 }

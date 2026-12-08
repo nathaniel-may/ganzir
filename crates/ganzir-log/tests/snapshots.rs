@@ -722,7 +722,7 @@ fn long_body() -> Payload {
 #[test]
 fn digest_over_in_text_reports_once() {
     let mut over = DigestOver::new(8);
-    let first = render(Format::Text, &http(), &long_body(), Some(&mut over)).expect("renders");
+    let first = render(Format::Text, &http(), &long_body(), Some(&mut over));
     assert_eq!(
         first.line,
         r#"2026-11-22T06:10:37.882Z I - - 2:http ¶ "fetched" - short=tiny body=sha:16cbf66e/24B"#
@@ -732,7 +732,7 @@ fn digest_over_in_text_reports_once() {
         value: "a long string value here".into(),
     };
     assert_eq!(first.reports, vec![report.clone()]);
-    let second = render(Format::Text, &http(), &long_body(), Some(&mut over)).expect("renders");
+    let second = render(Format::Text, &http(), &long_body(), Some(&mut over));
     assert_eq!(second.line, first.line);
     assert_eq!(second.reports, vec![]);
     assert_eq!(
@@ -744,7 +744,7 @@ fn digest_over_in_text_reports_once() {
 #[test]
 fn digest_over_in_json_reports_once() {
     let mut over = DigestOver::new(8);
-    let first = render(Format::Json, &http(), &long_body(), Some(&mut over)).expect("renders");
+    let first = render(Format::Json, &http(), &long_body(), Some(&mut over));
     assert_eq!(
         first.line,
         r#"{"ts":"2026-11-22T06:10:37.882Z","level":"info","plugin":"2:http","kind":"log","name":"fetched","msg":{"short":"tiny","body":"sha:16cbf66e/24B"}}"#
@@ -754,7 +754,7 @@ fn digest_over_in_json_reports_once() {
         value: "a long string value here".into(),
     };
     assert_eq!(first.reports, vec![report.clone()]);
-    let second = render(Format::Json, &http(), &long_body(), Some(&mut over)).expect("renders");
+    let second = render(Format::Json, &http(), &long_body(), Some(&mut over));
     assert_eq!(second.reports, vec![]);
     assert_eq!(
         report_line(Format::Json, &http(), &report),

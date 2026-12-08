@@ -84,8 +84,8 @@ pub fn both<T: serde::Serialize + ?Sized>(head: &Head<'_>, value: &T) -> (String
 
 /// Both renderings of `payload` under `head`.
 pub fn lines(head: &Head<'_>, payload: &Payload) -> (String, String) {
-    let text = render(Format::Text, head, payload, None).expect("text renders");
-    let json = render(Format::Json, head, payload, None).expect("json renders");
+    let text = render(Format::Text, head, payload, None);
+    let json = render(Format::Json, head, payload, None);
     (text.line, json.line)
 }
 

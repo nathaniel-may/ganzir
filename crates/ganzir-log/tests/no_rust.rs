@@ -210,8 +210,7 @@ proptest! {
         let head = Head { rid: None, ..delivery(kind) };
         for format in [Format::Text, Format::Json] {
             let mut over = DigestOver::new(16);
-            let rendered = render(format, &head, &case.payload, digest.then_some(&mut over))
-                .expect("renders");
+            let rendered = render(format, &head, &case.payload, digest.then_some(&mut over));
             let found = violation(&rendered.line, &case.supplied);
             prop_assert!(found.is_none(), "{found:?} in {}", rendered.line);
         }

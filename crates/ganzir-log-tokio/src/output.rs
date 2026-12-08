@@ -104,10 +104,7 @@ impl Destination {
         if head.level < threshold {
             return;
         }
-        let Ok(rendered) = render(self.format, head, payload, self.digest.as_mut()) else {
-            self.dropped = self.dropped.saturating_add(1);
-            return;
-        };
+        let rendered = render(self.format, head, payload, self.digest.as_mut());
         let written = self.line(rendered.line);
         for report in rendered.reports {
             if written
