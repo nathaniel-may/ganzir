@@ -70,7 +70,7 @@ fn progress(recorder: &Recorder<Msg>) -> Vec<u8> {
     recorder
         .delivered()
         .filter_map(|env| match env.msg {
-            Msg::Progress(Progress { item }) => Some(item),
+            Msg::Progress(Progress::Completed(item)) => Some(item),
             _ => None,
         })
         .collect()

@@ -82,14 +82,24 @@ Run `cargo test`. Remove `out.send(ShutdownRequested)` and rerun the tests to se
 
 ### Quickstart
 
-[The Quickstart example](examples/quickstart/src/lib.rs) runs three timed work items on Tokio, showing how to cancel a Request, answer through `OpenRequests`, and publish progress as a Fact. If you press Ctrl+C during a work item, a Hold keeps Stopping open while the provider drains that work, then the instance prints `exited cleanly`.
+[The Quickstart example](examples/quickstart/src/lib.rs) runs four timed work items on Tokio: a canceled trial and three regular items. A full run takes about 5 seconds. The work provider answers Requests through `OpenRequests`, and a separate plugin prints the `Progress` Facts.
 
 ```sh
-git clone --branch v0.2.0 https://github.com/nathaniel-may/ganzir
+git clone https://github.com/nathaniel-may/ganzir
 cd ganzir
 cargo run -p quickstart
 cargo test -p quickstart
 ```
+
+```text
+Trial canceled
+Item 1 completed
+Item 2 completed
+Item 3 completed
+exited cleanly
+```
+
+Press Ctrl+C during a work item and a Hold keeps Stopping open until that work drains. For example, during item 2 the last two lines are `Item 2 drained during Stopping` and `exited cleanly`.
 
 ## Change one rule and see the test catch it
 

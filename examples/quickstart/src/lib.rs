@@ -1,7 +1,8 @@
 //! Run timed work with cancelable Requests on Tokio or in seeded simulation.
 //!
 //! The batch requests one item at a time. The timed-work provider publishes
-//! each completed item as a Fact and holds Stopping while its Adapter drains.
+//! progress as Facts and holds Stopping while its Adapter drains. A separate
+//! plugin handles those Facts and prints them to stdout on Tokio.
 
 #![deny(dead_code)]
 #![allow(
@@ -35,26 +36,39 @@ pub struct Work {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkDone;
 
-/// A numbered item completed and is visible to the rest of the application.
+/// The timed-work provider settled an item.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Progress {
-    /// The item that completed.
-    pub item: u8,
+pub enum Progress {
+    /// The provider finished waiting for the canceled trial.
+    TrialCanceled {
+        /// Whether a Hold kept Stopping open while the trial drained.
+        during_stopping: bool,
+    },
+    /// A numbered item completed during Running.
+    Completed(u8),
+    /// The Adapter finished waiting during Stopping and the provider stopped the Request.
+    Drained(u8),
 }
 
 /// The Adapter finished waiting for this item.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ready(pub RequestId<Work>);
 
+/// The print Adapter never reports an Outcome.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PrintOutcome {}
+
 ganzir_macros::request!(Work => WorkDone);
 ganzir_macros::fact!(Progress);
 ganzir_macros::outcome!(Ready);
+ganzir_macros::outcome!(PrintOutcome);
 ganzir_macros::messages! {
     pub enum Msg {
         Work(Work),
         WorkDone(WorkDone),
         Progress(Progress),
         Ready(Ready),
+        PrintOutcome(PrintOutcome),
         SignalOutcome(SignalOutcome),
     }
 }
@@ -97,7 +111,8 @@ impl Batch {
             return;
         }
 
-        // The trial may already have completed when the provider sees its Cancel.
+        // The deliberately canceled trial's answer still starts the regular batch.
+        // Cancellation of a regular item ends the batch.
         if self.next_item > 3 || (self.next_item != 1 && matches!(answer, Answer::Canceled(_))) {
             out.send(ShutdownRequested);
         } else {
@@ -161,15 +176,23 @@ impl TimedWork {
             return;
         };
 
-        match item {
+        let progress = match item {
             Some(item) if !self.stopping => {
                 self.open.respond(out, id, WorkDone);
-                out.send(Progress { item });
+                Progress::Completed(item)
             }
-            _ => {
+            Some(item) => {
                 self.open.stopped(out, id);
+                Progress::Drained(item)
             }
-        }
+            None => {
+                self.open.stopped(out, id);
+                Progress::TrialCanceled {
+                    during_stopping: self.stopping,
+                }
+            }
+        };
+        out.send(progress);
 
         if self.open.is_empty()
             && let Some(hold) = self.hold.take()
@@ -183,6 +206,69 @@ impl TimedWork {
         if !self.open.is_empty() {
             self.hold = out.hold("drain timed work");
         }
+    }
+}
+
+struct ReportProgress;
+
+impl LogicDefinition for ReportProgress {
+    type Command = String;
+    type Outcome = PrintOutcome;
+
+    fn name() -> Cow<'static, str> {
+        "report-progress".into()
+    }
+}
+
+impl Logic<Msg> for ReportProgress {
+    fn wire(w: &mut Wiring<Self, Msg>) {
+        w.on(Self::on_progress).on(Self::on_print_outcome);
+    }
+}
+
+impl ReportProgress {
+    fn on_progress(&mut self, progress: &Progress, out: &mut Out<Msg, Self>) {
+        let line = match progress {
+            Progress::TrialCanceled { during_stopping } => {
+                if *during_stopping {
+                    "Trial canceled and drained during Stopping".into()
+                } else {
+                    "Trial canceled".into()
+                }
+            }
+            Progress::Completed(item) => format!("Item {item} completed"),
+            Progress::Drained(item) => format!("Item {item} drained during Stopping"),
+        };
+        out.command(line);
+    }
+
+    fn on_print_outcome(&mut self, outcome: &PrintOutcome, _: &mut Out<Msg, Self>) {
+        match *outcome {}
+    }
+}
+
+struct PrintProgress;
+
+impl Adapter for PrintProgress {
+    type Ecosystem = Tokio;
+    type Command = String;
+    type Outcome = PrintOutcome;
+
+    #[allow(clippy::print_stdout, reason = "progress is the example's output")]
+    fn execute(&mut self, line: String, _: &mut TokioCx<PrintOutcome>) {
+        println!("{line}");
+    }
+}
+
+struct SimProgress;
+
+impl Adapter for SimProgress {
+    type Ecosystem = Sim;
+    type Command = String;
+    type Outcome = PrintOutcome;
+
+    fn execute(&mut self, _: String, _: &mut SimCx<PrintOutcome>) {
+        // The Recorder captures the line from the Command.
     }
 }
 
@@ -231,7 +317,7 @@ fn batch() -> Batch {
 /// # Panics
 ///
 /// Panics when called from inside an async Tokio runtime because this call
-/// blocks on the run.
+/// blocks on the run. Panics if writing progress to stdout fails.
 pub fn run_tokio(
     instance: InstanceId,
     delay: Duration,
@@ -239,6 +325,7 @@ pub fn run_tokio(
     let app = App::new()
         .add_plugin(batch())
         .add_plugin((TimedWork::default(), TokioWork(delay)))
+        .add_plugin((ReportProgress, PrintProgress))
         .add_plugin(ganzir_signal::plugin(TokioSignal));
     let runtime = tokio::runtime::Runtime::new()?;
     Ok(ganzir_tokio::run(
@@ -254,10 +341,15 @@ pub fn run_tokio(
 /// Build the simulation App with a signal during the second regular item.
 #[must_use]
 pub fn sim_app() -> App<Sim, Msg, impl Plugins<Sim, Msg>> {
+    sim_app_with_signal(SimSignal::at(VirtualTime(2_750)))
+}
+
+fn sim_app_with_signal(signal: SimSignal) -> App<Sim, Msg, impl Plugins<Sim, Msg>> {
     App::new()
         .add_plugin(batch())
         .add_plugin((TimedWork::default(), SimWork))
-        .add_plugin(ganzir_signal::plugin(SimSignal::at(VirtualTime(2_750))))
+        .add_plugin((ReportProgress, SimProgress))
+        .add_plugin(ganzir_signal::plugin(signal))
 }
 
 /// Run the example in virtual time and record its deliveries and choices.
@@ -269,5 +361,7 @@ pub fn run_sim(cfg: SimConfig, recorder: &mut Recorder<Msg>) -> Result<SimRun, P
     ganzir_sim::run(sim_app(), cfg, recorder)
 }
 
+#[cfg(test)]
+mod sim_test;
 #[cfg(test)]
 mod tokio_test;
