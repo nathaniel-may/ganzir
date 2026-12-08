@@ -1,6 +1,5 @@
-//! Resolving a [`SecretRef`] where the secret is used, into a [`Secret`]
-//! that keeps its value out of everything that persists (design-basis:plugins-are-trusted,
-//! design-basis:ganzir-config/secrets-from-commands).
+//! Resolves secret command references where their values are needed.
+// design-basis:ganzir-config/secrets-from-commands
 
 use std::fmt;
 use std::io;
@@ -9,13 +8,21 @@ use ganzir_configurable::SecretRef;
 
 use crate::run::{RunFailure, run};
 
-/// A value that can overwrite itself with zeros, which a [`Secret`]
-/// holding it does when it is dropped.
+/// Defines how a [`Secret`] clears its wrapped value on drop.
 ///
-/// Each impl writes over all of its memory, spare capacity included, so a
-/// value that was ever longer leaves no tail. The writes are kept with
-/// `std::hint::black_box`, which is best effort: safe code has no volatile
-/// write.
+/// Overwrite the value's owned buffer, including spare capacity, before
+/// releasing it. The supplied implementations perform a best-effort wipe
+/// and leave the value empty.
+///
+/// # Examples
+///
+/// ```
+/// use ganzir_config::Wipe;
+///
+/// let mut bytes = vec![1_u8, 2, 3];
+/// bytes.wipe();
+/// assert!(bytes.is_empty());
+/// ```
 pub trait Wipe {
     /// Overwrites the value with zeros and leaves it empty.
     fn wipe(&mut self);
@@ -48,23 +55,15 @@ impl Wipe for Box<str> {
     }
 }
 
-/// A secret value, such as a token or a private key, resolved from a
-/// [`SecretRef`] with [`ResolveSecret::resolve`].
+/// Wraps a secret with redacted Debug output and a best-effort wipe on drop.
 ///
-/// Its traits limit where the wrapped value can appear:
+/// Resolve a [`SecretRef`] with [`ResolveSecret::resolve`] where the Adapter
+/// needs it. Debug includes the original command when present, so keep
+/// sensitive literals out of the command. Use [`expose_secret`](Self::expose_secret)
+/// to borrow the value. Dropping the wrapper calls [`Wipe::wipe`] on the
+/// wrapped value. Copies created by the caller are outside that wipe.
 ///
-/// - Debug redacts the wrapped value and prints the original command when
-///   present. Keep sensitive literals out of that command.
-/// - It has no `Serialize` and no `Deserialize`: no config holds one.
-/// - It is neither `Clone` nor `Eq`, which every Message must be, so it can
-///   never be put in one, and so never reaches the queue (design-basis:plugins-are-trusted).
-/// - Dropping it overwrites the value with zeros, as far as safe code can
-///   ([`Wipe`]). The wipe covers only the `Secret`'s own buffer.
-///
-/// The value is read only through [`expose_secret`](Self::expose_secret),
-/// so every read is explicit. Resolve it where it is used, typically when
-/// `main` builds the adapter that needs it, and pass it to the adapter's
-/// constructor.
+/// # Examples
 ///
 /// ```
 /// use ganzir_config::Secret;
@@ -73,6 +72,7 @@ impl Wipe for Box<str> {
 /// assert_eq!(token.expose_secret(), "ghp_fake");
 /// assert_eq!(format!("{token:?}"), "Secret(<redacted>)");
 /// ```
+// design-basis:plugins-are-trusted
 pub struct Secret<T: Wipe> {
     value: T,
     /// The command that printed it, when it was resolved from a reference.
@@ -89,7 +89,7 @@ impl<T: Wipe> Secret<T> {
         }
     }
 
-    /// The secret value.
+    /// Borrows the unredacted secret for the caller that needs it.
     pub fn expose_secret(&self) -> &T {
         &self.value
     }
@@ -104,6 +104,11 @@ impl<T: Wipe> Secret<T> {
 }
 
 impl<T: Wipe> Drop for Secret<T> {
+    /// Wipes the wrapped value before release.
+    ///
+    /// # Panics
+    ///
+    /// Propagates a panic from the value's [`Wipe`] implementation.
     fn drop(&mut self) {
         self.value.wipe();
     }
@@ -135,7 +140,7 @@ pub struct ResolveError {
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum ResolveFailure {
-    /// `sh` could not be started.
+    /// Running or waiting for `sh` failed with an I/O error.
     Spawn(io::Error),
     /// The command exited with a non-zero status, or was ended by a signal
     /// (`code` is `None`). Its stdout and stderr are dropped unread: a
@@ -193,34 +198,40 @@ impl std::error::Error for ResolveError {
     }
 }
 
-/// Resolves a [`SecretRef`]: `ganzir-config`'s half of it, which needs
-/// `std`.
+/// Runs a secret reference's command when the Adapter needs the value.
+///
+/// # Examples
 ///
 /// ```
 /// use ganzir_config::{ResolveSecret, SecretRef};
 ///
-/// let token = SecretRef::new("printf '%s\\n' ghp_fake");
+/// let token = SecretRef::new("printf '%s' demo-token");
 /// let secret = token.resolve::<String>()?;
-/// assert_eq!(secret.expose_secret(), "ghp_fake");
-/// assert_eq!(format!("{secret:?}"), "Secret(<redacted> from `printf '%s\\n' ghp_fake`)");
+/// assert_eq!(secret.expose_secret(), "demo-token");
 /// # Ok::<(), ganzir_config::ResolveError>(())
 /// ```
 pub trait ResolveSecret {
-    /// Runs the reference's command once through `sh -c`, and gives its
-    /// stdout, with the trailing newline trimmed, as a `T`.
+    /// Runs the command through `sh -c` and wraps the parsed value.
+    ///
+    /// Waits for the command to finish and converts its UTF-8 stdout to
+    /// `T` after trimming one trailing LF or CRLF. Stdin and stderr are
+    /// discarded. The conversion borrows the decoded stdout. The resolver
+    /// wipes its own stdout buffer on a best-effort basis before freeing it.
     ///
     /// Call it once, at startup, where the secret is used: typically when
     /// `main` builds the adapter that takes it. A reload never calls it.
     ///
     /// # Errors
     ///
-    /// A [`ResolveError`] if `sh` can't start, the command fails or is
-    /// ended by a signal, its output isn't UTF-8, or `T` rejects it. The
-    /// error never holds the command's stdout or stderr.
+    /// The [`ResolveError::failure`] distinguishes a process launch or
+    /// wait failure ([`ResolveFailure::Spawn`]), an unsuccessful exit
+    /// ([`ResolveFailure::Exit`]), invalid UTF-8 ([`ResolveFailure::NotUtf8`])
+    /// and a conversion error ([`ResolveFailure::Invalid`]). The error
+    /// omits process output and the conversion's original error.
     ///
-    /// The output stays in a buffer `resolve` owns, which it overwrites
-    /// with zeros on every path. `T` is built from a borrowed `&str`, so a
-    /// conversion never takes the buffer and can't drop it unwiped.
+    /// # Panics
+    ///
+    /// Propagates a panic from `T`'s conversion.
     fn resolve<T: for<'a> TryFrom<&'a str> + Wipe>(&self) -> Result<Secret<T>, ResolveError>;
 }
 

@@ -1,5 +1,5 @@
-//! Resolving a [`Derived`] where its value is used: running its command
-//! and parsing what it prints (design-basis:ganzir-config/secrets-from-commands).
+//! Resolves ordinary config values from command output.
+// design-basis:ganzir-config/secrets-from-commands
 
 use std::fmt;
 use std::io;
@@ -9,13 +9,13 @@ use ganzir_configurable::Derived;
 
 use crate::run::{RunFailure, run};
 
-/// Why a derived value gave no value.
+/// Identifies which command failed and how resolution failed.
 ///
 /// A failed command's error holds its command and its exit status, never
 /// its stdout or stderr: run the command by hand to see what it printed.
 /// A parse failure holds the command and the parser's own error, which is
 /// whatever the parser chose to say; this crate never adds the output to
-/// it. The error reaches the operator at startup and is not a Message.
+/// it.
 #[derive(Debug)]
 pub struct DeriveError<E> {
     /// The original command text, which may be displayed when reporting the error.
@@ -24,11 +24,11 @@ pub struct DeriveError<E> {
     pub failure: DeriveFailure<E>,
 }
 
-/// What went wrong deriving a value. `E` is the parser's error.
+/// Distinguishes command failures, invalid UTF-8 and parser errors.
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum DeriveFailure<E> {
-    /// `sh` could not be started.
+    /// Running or waiting for `sh` failed with an I/O error.
     Spawn(io::Error),
     /// The command exited with a non-zero status, or was ended by a signal
     /// (`code` is `None`). Its stdout and stderr are dropped unread.
@@ -85,11 +85,12 @@ impl<E: fmt::Display + fmt::Debug> std::error::Error for DeriveError<E> {
     }
 }
 
-/// Resolves a [`Derived<T>`]: `ganzir-config`'s half of it, which needs
-/// `std`.
+/// Resolves a [`Derived<T>`] from the output of its configured command.
 ///
 /// Call it once, at startup, where the value is used: typically when `main`
-/// builds the adapter that takes it. The loader and a reload never call it.
+/// builds the Adapter that takes it. Loading and reloading leave the reference unresolved.
+///
+/// # Examples
 ///
 /// ```
 /// use ganzir_config::{Derived, ResolveDerived};
@@ -99,25 +100,35 @@ impl<E: fmt::Display + fmt::Debug> std::error::Error for DeriveError<E> {
 /// # Ok::<(), ganzir_config::DeriveError<std::num::ParseIntError>>(())
 /// ```
 pub trait ResolveDerived<T> {
-    /// Runs the command once through `sh -c`, and parses its stdout, with
-    /// one trailing newline (`\n` or `\r\n`) trimmed, with `T`'s [`FromStr`].
+    /// Runs the command and parses its output using [`FromStr`].
+    ///
+    /// The command has the same input and output handling as
+    /// [`resolve_with`](Self::resolve_with).
     ///
     /// # Errors
     ///
-    /// A [`DeriveError`] if `sh` can't start, the command fails or is ended
-    /// by a signal, its output isn't UTF-8, or `T::from_str` refuses it,
-    /// with `T::from_str`'s error. The error never holds the command's
-    /// stderr, and holds its stdout only if `T::Err` repeats it.
+    /// Returns the failures described by [`resolve_with`](Self::resolve_with).
+    /// [`DeriveFailure::Parse`] carries the error from [`FromStr::from_str`].
+    ///
+    /// # Panics
+    ///
+    /// Propagates a panic from [`FromStr::from_str`].
     fn resolve(&self) -> Result<T, DeriveError<T::Err>>
     where
         T: FromStr,
         T::Err: fmt::Display;
 
-    /// Runs the command once through `sh -c`, and parses its stdout, with
-    /// one trailing newline (`\n` or `\r\n`) trimmed, with `parse`.
+    /// Runs the command and gives its output to the supplied parser.
+    ///
+    /// Waits for `sh -c` to finish, discards stdin and stderr, and passes
+    /// UTF-8 stdout to `parse` after trimming one trailing LF or CRLF.
     ///
     /// Use it for a value with no [`FromStr`], or one the command prints in
-    /// its own form. A list, one item per line:
+    /// its own form.
+    ///
+    /// # Examples
+    ///
+    /// Read a list with one item per line.
     ///
     /// ```
     /// use ganzir_config::{Derived, ResolveDerived};
@@ -151,17 +162,23 @@ pub trait ResolveDerived<T> {
     ///
     /// assert_eq!(Derived::<Tier>::new("echo pro").resolve_with(tier)?, Tier::Pro);
     ///
-    /// let err = Derived::<Tier>::new("echo gold").resolve_with(tier).unwrap_err();
-    /// assert!(matches!(err.failure, DeriveFailure::Parse("expected `free` or `pro`")));
+    /// let result = Derived::<Tier>::new("echo gold").resolve_with(tier);
+    /// assert!(matches!(result, Err(error) if matches!(error.failure,
+    ///     DeriveFailure::Parse("expected `free` or `pro`"))));
     /// # Ok::<(), ganzir_config::DeriveError<&'static str>>(())
     /// ```
     ///
     /// # Errors
     ///
-    /// A [`DeriveError`] if `sh` can't start, the command fails or is ended
-    /// by a signal, its output isn't UTF-8, or `parse` refuses it, with
-    /// `parse`'s error. The error never holds the command's stderr, and
-    /// holds its stdout only if `parse`'s error repeats it.
+    /// The [`DeriveError::failure`] distinguishes a process launch or
+    /// wait failure ([`DeriveFailure::Spawn`]), an unsuccessful exit
+    /// ([`DeriveFailure::Exit`]), invalid UTF-8 ([`DeriveFailure::NotUtf8`])
+    /// and a parser error ([`DeriveFailure::Parse`]). The parser's error
+    /// can contain stdout. Stderr is omitted.
+    ///
+    /// # Panics
+    ///
+    /// Propagates a panic from `parse`.
     fn resolve_with<E, F>(&self, parse: F) -> Result<T, DeriveError<E>>
     where
         E: fmt::Display,

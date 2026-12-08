@@ -1,33 +1,18 @@
-//! The config plugin: edits to the application's config file while it runs
-//! become Facts (design-basis:ganzir-config/live-config-contract).
+//! Publishes typed Facts when the application's config file changes while Running.
 //!
-//! Startup config never comes from here: `main` loads it with
-//! `ganzir-config` and passes each plugin its section through its
-//! constructor. This plugin watches the same file afterwards, from
-//! Started until Stopping, and reports each edit:
+//! Load the bootstrap config with `ganzir-config` and pass each plugin its
+//! initial values through its constructor. To enable live reloads, pair
+//! [`file_plugin`] with the simulation or Tokio Adapter that owns the
+//! assembled file. Add one instance per watched file.
 //!
-//! - a change to one of a [`LiveConfigurable`] plugin's live keys sends
-//!   [`LiveConfig<P>`] with all of that plugin's new live values, which the
-//!   plugin handles like any other Fact;
-//! - a change to any other key sends [`TakesEffectOnRestart`], naming the
-//!   section and key, so no edit is silently ignored;
-//! - an edit that fails to load sends [`ConfigRejected`], and the old
-//!   values stay in force.
-//!
-//! No plugin needs this one to start (design-basis:admission): without it a
-//! application runs on its startup config, and live values never change. Its
-//! Facts never arrive during Starting, since it starts watching only once
-//! the application has Started (design-basis:ganzir-config/live-config-contract).
-//!
-//! Register declared sections with `ganzir-config`'s typed loader, then
-//! load and assemble startup in `main`. Give the resulting bound file to
-//! the sim or tokio adapter and add it with [`file_plugin`]. Add one
-//! instance named `config` per file. The application's update enum implements
-//! [`Publish`] to send each variant's typed Fact. List those Facts,
-//! [`TakesEffectOnRestart`], [`ConfigRejected`] and the update enum's
-//! [`FileOutcome`] in `messages!`. Restart notices and rejections are
-//! reported once per file. Each distinct rejection reason is reported
-//! once until a revision loads successfully.
+//! Implement [`Publish`] for the application's update type. List each live
+//! Fact, [`TakesEffectOnRestart`], [`ConfigRejected`] and [`FileOutcome`]
+//! in [`messages!`](ganzir_macros::messages). The plugin sends [`ConfigCommand::Watch`]
+//! on [`Started`](ganzir::Started) and [`ConfigCommand::Unwatch`] on
+//! [`Stopping`](ganzir::Stopping). A successful revision yields each
+//! changed section's complete live values and each changed restart-only
+//! key's location. A rejected revision leaves the previous values in
+//! effect. Each distinct rejection is sent once until a revision succeeds.
 //!
 //! # Examples
 //!
@@ -65,22 +50,8 @@
 //! for the protocol's Messages and Commands. For [`LiveConfig`],
 //! the plugin's live values must implement
 //! `serde::Serialize`. For [`FileOutcome`], the update enum implements it.
-//!
-//! The config plugin reports each reload as a file-wide Outcome.
-//!
-//! ```compile_fail
-//! use ganzir_config_live::ConfigOutcome;
-//! ```
-//!
-//! ```
-//! use ganzir_config_live::{ConfigRejected, FileOutcome, RejectReason};
-//!
-//! // An Adapter reports the failed reload to the logic.
-//! let edit = FileOutcome::<()>(Err(RejectReason::Unreadable));
-//! // The logic can turn its typed reason into a Fact without file contents.
-//! let rejected = edit.0.err().map(|reason| ConfigRejected { reason });
-//! assert_eq!(rejected, Some(ConfigRejected { reason: RejectReason::Unreadable }));
-//! ```
+
+// design-basis:ganzir-config/live-config-contract, design-basis:admission
 #![no_std]
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -100,16 +71,17 @@ pub use ganzir_configurable::{LiveConfigurable, RejectReason, SectionName};
 
 /// Reports a section's complete live values after an edit changes any of them.
 ///
-/// It carries every live value, changed or not, so the plugin replaces
-/// what it has. A plugin handles it like any other Fact. Its starting
-/// values came through its constructor; this Fact never arrives in a
-/// application without the config plugin.
+/// The config plugin sends this Fact with the section's complete live
+/// values after an accepted revision changes them. The initial values
+/// come through the receiving plugin's constructor.
 ///
-/// It is a Fact: every instance of `P` in the application hears
-/// every section's. So a plugin binds its section once, at construction
-/// (its plugin name, or the name `main` gave it with `add_plugin_as`),
-/// and ignores a `LiveConfig<P>` for any other section. Read the values
-/// through [`values_for`](Self::values_for), which makes that check:
+/// Any instance wired to handle this Fact can receive it for any section
+/// of `P`. Bind the section name at construction and use
+/// [`values_for`](Self::values_for) before replacing the current values.
+/// Use the plugin name or the name the application gave the instance with
+/// [`App::add_plugin_as`](ganzir::App::add_plugin_as).
+///
+/// # Examples
 ///
 /// ```
 /// # use ganzir_configurable::{Configurable, LiveConfigurable};
@@ -202,6 +174,11 @@ impl<P: LiveConfigurable> serde::Serialize for LiveConfig<P>
 where
     P::Live: serde::Serialize,
 {
+    /// Encodes the registered section name and its complete live values.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error from the serializer or from encoding the live values.
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
 
@@ -236,29 +213,21 @@ pub struct TakesEffectOnRestart {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct ConfigRejected {
-    /// Why it failed: only locations (the file's section names, table keys
-    /// and array indices, and a line and column), with fixed wording in its
-    /// `Display`.
-    ///
-    /// It keeps those structural names from the file, but never a value or
-    /// free-form text, such as serde's or a deserializer's message, which
-    /// may quote a pasted secret: a Fact
-    /// enters the queue (design-basis:plugins-are-trusted). An adapter builds it with
-    /// the bound file. The operator sees
-    /// serde's own message when the application next starts with the file.
+    /// The typed reason, with structural locations where available.
+    // design-basis:plugins-are-trusted
     pub reason: RejectReason,
 }
 
 ganzir_macros::fact!(TakesEffectOnRestart, ConfigRejected);
 
-/// What the config logic asks its adapter to do.
+/// Starts or stops the Adapter's file watch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub enum ConfigCommand {
-    /// Start watching the file, reporting each edit as a
-    /// [`FileOutcome`]. Given once, on Started. An edit made since
-    /// `main` loaded the file is reported then.
+    /// Starts watching on [`ganzir::Started`] and reports revisions as [`FileOutcome`].
+    ///
+    /// Check for edits made since `main` loaded the startup revision.
     Watch,
-    /// Stop watching. Given on Stopping.
+    /// Stops watching on [`ganzir::Stopping`].
     Unwatch,
 }

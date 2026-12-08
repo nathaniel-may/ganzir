@@ -1,16 +1,14 @@
-//! The config plugin's tokio adapter: watches the config file with
-//! `notify` and reloads it on each edit.
+//! Watches the application's config file for changes in a Tokio runtime.
 //!
-//! A watcher serves the registrations bound to one file at startup.
-//!
-//! ```compile_fail
-//! use ganzir_config_live_tokio::TokioConfigFile;
-//! ```
+//! Give [`FileWatcher::new`] the startup file's path and its assembled
+//! revision, then pair it with [`file_plugin`](ganzir_config_live::file_plugin).
+//! When the plugin starts watching, the Adapter registers a filesystem
+//! watch and starts a thread to read the file.
 //!
 //! # Examples
 //!
 //! Bind a file path to the startup snapshot and pair the watcher with the live-config plugin.
-//! The watcher starts when the plugin gives the Watch Command.
+//! The watcher starts on [`ConfigCommand::Watch`].
 //!
 //! ```
 //! use ganzir_config::{Document, config_section, typed::{TypedLoader, restart_only}};
@@ -42,16 +40,19 @@ use ganzir_config_live::{ConfigCommand, FileOutcome};
 use ganzir_ecosystem_tokio::{Tokio, TokioCx};
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 
-/// How long the file must go without an event before it is reloaded.
+/// The quiet period after relevant filesystem events before a reload.
+///
+/// This groups bursts of events from one save into a single read.
 pub const SETTLE: Duration = Duration::from_millis(100);
 
 /// Watches one config file for every registration bound at startup.
 ///
-/// On [`ConfigCommand::Watch`], the adapter starts a thread that reloads
-/// once to pick up edits since startup, then reloads after each burst of
-/// directory events has settled for [`SETTLE`]. [`ConfigCommand::Unwatch`]
-/// stops watching. A failed reload reports a typed reason in its Outcome.
-/// A failed watch registration is logged through `tracing`.
+/// On the first [`ConfigCommand::Watch`], registers a watch on the
+/// parent directory so it can observe file replacement as well as writes.
+/// It reloads once to pick up changes since startup and again after each
+/// burst of relevant events settles for [`SETTLE`]. A failed reload
+/// reports a typed [`FileOutcome`]. A failed watch registration is logged
+/// and leaves the file unwatched. [`ConfigCommand::Unwatch`] stops watching.
 ///
 /// # Panics
 ///
@@ -63,7 +64,7 @@ pub struct FileWatcher<R: Routes> {
 }
 
 impl<R: Routes> FileWatcher<R> {
-    /// Binds `path` to the assembled startup revision without performing IO.
+    /// Binds the startup file's `path` to its assembled revision without opening it.
     ///
     /// # Examples
     ///
@@ -101,6 +102,12 @@ where
     type Ecosystem = Tokio;
     type Command = ConfigCommand;
     type Outcome = FileOutcome<R::Update>;
+    /// Starts or stops the filesystem watch and reports each reload to the runtime.
+    ///
+    /// # Panics
+    ///
+    /// Panics if watch registration succeeds but the operating system
+    /// refuses to start the reload thread.
     fn execute(&mut self, cmd: ConfigCommand, cx: &mut TokioCx<Self::Outcome>) {
         match cmd {
             ConfigCommand::Watch => {

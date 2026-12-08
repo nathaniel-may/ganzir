@@ -1,5 +1,5 @@
-//! [`SecretRef`]: how a config names a secret without holding it
-//! (design-basis:plugins-are-trusted, design-basis:ganzir-config/secrets-from-commands).
+//! Stores command references for secrets resolved during startup.
+// design-basis:plugins-are-trusted, design-basis:ganzir-config/secrets-from-commands
 
 use alloc::string::String;
 
@@ -29,12 +29,13 @@ const HOW_TO_GIVE_ONE: &str = "a secret is given as a reference, \
 /// rejected values from its error message.
 ///
 /// At startup, `ganzir-config`'s `ResolveSecret::resolve` can run the command
-/// and return a redacting `Secret<T>` for the Adapter that needs it
-/// (design-basis:ganzir-config/secrets-from-commands). A reload compares the command text
+/// and return a redacting `Secret<T>` for the Adapter that needs it. A reload compares the command text
 /// without executing it. Declare references under restart-only keys in
 /// [`Configurable::Config`](crate::Configurable::Config) so that a changed
 /// reference yields a restart location. The loader treats an entire key as
 /// live when it is in [`LiveConfigurable::Live`](crate::LiveConfigurable::Live).
+///
+/// # Examples
 ///
 /// ```
 /// use ganzir_configurable::{SecretRef, config_section};
@@ -52,7 +53,6 @@ const HOW_TO_GIVE_ONE: &str = "a secret is given as a reference, \
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 pub struct SecretRef {
-    /// The command, serialized under the key the file writes it with.
     secret: String,
 }
 
@@ -77,6 +77,12 @@ impl SecretRef {
 }
 
 impl<'de> Deserialize<'de> for SecretRef {
+    /// Parses a single `secret` entry containing the command text.
+    ///
+    /// # Errors
+    ///
+    /// Returns the deserializer's error if the input lacks a string
+    /// `secret` entry or includes any other entry.
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         command_table::deserialize(deserializer, "secret", HOW_TO_GIVE_ONE)
             .map(|secret| SecretRef { secret })

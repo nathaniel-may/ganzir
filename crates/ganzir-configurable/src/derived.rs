@@ -1,5 +1,5 @@
-//! [`Derived`]: a config value a command prints, named by the command and
-//! run where it is used (design-basis:ganzir-config/secrets-from-commands).
+//! Stores command references for values resolved during startup.
+// design-basis:ganzir-config/secrets-from-commands
 
 use alloc::string::String;
 use core::fmt;
@@ -17,52 +17,20 @@ const HOW_TO_GIVE_ONE: &str = "a derived value is given as \
     never as a plain value, and never as `{ secret = … }`: \
     a secret is a `SecretRef` field";
 
-/// A derived value: the command that prints a config value of type `T`,
-/// such as a port or a list of hosts, and not the value itself.
+/// Stores the command that supplies a non-secret config value of type `T`.
 ///
-/// A plugin's config names a field `Derived<T>` when its value comes from
-/// a command, and a user gives it as one:
+/// Declare the field under a restart-only key in
+/// [`Configurable::Config`](crate::Configurable::Config). In TOML, supply
+/// `{ command = "<command>" }`. Deserialization accepts a single string key
+/// named `command` and stores its text. Debug output and serialization
+/// include the command. Equality compares the command text.
 ///
-/// ```toml
-/// [github]
-/// owner = { command = "git config github.user" }
-/// ```
+/// Resolve the value at startup with `ganzir-config`'s
+/// `ResolveDerived::resolve` or `ResolveDerived::resolve_with`.
+/// Parser errors can include the command's output. For output that needs
+/// redaction, use [`SecretRef`](crate::SecretRef).
 ///
-/// A field is either a literal `T` or a `Derived<T>`. The plugin chooses
-/// in its types, and nothing in the loader decides whether a value is a
-/// command. Only `{ command = "<command>" }` deserializes as a
-/// `Derived<T>`: a plain value, any other table, an extra key, a command
-/// that isn't a string and a `{ secret = … }` are load errors that say
-/// how to give one, and never repeat the value they were given.
-///
-/// Loading the config runs nothing: the field holds the command's text.
-/// The value is derived where it is used, typically when `main` builds
-/// the adapter that needs it, with `ganzir-config`'s
-/// `ResolveDerived::resolve`, or `resolve_with` and a parser of the
-/// plugin's own.
-///
-/// Which to choose:
-///
-/// - A **literal `T`** for a value the operator writes in the file.
-/// - A **`Derived<T>`** for a value a command prints, which isn't secret.
-///   Its output is an ordinary value: a parse error may quote it.
-/// - A **[`SecretRef`](crate::SecretRef)** for a command that prints a secret
-///   such as a token. `ganzir-config`'s `ResolveSecret::resolve` wraps the value
-///   in a `Secret` with redacted Debug output and omits the command's output
-///   from resolution errors.
-///
-/// The command text in a `Derived<T>` is ordinary config. It is
-/// recorded as itself, `{ command = "<command>" }`, and compared on reload
-/// like any other value. Like a `SecretRef`, it belongs in a plugin's
-/// [`Configurable::Config`](crate::Configurable::Config), so a changed
-/// command takes effect on restart and a reload runs nothing. Never put
-/// one in a [`LiveConfigurable::Live`](crate::LiveConfigurable::Live)
-/// type, nor under a top-level key that a `Live` field reads: a live key
-/// is applied as a whole, so a changed command there would be reported as
-/// live, with no `TakesEffectOnRestart`. Nothing enforces this for you.
-///
-/// `T` is only a marker: a `Derived<T>` is `Debug`, `Clone`, `Eq`, `Hash`
-/// and `Serialize` whatever `T` is.
+/// # Examples
 ///
 /// ```
 /// use ganzir_configurable::{Derived, config_section};
@@ -79,13 +47,12 @@ const HOW_TO_GIVE_ONE: &str = "a derived value is given as \
 /// assert_eq!(port.command(), "printenv PORT");
 /// ```
 pub struct Derived<T> {
-    /// The command, serialized under the key the file writes it with.
     command: String,
     _value: PhantomData<T>,
 }
 
 impl<T> Derived<T> {
-    /// A derived value that `command` prints.
+    /// Stores `command` for later resolution without executing it.
     pub fn new(command: impl Into<String>) -> Self {
         Self {
             command: command.into(),
@@ -99,7 +66,7 @@ impl<T> Derived<T> {
     }
 }
 
-// By hand rather than derived, so none of them needs a bound on `T`.
+// Keep these implementations independent of the command output type.
 
 impl<T> fmt::Debug for Derived<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -130,6 +97,11 @@ impl<T> Hash for Derived<T> {
 }
 
 impl<T> Serialize for Derived<T> {
+    /// Encodes the reference as a table with a single `command` entry.
+    ///
+    /// # Errors
+    ///
+    /// Returns the serializer's error if it cannot encode the value.
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut table = serializer.serialize_struct("Derived", 1)?;
         table.serialize_field("command", &self.command)?;
@@ -138,6 +110,12 @@ impl<T> Serialize for Derived<T> {
 }
 
 impl<'de, T> Deserialize<'de> for Derived<T> {
+    /// Parses a single `command` entry containing the command text.
+    ///
+    /// # Errors
+    ///
+    /// Returns the deserializer's error if the input lacks a string
+    /// `command` entry or includes any other entry.
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         command_table::deserialize(deserializer, "command", HOW_TO_GIVE_ONE).map(Self::new)
     }

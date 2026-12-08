@@ -1,12 +1,15 @@
-//! The typed loader: declared sections, composed in `main`, loaded into one
-//! typed [`Snapshot`] (design-basis:ganzir-config/config-file).
+//! Composes named section registrations into a typed bootstrap config snapshot.
 //!
 //! A plugin declares its section once with
 //! [`config_section!`](crate::config_section): each top-level key, its TOML
 //! name, its type, and whether it is restart-only or live. `main` names
 //! every declared section it expects with [`plugin`] (the plugin's name,
 //! [`LogicDefinition::name`]) or [`plugin_as`] (the name it gave the plugin
-//! with `add_plugin_as`, design-basis:plugin-names), and composes them as a tuple:
+//! with [`App::add_plugin_as`](ganzir::App::add_plugin_as)).
+//!
+//! # Examples
+//!
+//! Load two named instances of the same section schema.
 //!
 //! ```
 //! use ganzir_config::config_section;
@@ -55,44 +58,15 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
-//! # How it parses
+//! [`TypedLoader::new`] checks registration conflicts before loading.
+//! [`TypedLoader::load_document`] accepts a named table per section and
+//! reports unknown sections or keys, missing required fields, and invalid
+//! values. Error locations use table keys and array indices. A quoted
+//! key such as `'a.b'` differs from key `b` inside table `a`.
 //!
-//! - **Registration first.** [`TypedLoader::new`] refuses, with a
-//!   [`RegistrationError`], a section registered twice, a section named
-//!   [`DRIVER_SECTION`], and a declared section that owns one TOML name
-//!   twice. No edit to the file could fix any of them, so they are not
-//!   [`LoadError`]s.
-//! - **One owner per key.** A section is read once, as a whole, through
-//!   [`SectionSchema::deserialize_section`]. Each key is read by the one
-//!   field that declares it, as restart-only or live, so nothing probes a
-//!   half to learn whether a key is live, and a key no field declares is an
-//!   unknown key because the declared type doesn't have it.
-//! - **Every mistake is a [`LoadError`]**, never a panic or a silent
-//!   default: an unknown section ([`LoadError::UnknownSection`]); an
-//!   unknown key at the top level or at any depth inside a field's value
-//!   ([`LoadError::UnknownKey`], with the key's structural path); an invalid
-//!   value or a missing required field ([`LoadError::Invalid`], its
-//!   message scrubbed of the file's strings); and a section given as
-//!   anything but a table, `name = [1]` or `[[name]]`
-//!   ([`LoadError::Invalid`] at the section, with an empty path). Its
-//!   [`reject_reason`](LoadError::reject_reason) holds locations only.
-//! - **Paths are structural.** A key is matched by its steps (table keys
-//!   and array indices), never by its dotted rendering, so the quoted key
-//!   `'a.b'` and the key `b` of the table `a` are different keys.
-//! - **Defaults are applied while loading**, so the snapshot holds only
-//!   the values that will run (design-basis:ganzir-config/config-contract).
-//! - **Loading runs nothing** (design-basis:ganzir-config/secrets-from-commands). A [`SecretRef`](crate::SecretRef)
-//!   or [`Derived<T>`](crate::Derived) field holds its command, and is
-//!   resolved where it is used.
-//!
-//! The [`Snapshot`] holds the driver's settings and, for each
-//! registration, a [`Declared`] with its name, its `Config` and its `Live`.
-//! Its `Debug` shows every section and every effective value, a secret
-//! reference or derived value as its command, so `main` passes it to the
-//! runtime for its `RunWitness` (design-basis:instance-id).
-//!
-//! Only named-table sections can be declared (design-basis:ganzir-config/config-file): there is no
-//! `#[serde(flatten)]` and no section whose root is an array.
+//! The [`Snapshot`] holds the driver's settings and a [`Declared`] value
+//! for each registration. It includes defaults and unresolved references
+//! so the runtime's Witness can record the bootstrap config.
 //!
 //! # Assembling and reloading
 //!
@@ -104,6 +78,9 @@
 //! [`BoundFile`], whose [`reload`](BoundFile::reload) returns typed
 //! [`FileChanges`](crate::FileChanges). The crate docs walk through the
 //! stages.
+
+// design-basis:ganzir-config/config-file, design-basis:ganzir-config/config-contract
+// design-basis:ganzir-config/secrets-from-commands, design-basis:plugin-names, design-basis:instance-id
 
 use std::collections::BTreeSet;
 use std::fmt::{self, Debug};
@@ -189,15 +166,17 @@ impl<P> Debug for Registration<P> {
     }
 }
 
-/// Expect plugin `P`'s declared section under its plugin name,
-/// [`P::name()`](LogicDefinition::name).
+/// Registers the section under the plugin's [`LogicDefinition::name`].
+///
+/// Use [`plugin_as`] when the application chose a different name.
 pub fn plugin<P: SectionSchema + LogicDefinition>() -> Registration<P> {
     plugin_as::<P>(P::name())
 }
 
-/// Expect plugin `P`'s declared section under `name`: the name `main`
-/// gave the plugin with `add_plugin_as` (design-basis:plugin-names), or the section's own
-/// name for one with no plugin behind it.
+/// Registers a section under an application-selected name.
+///
+/// Use the same name as [`App::add_plugin_as`](ganzir::App::add_plugin_as)
+/// for a renamed plugin, or name a section that supplies application settings.
 pub fn plugin_as<P: SectionSchema>(name: impl Into<String>) -> Registration<P> {
     Registration {
         name: name.into(),
@@ -399,9 +378,13 @@ impl<E: DriverDefaults, R: Registrations> TypedLoader<E, R> {
     ///
     /// # Errors
     ///
-    /// A [`RegistrationError`] for a section registered twice, a section
-    /// named [`DRIVER_SECTION`], or a declared section owning one TOML name
-    /// twice.
+    /// Returns [`RegistrationError::SectionTwice`] for a repeated section,
+    /// [`RegistrationError::DriverSection`] for a claim on [`DRIVER_SECTION`],
+    /// or [`RegistrationError::KeyOwnedTwice`] for a repeated schema key.
+    ///
+    /// # Panics
+    ///
+    /// Propagates panics from custom [`Registrations`] implementations.
     pub fn new(registrations: R) -> Result<Self, RegistrationError> {
         let mut names = BTreeSet::from([DRIVER_SECTION.to_owned()]);
         registrations.register(&mut names)?;
@@ -421,6 +404,11 @@ impl<E: DriverDefaults, R: Registrations> TypedLoader<E, R> {
     ///
     /// A [`LoadError`] for a file that exists but can't be read or isn't
     /// TOML, and every error [`load_document`](Self::load_document) gives.
+    ///
+    /// # Panics
+    ///
+    /// Propagates application-supplied panics as described by
+    /// [`load_document`](Self::load_document).
     pub fn load(&self, path: Option<&Path>) -> Result<Snapshot<E, R::Snapshot>, LoadError> {
         self.load_document(Document::read(path)?)
     }
@@ -429,9 +417,14 @@ impl<E: DriverDefaults, R: Registrations> TypedLoader<E, R> {
     ///
     /// # Errors
     ///
-    /// A [`LoadError`] for an unknown section; an unknown key, at any
-    /// depth; an invalid value; a missing required field; or a declared
-    /// section that isn't a table.
+    /// Returns [`LoadError::UnknownSection`] or [`LoadError::UnknownKey`]
+    /// for an unrecognized section or key. Returns [`LoadError::Invalid`]
+    /// for a rejected value, a missing required field or a non-table section.
+    ///
+    /// # Panics
+    ///
+    /// Propagates panics from application-supplied defaults, deserializers
+    /// or registration implementations.
     pub fn load_document(&self, document: Document) -> Result<Snapshot<E, R::Snapshot>, LoadError> {
         let Document(mut file) = document;
         if let Some(section) = file.keys().find(|s| !self.names.contains(s.as_str())) {
@@ -449,11 +442,10 @@ impl<E: DriverDefaults, R: Registrations> TypedLoader<E, R> {
     }
 }
 
-/// One revision of the file, loaded: the driver's settings and every
-/// declared section, with defaults applied.
+/// Holds the driver settings and every registered section with defaults applied.
 ///
-/// Its `Debug` shows every section and every value that will run, so
-/// `main` passes it to the runtime for its Witness (design-basis:instance-id).
+/// Pass it to the runtime for its Witness. Debug shows the loaded driver
+/// settings and sections, including the text of command references.
 pub struct Snapshot<E, S> {
     driver: DriverConfig,
     sections: S,
@@ -461,8 +453,13 @@ pub struct Snapshot<E, S> {
 }
 
 impl<E: DriverDefaults, S> Snapshot<E, S> {
-    /// The driver's settings, for `Driver::start`, with each deadline
-    /// converted by [`DriverDefaults::from_millis`].
+    /// Returns driver settings with deadlines in the Ecosystem's duration type.
+    ///
+    /// Pass the settings to [`Driver::start`](ganzir::Driver::start).
+    ///
+    /// # Panics
+    ///
+    /// Propagates panics from the Ecosystem's [`DriverDefaults::from_millis`].
     pub fn driver(&self) -> DriverSettings<E> {
         driver_settings(&self.driver)
     }
