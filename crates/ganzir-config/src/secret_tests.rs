@@ -115,15 +115,19 @@ fn a_secret_ref_refuses_every_value_that_is_not_a_reference_without_echoing_it()
         "{ command = \"printf '%s%s' ghp_ derived\" }",
     ] {
         let text = format!("[github]\ntoken = {value}\n");
-        let (section, key, message) = invalid_at(load(&text).unwrap_err());
+        let error = load(&text).unwrap_err();
+        let display = error.to_string();
+        let debug = format!("{error:?}");
+        let (section, key, _) = invalid_at(error);
         // At the field, or at its `secret` key when that holds a non-string.
         assert_eq!(section, "github", "{value}");
         assert!(key == "token" || key == "token.secret", "{value}: {key}");
         assert!(
-            message.contains("{ secret = \"<command>\" }"),
-            "{value}: {message}"
+            display.contains("{ secret = \"<command>\" }"),
+            "{value}: {display}"
         );
-        assert!(!message.contains("ghp_"), "{value}: {message}");
+        assert!(!display.contains("ghp_"), "{value}: {display}");
+        assert!(!debug.contains("ghp_"), "{value}: {debug}");
     }
 }
 

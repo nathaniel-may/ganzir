@@ -22,6 +22,7 @@ serde = { workspace = true, features = ["std"] }
 toml = { version = "1.2.1", default-features = false, features = ["std", "serde", "parse"] }
 serde_ignored = "0.1.14"
 serde_path_to_error = "0.1.20"
+tracing = { workspace = true, features = ["std"] }
 
 [dev-dependencies]
 # Its `ConfigRejected`, serialized too, to check a rejected reload's Fact

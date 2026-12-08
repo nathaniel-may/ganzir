@@ -90,6 +90,16 @@ fn nested_fields_that_deny_unknown_keys_report_a_located_error() {
 }
 
 #[test]
+fn startup_error_reports_the_rejected_ordinary_value_and_expected_type() {
+    let document = Document::parse(Some("[log.sink]\nlimit = 'unlimited'\n")).unwrap();
+    let error = log_only().load_document(document).unwrap_err();
+    let displayed = error.to_string();
+    assert!(displayed.starts_with("[log.sink.limit]: "), "{displayed}");
+    assert!(displayed.contains("\"unlimited\""), "{displayed}");
+    assert!(displayed.contains("expected u32"), "{displayed}");
+}
+
+#[test]
 fn a_path_to_no_file_gives_every_default() {
     let missing = std::env::temp_dir().join("ganzir-config-no-such-dir/app.toml");
     let cfg = log_only().load(Some(&missing)).unwrap();

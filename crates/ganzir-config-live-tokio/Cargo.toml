@@ -33,3 +33,4 @@ ganzir-time = { path = "../ganzir-time" }
 ganzir-time-tokio = { path = "../ganzir-time-tokio" }
 serde = { workspace = true, features = ["derive"] }
 tokio = { workspace = true, features = ["rt-multi-thread"] }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["registry"] }

@@ -188,6 +188,7 @@ dependencies = [
  "serde_json",
  "serde_path_to_error",
  "toml",
+ "tracing",
 ]
 
 [[package]]
@@ -233,6 +234,7 @@ dependencies = [
  "serde",
  "tokio",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

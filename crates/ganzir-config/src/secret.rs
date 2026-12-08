@@ -126,8 +126,9 @@ impl<T: Wipe> fmt::Debug for Secret<T> {
 
 /// Reports which command failed to resolve a secret and why.
 ///
-/// The error carries the original command text. Keep sensitive literals
-/// out of that text so the error can be reported without revealing a secret.
+/// Display and Debug may show the command text. Store sensitive literals
+/// in the referenced source. The error omits stdout, stderr and errors
+/// returned by the secret's value parser.
 #[derive(Debug)]
 pub struct ResolveError {
     /// The original command text, which may be displayed when reporting the error.

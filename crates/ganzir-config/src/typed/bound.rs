@@ -13,7 +13,9 @@ use std::path::Path;
 use ganzir_configurable::{FileChanges, NoLive, SectionSchema};
 use ganzir_run::DriverDefaults;
 
-use super::{Declared, Registration, RegistrationError, Registrations, Snapshot, TypedLoader};
+use super::{
+    Declared, Registration, RegistrationError, Registrations, Sealed, Snapshot, TypedLoader,
+};
 use crate::{DRIVER_SECTION, Document, DriverConfig, LoadError, RejectReason};
 
 /// A watched section registration for constructing live updates when its values change.
@@ -81,7 +83,9 @@ where
 
 impl<P: SectionSchema, U> Registrations for Section<P, U> {
     type Snapshot = Declared<P>;
+}
 
+impl<P: SectionSchema, U> Sealed<Declared<P>> for Section<P, U> {
     fn register(&self, names: &mut BTreeSet<String>) -> Result<(), RegistrationError> {
         self.registration.register(names)
     }
@@ -175,7 +179,9 @@ where
 
 impl<P: SectionSchema<Live = NoLive>, U> Registrations for RestartOnly<P, U> {
     type Snapshot = Declared<P>;
+}
 
+impl<P: SectionSchema<Live = NoLive>, U> Sealed<Declared<P>> for RestartOnly<P, U> {
     fn register(&self, names: &mut BTreeSet<String>) -> Result<(), RegistrationError> {
         self.registration.register(names)
     }
@@ -209,8 +215,9 @@ fn restart_changes<P: SectionSchema, U>(
 
 /// Registrations a [`BoundFile`] routes reloads to.
 ///
-/// A [`Section`], a [`RestartOnly`], or a possibly nested tuple of them
-/// share the same update type.
+/// This trait is sealed. It is implemented by [`Section`], [`RestartOnly`],
+/// and tuples of these types, including nested tuples. Every registration
+/// in a tuple shares the same update type.
 pub trait Routes: Registrations {
     /// The application's update type, built by each live registration's constructor.
     type Update;
@@ -501,8 +508,9 @@ impl<E: DriverDefaults, R: Routes> BoundFile<E, R> {
     /// # Errors
     ///
     /// The [`RejectReason`] of the revision's [`LoadError`], which holds
-    /// locations only. The baseline stays, so a corrected revision reports
-    /// every change from the last one accepted.
+    /// locations only. A warning gives the operator the full loader error,
+    /// which may quote a rejected ordinary value. The baseline stays, so
+    /// a corrected revision reports every change from the last one accepted.
     ///
     /// # Panics
     ///
@@ -514,7 +522,13 @@ impl<E: DriverDefaults, R: Routes> BoundFile<E, R> {
     ) -> Result<FileChanges<R::Update>, RejectReason> {
         let next = revision
             .and_then(|document| self.loader.load_document(document))
-            .map_err(|error| error.reject_reason())?;
+            .map_err(|error| {
+                tracing::warn!(
+                    error = %error,
+                    "fix the config file; the previous values stay in effect"
+                );
+                error.reject_reason()
+            })?;
         let mut changes = FileChanges::empty();
         driver_changes(
             self.baseline.driver_config(),

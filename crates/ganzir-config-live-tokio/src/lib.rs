@@ -29,11 +29,13 @@
 #![warn(missing_docs)]
 #![deny(dead_code)]
 
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
+use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use ganzir::{Adapter, Outcome};
+use ganzir::Adapter;
 use ganzir_config::Document;
 use ganzir_config::typed::{BoundFile, Routes};
 use ganzir_config_live::{ConfigCommand, FileOutcome};
@@ -51,13 +53,10 @@ pub const SETTLE: Duration = Duration::from_millis(100);
 /// parent directory so it can observe file replacement as well as writes.
 /// It reloads once to pick up changes since startup and again after each
 /// burst of relevant events settles for [`SETTLE`]. A failed reload
-/// reports a typed [`FileOutcome`]. A failed watch registration is logged
-/// and leaves the file unwatched. [`ConfigCommand::Unwatch`] stops watching.
-///
-/// # Panics
-///
-/// Executing the watch Command panics if the operating system refuses to
-/// start the reload thread.
+/// reports a typed [`FileOutcome`]. If watch registration or reload thread
+/// startup fails, the Adapter warns and the application keeps its startup
+/// values. Restart the application to try again. [`ConfigCommand::Unwatch`]
+/// stops watching.
 pub struct FileWatcher<R: Routes> {
     directory: DirectoryWatch,
     file: Option<BoundFile<Tokio, R>>,
@@ -104,16 +103,19 @@ where
     type Outcome = FileOutcome<R::Update>;
     /// Starts or stops the filesystem watch and reports each reload to the runtime.
     ///
-    /// # Panics
-    ///
-    /// Panics if watch registration succeeds but the operating system
-    /// refuses to start the reload thread.
+    /// On failure to start watching, warns and leaves the startup values in effect.
     fn execute(&mut self, cmd: ConfigCommand, cx: &mut TokioCx<Self::Outcome>) {
         match cmd {
             ConfigCommand::Watch => {
                 if let Some(mut file) = self.file.take() {
-                    self.directory.start(cx, move |path| {
-                        FileOutcome(file.reload(Document::read(Some(path))))
+                    let reporter = cx.reporter();
+                    self.directory.start(move |path, rx| {
+                        thread::Builder::new().spawn(move || {
+                            reload_on_change(rx, || {
+                                reporter
+                                    .report(FileOutcome(file.reload(Document::read(Some(&path)))));
+                            });
+                        })
                     });
                 }
             }
@@ -135,14 +137,12 @@ impl DirectoryWatch {
         }
     }
 
-    fn start<O: Outcome + Send>(
+    fn start(
         &mut self,
-        cx: &mut TokioCx<O>,
-        mut read: impl FnMut(&Path) -> O + Send + 'static,
+        spawn: impl FnOnce(PathBuf, mpsc::Receiver<()>) -> io::Result<JoinHandle<()>>,
     ) {
-        // The watcher's thread only signals; a thread of our own
-        // waits for the file to settle, then reloads it, so the
-        // blocking read never runs on the runtime's workers.
+        // The watcher only signals. The reload thread waits for the file
+        // to settle so the blocking read stays off the runtime's workers.
         let (tx, rx) = mpsc::channel();
         let path = self.path.clone();
         let watched =
@@ -158,41 +158,41 @@ impl DirectoryWatch {
                 Ok(watcher)
             });
         match watched {
-            Ok(watcher) => self.watcher = Some(watcher),
-            Err(e) => {
-                tracing::error!(
-                    path = %self.path.display(),
-                    error = %e,
-                    "cannot watch the config file; live config will not change"
-                );
-                return;
-            }
+            Ok(watcher) => match spawn(self.path.clone(), rx) {
+                Ok(_) => self.watcher = Some(watcher),
+                Err(error) => self.warn_start_failure("start the reload thread", error),
+            },
+            Err(error) => self.warn_start_failure("watch the config file", error),
         }
-        let path = self.path.clone();
-        let reporter = cx.reporter();
-        // Ends when the watcher is dropped, which closes the
-        // channel.
-        std::thread::spawn(move || {
-            // Once at once, for an edit made since `main` loaded
-            // the file; an unchanged file reports no change.
-            reporter.report(read(&path));
-            while rx.recv().is_ok() {
-                // A save is often several events, and a write that
-                // is not atomic can be read half done: reload once
-                // the file has been quiet for `SETTLE`.
-                loop {
-                    match rx.recv_timeout(SETTLE) {
-                        Ok(()) => {}
-                        Err(mpsc::RecvTimeoutError::Timeout) => break,
-                        Err(mpsc::RecvTimeoutError::Disconnected) => return,
-                    }
-                }
-                reporter.report(read(&path));
-            }
-        });
     }
+
+    fn warn_start_failure(&self, action: &str, error: impl std::fmt::Display) {
+        tracing::warn!(
+            path = %self.path.display(),
+            error = %error,
+            "live config is off: cannot {action}; restart the application to try again"
+        );
+    }
+
     fn stop(&mut self) {
         self.watcher = None;
+    }
+}
+
+fn reload_on_change(rx: mpsc::Receiver<()>, mut reload: impl FnMut()) {
+    // Pick up edits made since startup before waiting for further changes.
+    reload();
+    while rx.recv().is_ok() {
+        // A save can emit several events and leave a partial file between
+        // writes. Wait for a quiet period before reading.
+        loop {
+            match rx.recv_timeout(SETTLE) {
+                Ok(()) => {}
+                Err(mpsc::RecvTimeoutError::Timeout) => break,
+                Err(mpsc::RecvTimeoutError::Disconnected) => return,
+            }
+        }
+        reload();
     }
 }
 
@@ -212,4 +212,38 @@ fn concerns(event: &notify::Event, path: &Path) -> bool {
             .paths
             .iter()
             .any(|p| p.file_name() == path.file_name())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unwatchable_path_leaves_live_config_off() {
+        let path = std::env::current_exe()
+            .unwrap()
+            .join("missing")
+            .join("app.toml");
+        let mut directory = DirectoryWatch::new(path);
+
+        directory.start(|_, _| panic!("reload thread started without a watch"));
+
+        assert!(directory.watcher.is_none());
+    }
+
+    #[test]
+    fn a_failed_reload_thread_leaves_live_config_off() {
+        let path = std::env::temp_dir().join("app.toml");
+        let mut directory = DirectoryWatch::new(path.clone());
+        let mut watch_registered = false;
+
+        directory.start(|watched_path, _| {
+            assert_eq!(watched_path, path);
+            watch_registered = true;
+            Err(io::Error::other("injected thread spawn failure"))
+        });
+
+        assert!(watch_registered);
+        assert!(directory.watcher.is_none());
+    }
 }

@@ -29,6 +29,7 @@ Explicit resolution runs through `sh -c`. Command failures report the command an
 
 ## Not promised
 
+- Hiding a secret written into an ordinary setting. A secret belongs in a `{ secret = "<command>" }` reference, whose command output never appears in errors. A value written directly into an ordinary setting is ordinary input, and a config loading error may quote it.
 - Secret rotation through reloads.
 - Redaction of values the application explicitly exposes or embeds in command text or structural keys.
 - A shell on every host.

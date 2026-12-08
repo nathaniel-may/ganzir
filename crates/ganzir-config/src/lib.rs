@@ -292,17 +292,16 @@ pub enum LoadError {
     Invalid {
         /// The section.
         section: String,
-        /// Where deserializing stopped inside the section, one step per
-        /// table key or array index. Empty when it stopped at the section
-        /// itself, as it does for a missing top-level field: a missing key
-        /// is never read, so the path ends at the table missing it.
+        /// Where deserializing stopped inside the section.
+        ///
+        /// The path can include table keys, array indices and enum labels
+        /// from the file. A missing key is never read, so the path ends at
+        /// the table missing it. An empty path refers to the section itself.
         path: Vec<String>,
-        /// serde's description of the failure, which names the key. It is
-        /// for operators. The loader attempts to redact quoted string
-        /// values from the failing input. The diagnostic can still contain
-        /// input from a custom deserializer.
-        /// `path` is for the operator; `at` below is what a reload's
-        /// rejection carries.
+        /// Why the field's type rejected the input or which required key is missing.
+        ///
+        /// The diagnostic may quote the rejected input of an ordinary field.
+        /// An invalid [`SecretRef`] reports the expected reference syntax.
         message: String,
         /// The structural part of `path`: its table keys and array indices,
         /// up to the first step that is neither, such as an enum variant's
@@ -533,27 +532,11 @@ fn read_ignoring<T: DeserializeOwned>(
     (result, ignored)
 }
 
-/// A failure to deserialize `value`, the whole of `section`, located by
-/// its path.
-///
-/// serde's message may quote the value it rejected, so every string in the
-/// value at that path is scrubbed from it.
-fn invalid(
-    section: &str,
-    e: &serde_path_to_error::Error<toml::de::Error>,
-    value: &toml::Value,
-) -> LoadError {
-    let path: Vec<String> = e.path().iter().map(segment).collect();
-    let mut hidden = Vec::new();
-    let failing = path.iter().try_fold(value, |value, step| match value {
-        toml::Value::Table(table) => table.get(step),
-        toml::Value::Array(array) => array.get(step.parse::<usize>().ok()?),
-        _ => None,
-    });
-    strings(failing.unwrap_or(value), &mut hidden);
+fn invalid(section: &str, error: &serde_path_to_error::Error<toml::de::Error>) -> LoadError {
+    let path: Vec<String> = error.path().iter().map(segment).collect();
     // The structural part only: a table key or array index, up to the
     // first step that is neither.
-    let at = FieldPath::from_steps(e.path().iter().map_while(|step| match step {
+    let at = FieldPath::from_steps(error.path().iter().map_while(|step| match step {
         serde_path_to_error::Segment::Map { key } => Some(PathStep::Key(key.clone())),
         serde_path_to_error::Segment::Seq { index } => Some(PathStep::Index(*index)),
         serde_path_to_error::Segment::Enum { .. } | serde_path_to_error::Segment::Unknown => None,
@@ -561,31 +544,9 @@ fn invalid(
     LoadError::Invalid {
         section: section.to_owned(),
         path,
-        message: scrub(e.inner().message(), &hidden),
+        message: error.inner().message().to_owned(),
         at,
     }
-}
-
-/// Every string anywhere in `value`.
-fn strings(value: &toml::Value, found: &mut Vec<String>) {
-    match value {
-        toml::Value::String(s) => found.push(s.clone()),
-        toml::Value::Table(table) => table.values().for_each(|v| strings(v, found)),
-        toml::Value::Array(array) => array.iter().for_each(|v| strings(v, found)),
-        _ => {}
-    }
-}
-
-/// `message` with each of `values` replaced wherever it is quoted, as serde
-/// quotes a value it rejects: `"value"` or `` `value` ``.
-fn scrub(message: &str, values: &[String]) -> String {
-    let mut message = message.to_owned();
-    for value in values.iter().filter(|v| !v.is_empty()) {
-        message = message
-            .replace(&format!("{value:?}"), "\"…\"")
-            .replace(&format!("`{value}`"), "`…`");
-    }
-    message
 }
 
 /// Deserializes `value`, the whole of `section`, as `T`, naming where any
@@ -596,13 +557,13 @@ fn scrub(message: &str, values: &[String]) -> String {
 /// and `serde_path_to_error` reports the path where deserializing failed.
 /// serde's message is carried for display and never parsed.
 fn read<T: DeserializeOwned>(section: &str, value: toml::Value) -> Result<T, LoadError> {
-    let (result, unknown) = read_ignoring::<T>(value.clone());
+    let (result, unknown) = read_ignoring::<T>(value);
     // An unknown key first: a misspelt key also leaves the real one
     // missing, and the misspelling is what to fix.
     if let Some(ignored) = unknown.into_iter().next() {
         return Err(ignored.unknown_in(section));
     }
-    result.map_err(|e| invalid(section, &e, &value))
+    result.map_err(|error| invalid(section, &error))
 }
 
 /// One step of a path into a section: a table key or an array index.

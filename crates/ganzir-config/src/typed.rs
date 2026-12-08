@@ -223,33 +223,41 @@ impl<P: SectionSchema> PartialEq for Declared<P> {
 
 impl<P: SectionSchema> Eq for Declared<P> {}
 
-/// The declared sections `main` composed: one [`Registration`], or a
-/// tuple of them, which may nest.
+/// The declared sections the application registers with a loader.
+///
+/// This trait is sealed. It is implemented by [`Registration`], `()`,
+/// [`Section`], [`RestartOnly`], and tuples of these types, including nested tuples.
 ///
 /// Its [`Snapshot`](Self::Snapshot) has the same shape, with a
-/// [`Declared`] for each registration, so each section's values are
-/// reached through the type that declared them.
-pub trait Registrations {
+/// [`Declared`] for each registered section.
+///
+/// # Examples
+///
+/// An application-defined type cannot implement this trait.
+///
+/// ```compile_fail,E0277
+/// use ganzir_config::typed::Registrations;
+///
+/// struct Custom;
+/// impl Registrations for Custom {
+///     type Snapshot = ();
+/// }
+/// ```
+pub trait Registrations: private::Sealed<Self::Snapshot> {
     /// The loaded sections, in the registrations' shape.
     type Snapshot: Debug;
-
-    /// Records each section's name in `names`, which starts with the
-    /// driver's, and checks it and its keys.
-    ///
-    /// # Errors
-    ///
-    /// Returns a [`RegistrationError`] for conflicting or invalid declarations.
-    #[doc(hidden)]
-    fn register(&self, names: &mut BTreeSet<String>) -> Result<(), RegistrationError>;
-
-    /// Removes and loads the registered sections from `file`.
-    ///
-    /// # Errors
-    ///
-    /// Returns a [`LoadError`] when a registered section is invalid or missing required values.
-    #[doc(hidden)]
-    fn parse(&self, file: &mut toml::Table) -> Result<Self::Snapshot, LoadError>;
 }
+
+mod private {
+    use super::{BTreeSet, LoadError, RegistrationError};
+
+    pub trait Sealed<S> {
+        fn register(&self, names: &mut BTreeSet<String>) -> Result<(), RegistrationError>;
+        fn parse(&self, file: &mut toml::Table) -> Result<S, LoadError>;
+    }
+}
+
+use private::Sealed;
 
 /// A section's two halves, read at once.
 struct Halves<P: SectionSchema>(P::Config, P::Live);
@@ -262,7 +270,9 @@ impl<'de, P: SectionSchema> serde::Deserialize<'de> for Halves<P> {
 
 impl<P: SectionSchema> Registrations for Registration<P> {
     type Snapshot = Declared<P>;
+}
 
+impl<P: SectionSchema> Sealed<Declared<P>> for Registration<P> {
     fn register(&self, names: &mut BTreeSet<String>) -> Result<(), RegistrationError> {
         if self.name == DRIVER_SECTION {
             return Err(RegistrationError::DriverSection {
@@ -311,7 +321,9 @@ impl<P: SectionSchema> Registrations for Registration<P> {
 
 impl Registrations for () {
     type Snapshot = ();
+}
 
+impl Sealed<()> for () {
     fn register(&self, _: &mut BTreeSet<String>) -> Result<(), RegistrationError> {
         Ok(())
     }
@@ -327,7 +339,9 @@ macro_rules! tuple_registrations {
     ($($r:ident),+) => {
         impl<$($r: Registrations),+> Registrations for ($($r,)+) {
             type Snapshot = ($($r::Snapshot,)+);
+        }
 
+        impl<$($r: Registrations),+> Sealed<($($r::Snapshot,)+)> for ($($r,)+) {
             #[allow(non_snake_case, reason = "one binding per type parameter")]
             fn register(&self, names: &mut BTreeSet<String>) -> Result<(), RegistrationError> {
                 let ($($r,)+) = self;
@@ -336,7 +350,7 @@ macro_rules! tuple_registrations {
             }
 
             #[allow(non_snake_case, reason = "one binding per type parameter")]
-            fn parse(&self, file: &mut toml::Table) -> Result<Self::Snapshot, LoadError> {
+            fn parse(&self, file: &mut toml::Table) -> Result<($($r::Snapshot,)+), LoadError> {
                 let ($($r,)+) = self;
                 Ok(($($r.parse(file)?,)+))
             }
