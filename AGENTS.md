@@ -10,6 +10,10 @@ Before a design decision or a docs change, read and use the [design basis](docs/
 - A first-party crate is optional and replaceable through a documented boundary. Plugins preserve observable protocols, runtimes drive an App and honor the runtime contract, and Ecosystems define interfaces shared by adapters and runtimes. Macros expand to trait impls and test kits use public APIs. Extension methods that need only public API can live in first-party crates.
 - Ganzir ships first-party plugins for starting, running and stopping with only the process. External work integrations belong in examples or application code. Examples are meant to read and copy.
 
+## README versions
+
+Dependency snippets pin the latest release tag. In-repo examples, including the Quickstart's clone, track the default branch. A release's preparation moves every pin to the new tag.
+
 ## Rust
 
 The exact stable toolchain in `rust-toolchain.toml` supplies rustfmt, Clippy and the `thumbv7em-none-eabi` target. Use it locally and in CI. A toolchain bump is a separate change.
