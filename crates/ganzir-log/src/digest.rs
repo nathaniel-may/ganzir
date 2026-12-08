@@ -13,25 +13,27 @@ use crate::head::{Head, Kind, Level};
 use crate::value::Name;
 use crate::{json, scalar, text};
 
-/// Tracks the optional byte limit and the digests already reported.
+/// Tracks the byte limit for digesting payload strings and their first appearances.
 ///
-/// A string value longer than `limit` bytes is written
-/// `sha:<first 8 hex digits of its SHA-256>/<len>B`, in both outputs. The
-/// caller owns `seen`, so rendering stays pure: pass the same `DigestOver`
-/// to every [`render`](crate::render) whose reports share one log.
-///
-/// Two values whose first 8 hex digits and length collide share a digest,
-/// and the second is never reported.
+/// In both formats, a string longer than [`Self::limit`] is written as
+/// `sha:<first 8 hex digits of SHA-256>/<len>B`. Reuse the same history on
+/// each call to [`render`](crate::render) for one output. Equal digests,
+/// including collisions, produce a single first-appearance report.
+/// Use `None` at the render call to disable digesting.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DigestOver {
     /// Strings longer than this many bytes are digested.
     pub limit: usize,
-    /// The digests already reported.
+    /// Digests already encountered in this output.
+    ///
+    /// Remove a digest to collect its report again the next time it appears.
     pub seen: BTreeSet<String>,
 }
 
 impl DigestOver {
-    /// Digests strings longer than `limit` bytes, with nothing seen yet.
+    /// Starts a fresh digest history for strings exceeding `limit` bytes.
+    ///
+    /// A zero limit digests every nonempty payload string.
     pub fn new(limit: usize) -> Self {
         Self {
             limit,
@@ -40,11 +42,10 @@ impl DigestOver {
     }
 }
 
-/// A digest's first appearance: the digest and the full value it stands
-/// for. Log it once, at info, with [`report_line`].
+/// Pairs a first-seen digest with the original string for [`report_line`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DigestReport {
-    /// `sha:<8 hex>/<len>B`.
+    /// The rendered replacement in the form `sha:<8 hex>/<len>B`.
     pub digest: String,
     /// The full string.
     pub value: String,
@@ -97,7 +98,19 @@ impl<'a> Digests<'a> {
 /// Renders an info record with the digest and its original value.
 ///
 /// The record uses the triggering time, plugin and instance. It writes
-/// `digest=sha:…/…B value="…"` without digesting the value again.
+/// the original string in the `value` field. The returned line has no
+/// trailing newline.
+///
+/// # Examples
+///
+/// ```
+/// use ganzir_log::{DigestReport, Format, Head, Kind, Level, report_line};
+///
+/// let head = Head::new(0, Level::Debug, Kind::Fact);
+/// let report = DigestReport { digest: "sha:ba7816bf/3B".into(), value: "abc".into() };
+/// let line = report_line(Format::Text, &head, &report);
+/// assert!(line.ends_with("digest=sha:ba7816bf/3B value=abc"));
+/// ```
 pub fn report_line(format: Format, trigger: &Head<'_>, report: &DigestReport) -> String {
     let head = Head {
         plugin: trigger.plugin,

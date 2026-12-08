@@ -52,7 +52,16 @@ config_section! {
         file_format: Format => "file-format",
         digest_over: Option<usize> => "digest-over",
     }
-    /// The two live severity thresholds in the log config.
+    /// Sets independent severity thresholds for stdout and file output.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use ganzir_log::{LogLevel, LogLevels};
+    ///
+    /// let levels = LogLevels { level: LogLevel::Warn, ..LogLevels::default() };
+    /// assert_eq!(levels.file_level, LogLevel::Debug);
+    /// ```
     #[derive(Copy, Serialize)]
     #[serde(rename_all = "kebab-case")]
     live pub struct LogLevels: Default {
@@ -77,6 +86,20 @@ impl Default for LogRestart {
 impl SectionSchema for Log {
     const KEYS: &'static [&'static str] = LogSection::KEYS;
 
+    /// Reads the startup config and its live levels together, filling in omitted fields.
+    ///
+    /// Unrecognized keys are passed to the deserializer as
+    /// [`IgnoredAny`](serde::de::IgnoredAny), so a loader tracking ignored
+    /// keys can report them.
+    ///
+    /// # Errors
+    ///
+    /// Returns the deserializer's error for invalid section values or a
+    /// failure reading the section.
+    ///
+    /// # Panics
+    ///
+    /// Propagates a panic from the supplied deserializer.
     fn deserialize_section<'de, D: serde::Deserializer<'de>>(
         input: D,
     ) -> Result<(LogConfig, LogLevels), D::Error> {
@@ -109,11 +132,28 @@ impl Default for LogLevels {
     }
 }
 
-/// The log outputs, formats, severity thresholds and digest limit at startup.
+/// Configures log destinations, formats, severity thresholds and digesting at startup.
+///
+/// Use this type for the `[log]` section of bootstrap config. Omitted fields
+/// use defaults, and direct deserialization rejects unknown fields. Only
+/// [`Self::level`] and [`Self::file_level`] can be applied through live config.
+///
+/// # Examples
+///
+/// ```
+/// use ganzir_log::{Format, LogConfig, LogLevel};
+///
+/// let config = LogConfig {
+///     stdout: Format::Json,
+///     level: LogLevel::Warn,
+///     ..LogConfig::default()
+/// };
+/// assert_eq!(config.levels().level, LogLevel::Warn);
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
 pub struct LogConfig {
-    /// Append to this file when present.
+    /// Appends to this path when configured and creates the file if absent.
     pub file: Option<String>,
     /// Standard output format. Defaults to text.
     pub stdout: Format,
@@ -123,7 +163,9 @@ pub struct LogConfig {
     pub level: LogLevel,
     /// File level. Defaults to debug and only applies to a configured file.
     pub file_level: LogLevel,
-    /// Replace string values longer than this many bytes with a digest.
+    /// Replaces longer payload strings with a digest at this byte limit.
+    ///
+    /// The default, `None`, disables digesting.
     pub digest_over: Option<usize>,
 }
 

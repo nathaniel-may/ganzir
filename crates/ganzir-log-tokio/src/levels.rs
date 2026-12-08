@@ -46,7 +46,10 @@ impl Drop for RebuildInterest {
     }
 }
 
-/// Shared access to the live levels of a subscriber and its sinks.
+/// Updates shared severity thresholds for a subscriber and all its sinks.
+///
+/// Obtain a handle with [`Logging::levels`](crate::Logging::levels).
+/// Clones update the same thresholds.
 #[derive(Clone)]
 pub struct LevelHandle(Arc<Levels>);
 
@@ -70,7 +73,15 @@ impl LevelHandle {
         let _ = self.0.scoped.set(dispatch.downgrade());
     }
 
-    /// Applies both live thresholds and refreshes cached tracing callsite interest.
+    /// Updates the shared stdout and file thresholds together.
+    ///
+    /// An update that changes either threshold refreshes tracing's
+    /// process-wide callsite cache while the subscriber is live.
+    ///
+    /// # Panics
+    ///
+    /// A tracing subscriber's callsite registration callback can panic
+    /// during the cache refresh, after the new thresholds take effect.
     pub fn set(&self, levels: LogLevels) {
         let thresholds = encode(levels);
         self.rebuild_if(|| self.0.thresholds.swap(thresholds, SeqCst) != thresholds);

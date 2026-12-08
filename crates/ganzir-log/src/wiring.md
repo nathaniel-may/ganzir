@@ -1,4 +1,5 @@
 ```no_run
+// This example reads app.toml and waits for a process shutdown signal.
 use std::path::Path;
 
 use ganzir_config::typed::{TypedLoader, section};

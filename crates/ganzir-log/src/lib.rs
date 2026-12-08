@@ -1,8 +1,10 @@
 //! Record a Ganzir instance's Messages, Commands, and adapter events.
 //!
-//! The format is defined by design-basis:ganzir-log/log-format.
-//! Attach a [`LogWitness`] to a runtime to log its Messages and Commands.
-//! The runtime-specific log crates supply sinks and collect adapter events.
+//! To log an application, construct a [`LogWitness`] with [`LogWitness::for_app`]
+//! and pass it to the runtime. Use a sink from the log crate for your
+//! Ecosystem to collect the Witness records and adapter events.
+//! To render a record directly, build a [`Head`] and a [`Payload`] and
+//! pass them to [`render`] with the selected [`Format`].
 //!
 //! In `[log]`, `level` sets the stdout threshold (default `info`) and
 //! `file-level` sets the file threshold (default `debug`). Error, warn and
@@ -20,7 +22,8 @@
 //! the Message, Command or adapter line itself, built from any
 //! [`serde::Serialize`] value with [`Payload::from_serialize`], or from an
 //! adapter line's text and fields with [`Payload::adapter_line`].
-//! [`render`] turns the two into one line in the selected [`Format`].
+//! Reuse a [`DigestOver`] for each output whose long values you want to
+//! digest. Rendering uses the supplied timestamp and performs no IO.
 //!
 //! # Examples
 //!
@@ -62,18 +65,8 @@
 //! );
 //! # Ok::<(), ganzir_log::Error>(())
 //! ```
-//!
-//! The Witness holds the Command registry. The rendering functions are
-//! deterministic and free of IO. They take no clock and keep no state.
-//! The sink holds the digest history ([`DigestOver`]).
-//!
-//! # `Result`
-//!
-//! A `Result` is recognised by serde's own shape: a newtype variant named
-//! `Ok` or `Err` of an enum named `Result`. A payload's own enum named
-//! `Result` with `Ok` and `Err` newtype variants is treated the same way:
-//! `Ok` is transparent, `Err` becomes the key `err`, and NAME's descent stops
-//! at either.
+
+// design-basis:ganzir-log/log-format
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -109,29 +102,50 @@ pub use witness::{AllCommandsSerialize, LogWitness, Sink};
 use alloc::string::String;
 use alloc::vec::Vec;
 
-/// One rendered line, and the digests it introduced.
+/// A formatted record and the first appearances of its digested values.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rendered {
     /// The line, with no trailing newline. A text line is always one line,
     /// and a JSON line is one object.
     pub line: String,
-    /// The digests this line used that were not yet in the
-    /// [`DigestOver`]'s `seen` set, in the order they appear. Each is now
-    /// in `seen`. Log each once, at info, with [`report_line`]. Empty
-    /// without a [`DigestOver`].
+    /// First appearances in traversal order, already added to [`DigestOver::seen`].
+    ///
+    /// Use [`report_line`] to write each original value at info. Without a
+    /// digest history this list is empty.
     pub reports: Vec<DigestReport>,
 }
 
-/// Renders one record in `format`.
+/// Renders a record as one text or JSON line and collects any new digests.
 ///
-/// With a [`DigestOver`], every string value longer than its limit is
-/// written as a digest, and each digest not yet in its `seen` set is
-/// added to it and returned in [`Rendered::reports`].
+/// Pass the same mutable [`DigestOver`] on successive calls for one output.
+/// Long payload strings are replaced with their digests, and each new digest
+/// is added to [`DigestOver::seen`] and returned in [`Rendered::reports`].
+/// Startup records from the Witness are exempt from digesting.
+///
+/// # Examples
+///
+/// ```
+/// use ganzir_log::{DigestOver, Format, Head, Kind, Level, Payload, Value, render};
+///
+/// let head = Head::new(0, Level::Info, Kind::Log);
+/// let fields = vec![("host".into(), Value::Str("example.org".into()))];
+/// let payload = Payload::adapter_line("connected", fields);
+/// let mut history = DigestOver::new(8);
+/// let first = render(Format::Text, &head, &payload, Some(&mut history))?;
+/// assert_eq!(first.reports[0].value, "example.org");
+/// assert!(render(Format::Text, &head, &payload, Some(&mut history))?.reports.is_empty());
+/// # Ok::<(), ganzir_log::Error>(())
+/// ```
 ///
 /// # Errors
 ///
-/// The current formats do not return errors for a constructed [`Payload`].
-/// Invalid serialized inputs are reported by [`Payload::from_serialize`].
+/// Both supported formats succeed for an already constructed [`Payload`].
+/// [`Payload::from_serialize`] reports failures when building one from a
+/// serializable value.
+///
+/// # Abort
+///
+/// Sufficiently deep payload nesting can exhaust the thread's stack.
 pub fn render(
     format: Format,
     head: &Head<'_>,

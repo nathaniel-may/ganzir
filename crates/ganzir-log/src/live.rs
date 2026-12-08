@@ -7,23 +7,51 @@ use ganzir_config_live::LiveConfig;
 
 use crate::LogLevels;
 
-/// Applies live levels from the config plugin through a log adapter.
+/// Sends new severity thresholds to the log adapter when its config section changes.
 ///
-/// It binds its config section at construction and applies a
-/// [`LiveConfig<Log>`] only for that section: the Fact is broadcast, so one
-/// for another section belongs to another instance.
+/// Add the plugin with [`plugin`] for the default section or with
+/// [`Log::new`] and an adapter for a named section. Include
+/// [`LiveConfig<Log>`](LiveConfig) and [`LogLevelsApplied`] in the application's Message
+/// enum. The adapter receives a [`LogLevels`] Command for a matching Fact.
 pub struct Log {
     section: String,
 }
 
-/// Adds live logging for the default log config section.
+/// Pairs the live level plugin for the `log` config section with its adapter.
+///
+/// Pass the pair to [`App::add_plugin`](ganzir::App::add_plugin).
+///
+/// # Examples
+///
+/// ```
+/// use ganzir::App;
+/// # use ganzir_config_live::LiveConfig;
+/// use ganzir_log::{Format, LogLevels};
+/// use ganzir_log_sim::SimLog;
+/// # ganzir_macros::messages! {
+/// #     enum Msg {
+/// #         LiveConfig(LiveConfig<ganzir_log::Log>),
+/// #         LogLevelsApplied(ganzir_log::LogLevelsApplied),
+/// #     }
+/// # }
+///
+/// let logging = ganzir_log_sim::install(LogLevels::default(), Format::Text, None);
+/// let app = App::<_, Msg>::new().add_plugin(ganzir_log::plugin(SimLog::new(&logging)));
+/// ```
 pub fn plugin<A: AdapterFor<Log>>(adapter: A) -> (Log, A) {
     (Log::new(Log::name().into_owned()), adapter)
 }
 
 impl Log {
-    /// Binds the config section that supplies this plugin's live levels:
-    /// its plugin name, or the name `main` gave it with `add_plugin_as`.
+    /// Binds the named config section that supplies this plugin's live levels.
+    ///
+    /// Use the same section name as the config loader. When the loader uses
+    /// the plugin name from [`App::add_plugin_as`](ganzir::App::add_plugin_as),
+    /// pass that name here.
+    ///
+    /// # Panics
+    ///
+    /// Propagates a panic from the supplied section name's conversion.
     pub fn new(section: impl Into<String>) -> Self {
         Self {
             section: section.into(),
@@ -63,7 +91,7 @@ pub struct LogLevelsApplied;
 
 ganzir_macros::outcome!(LogLevelsApplied);
 
-/// Unit tests: the section binding, one delivery at a time.
+// Exercise section binding one delivery at a time.
 #[cfg(test)]
 #[allow(clippy::expect_used, reason = "tests")]
 mod tests {

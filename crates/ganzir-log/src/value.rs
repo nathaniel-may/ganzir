@@ -13,32 +13,35 @@ use serde::Serialize;
 use crate::ser::{Raw, to_raw};
 use crate::{Format, Head, LOG_FORMAT, PluginRef, roster_line, run_line};
 
-/// A value in a payload, after the log's rules have been applied: newtypes
-/// unwrapped, `Ok` and `Some` transparent, `Err` as the key `err`, and data
-/// variants as keys.
+/// Represents a field, list item or scalar in a log payload.
 ///
-/// Adapter lines also use these values for their `tracing` fields.
+/// Build these values directly for adapter fields or obtain them through
+/// [`Payload::from_serialize`]. Map and list entries retain their supplied
+/// order during rendering.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
     /// `None` or `()`. Left out as a map's value; in a list, written `-` in
     /// text and `null` in JSON, so the other elements keep their indices.
     None,
-    /// `true` or `false`.
+    /// A boolean rendered as the literal `true` or `false`.
     Bool(bool),
-    /// A signed integer, written raw.
+    /// A signed number rendered in decimal, including its sign when negative.
     Int(i128),
-    /// An unsigned integer, written raw.
+    /// An unsigned number rendered in decimal across the full `u128` range.
     UInt(u128),
-    /// An `f32`, in its shortest round-trip decimal form.
+    /// A single-precision number, rendered in round-trip decimal form when finite.
     F32(f32),
-    /// An `f64`, in its shortest round-trip decimal form.
+    /// A double-precision number, rendered in round-trip decimal form when finite.
     F64(f64),
     /// A string, a `char`, or a unit variant's name.
     Str(String),
-    /// Text from a tracing field recorded through its formatting interface.
+    /// Formatted field text, quoted in text output unless replaced by a digest.
     Quoted(String),
-    /// A `Reply`'s Request number, found by `REPLY_TOKEN`. One alone in a
-    /// payload becomes the line's RID and leaves the tail.
+    /// A [`Reply`](ganzir::Reply)'s Request number.
+    ///
+    /// A lone Reply is removed from the payload fields when the record uses
+    /// it as the RID or the head supplies the same RID. In a list its
+    /// position is retained with the format's missing-value marker.
     Reply(u64),
     /// A sequence, a tuple, or bytes.
     List(Vec<Value>),
@@ -47,16 +50,19 @@ pub enum Value {
     Map(Vec<(Key, Value)>),
 }
 
-/// A [`Value::Map`] key: a field or variant name, or a map's scalar key.
+/// Names a [`Value::Map`] entry with a string, boolean or integer.
+///
+/// JSON uses object member names for every key type. Distinct keys such as
+/// a boolean and its string spelling can render to the same member name.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Key {
     /// A field name, a variant name, or a string key.
     Str(Cow<'static, str>),
-    /// A boolean key.
+    /// A boolean rendered as an unquoted text segment or a JSON member name.
     Bool(bool),
-    /// A signed integer key.
+    /// A signed integer rendered as a decimal segment or member name.
     Int(i128),
-    /// An unsigned integer key.
+    /// An unsigned integer rendered as a decimal segment or member name.
     UInt(u128),
 }
 
@@ -66,21 +72,22 @@ impl From<&'static str> for Key {
     }
 }
 
-/// A line's NAME.
+/// Selects how a payload name appears in a log record.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Name {
     /// No variant or struct name was reached: `-` in text, left out of
     /// JSON.
     None,
-    /// The innermost variant reached through the wrappers, or else the
-    /// struct's name. Written bare.
+    /// A serialized variant or struct name.
+    ///
+    /// Text uses a bare name when it can be read unambiguously and quotes
+    /// it otherwise.
     Ident(Cow<'static, str>),
-    /// An adapter line's message text, or the log's own line's name.
-    /// JSON-quoted in text.
+    /// An adapter message or startup record name, always quoted in text.
     Text(String),
 }
 
-/// What a record carries: its NAME and the value its tail is written from.
+/// Holds a record's name and data fields for [`render`](crate::render).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Payload {
     name: Name,
@@ -95,32 +102,69 @@ enum Startup {
 }
 
 impl Payload {
-    /// Builds a log payload from a serializable value such as a Message or Command.
+    /// Extracts a record name and body from a serializable Message, Command or other value.
     ///
-    /// NAME's descent starts at the top and passes through every newtype
-    /// variant, newtype struct and `Some`. NAME is the last variant passed
-    /// or reached, or else the last struct's name. Descent stops at a
-    /// `Result`'s `Ok` or `Err` and at a `Reply`. The value's fields from
-    /// that point on are the tail.
+    /// The name is the last variant reached through newtype variants,
+    /// newtype structs and `Some`, or the last struct name if no variant
+    /// was reached. Descent stops at a [`Reply`](ganzir::Reply) or at a
+    /// newtype variant named `Ok` or `Err` of an enum named `Result`.
+    /// For that enum shape, `Ok` is transparent in the body and `Err`
+    /// becomes a map entry named `err`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use ganzir_log::{Name, Payload};
+    ///
+    /// #[derive(serde::Serialize)]
+    /// struct Started { workers: u8 }
+    ///
+    /// let payload = Payload::from_serialize(&Started { workers: 2 })?;
+    /// assert_eq!(payload.name(), &Name::Ident("Started".into()));
+    /// # Ok::<(), ganzir_log::Error>(())
+    /// ```
     ///
     /// # Errors
     ///
-    /// [`Error::Serialize`] when `value`'s `Serialize` impl fails,
-    /// [`Error::MapKey`] when a map key has an unsupported representation,
-    /// and [`Error::Reply`] when the newtype identified by [`REPLY_TOKEN`]
-    /// does not contain a Request number representable as `u64`.
+    /// Returns [`Error::Serialize`] for a serializer failure,
+    /// [`Error::MapKey`] for an unsupported map key or [`Error::Reply`]
+    /// for a malformed encoded Reply.
+    ///
+    /// # Panics
+    ///
+    /// Propagates a panic from the supplied [`Serialize`] implementation.
+    ///
+    /// # Abort
+    ///
+    /// Sufficiently deep nesting can exhaust the thread's stack.
     pub fn from_serialize<T: Serialize + ?Sized>(value: &T) -> Result<Self, Error> {
         let raw = to_raw(value)?;
         descend(&raw)
     }
 
-    /// An adapter line's payload: its message text as NAME, and its fields
-    /// as the tail.
+    /// Builds a payload from an adapter's message text and ordered fields.
+    ///
+    /// The name is [`Name::Text`] and the fields form a [`Value::Map`].
+    /// See [`crate::render`] for an example that builds and renders an
+    /// adapter line.
+    ///
+    /// # Panics
+    ///
+    /// Propagates a panic from the supplied message text's conversion.
     pub fn adapter_line(message: impl Into<String>, fields: Vec<(Key, Value)>) -> Self {
         Self::new(Name::Text(message.into()), Value::Map(fields))
     }
 
-    /// A payload from its parts.
+    /// Pairs an explicit record name with its body for direct rendering.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use ganzir_log::{Name, Payload, Value};
+    ///
+    /// let payload = Payload::new(Name::Ident("Ready".into()), Value::None);
+    /// assert_eq!(payload.body(), &Value::None);
+    /// ```
     pub fn new(name: Name, body: Value) -> Self {
         Self {
             name,
@@ -175,8 +219,11 @@ impl Payload {
         &self.name
     }
 
-    /// The value the tail is written from. A [`Value::Map`]'s entries are
-    /// the tail's keys; any other value is written under the key `value`.
+    /// Returns the body used to render the record's payload fields.
+    ///
+    /// A [`Value::Map`]'s entries become fields. Other rendered values use
+    /// the field name `value`. [`Value::None`] and a Reply promoted to the
+    /// head contribute no field at the top level.
     pub fn body(&self) -> &Value {
         &self.body
     }
@@ -193,8 +240,7 @@ pub enum Error {
     /// Supported keys are strings, integers, bools, chars, unit variants,
     /// and Reply numbers. Newtypes and `Some` can wrap a supported key.
     MapKey,
-    /// A newtype named `REPLY_TOKEN` held something other than a Request
-    /// number.
+    /// An encoded [`Reply`](ganzir::Reply) held a value other than an integer fitting in `u64`.
     Reply,
 }
 
