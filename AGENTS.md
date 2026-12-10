@@ -22,6 +22,10 @@ Keep handlers private and use `#![deny(dead_code)]`. Every plugin's integration 
 
 Read [verification/AGENTS.md](verification/AGENTS.md) when changing or adding a function marked `verus_verify`, or when the Verus CI check fails.
 
+## Dependencies
+
+Fix advisories and yanks in `Cargo.lock`. Raise a `Cargo.toml` minimum only when Ganzir's code needs the newer version.
+
 ## Public API snapshots
 
 To refresh the snapshots, install the Public API job's pinned nightly and `cargo-public-api`, run its `cargo +nightly-2025-11-22 public-api` commands from [the CI workflow](.github/workflows/ci.yml), and commit the files.
