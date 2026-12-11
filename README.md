@@ -21,12 +21,12 @@ Create a library with `cargo new --lib first-plugin`. Replace the empty `[depend
 
 ```toml
 [dependencies]
-ganzir = { git = "https://github.com/nathaniel-may/ganzir", tag = "v0.2.0" }
-ganzir-macros = { git = "https://github.com/nathaniel-may/ganzir", tag = "v0.2.0" }
+ganzir = { git = "https://github.com/nathaniel-may/ganzir", tag = "v0.3.0" }
+ganzir-macros = { git = "https://github.com/nathaniel-may/ganzir", tag = "v0.3.0" }
 
 [dev-dependencies]
-ganzir-test = { git = "https://github.com/nathaniel-may/ganzir", tag = "v0.2.0" }
-ganzir-sim = { git = "https://github.com/nathaniel-may/ganzir", tag = "v0.2.0" }
+ganzir-test = { git = "https://github.com/nathaniel-may/ganzir", tag = "v0.3.0" }
+ganzir-sim = { git = "https://github.com/nathaniel-may/ganzir", tag = "v0.3.0" }
 ```
 
 Put the plugin and its tests in `src/lib.rs`:
@@ -227,7 +227,7 @@ Pass secret _references_ in config and Messages. Resolve each reference inside t
 
 ## Release and maintenance
 
-**Maturity.** v0.2.0 adds the config and log plugin families. Ganzir is available through Git release tags.
+**Maturity.** v0.3.0 adds plugin composition checks and runs Preflight whenever an application is built. Ganzir is available through Git release tags.
 
 **Compatibility.** For a published crate, a breaking change bumps the minor version before 1.0 (for example, 0.1 to 0.2) and the major version from 1.0 onward. Adding a Fact, Request or Outcome that an existing application must add to its enum is a breaking change for a published plugin. The [Message enum contract](docs/design-basis/architecture/message-enum-written-out.md) gives the mechanical edit. Cancellation support uses the driver’s existing Message variants and adds no enum entry. Local plugins carry no release obligation.
 
@@ -237,7 +237,7 @@ Pass secret _references_ in config and Messages. Resolve each reference inside t
 
 **MSRV.** The minimum supported Rust version (MSRV) is the `rust-version` in the root `Cargo.toml`, now 1.89. CI's MSRV job checks the published crates on it. Raising the MSRV is a breaking change and bumps the version as above. `rust-toolchain.toml` pins the newer toolchain that development, CI and Verus use, and bumping it does not change the MSRV.
 
-**Release checks.** `cargo-semver-checks` gates releases. For the `v0.2.0` Git release, check compatibility against the previous Git tag. CI and `scripts/rehearse-release.py` use each published crate's latest crates.io version once a registry baseline exists. The rehearsal builds the README tutorial and Quickstart against the candidate commit.
+**Release checks.** `cargo-semver-checks` gates releases. For the `v0.3.0` Git release, check compatibility against `v0.2.0`. CI and `scripts/rehearse-release.py` use each published crate's latest crates.io version once a registry baseline exists. The rehearsal builds the README tutorial and Quickstart against the candidate commit.
 
 **Public API.** Each published crate's public API is recorded in `public-api/<crate>.txt`. CI's Public API job regenerates the files and fails when they differ, so a change to the public API updates its file in the same pull request.
 
@@ -287,7 +287,7 @@ Ganzir draws on these papers and projects.
 - The precedent for checking Ganzir's Lifecycle and Holds with a prover comes from the formally verified [seL4 microkernel](https://sel4.systems/).
 - Ganzir fixes its plugins at compile time, following the example of tasks fixed at build time in [Hubris (Oxide Computer)](https://github.com/oxidecomputer/hubris).
 - Ganzir takes the `App` and `Plugin` composition pattern and checks it at compile time and during Preflight.
-  Bevy registers plugins at run time. [Bevy](https://bevyengine.org/) · [`bevy_app`](https://docs.rs/bevy_app)
+  Bevy registers plugins at run time. Ganzir's composition checks run after all plugins have been added, following Bevy's `Plugin::finish` hook, which runs once all registered plugins are ready. Bevy gives that hook mutable access to its application. In Ganzir, a plugin reads the Plugin roster and reports problems. [Bevy](https://bevyengine.org/) · [`Plugin::finish`](https://docs.rs/bevy_app/0.17.2/bevy_app/trait.Plugin.html#method.finish)
 - Ganzir's Requests, Facts, and Lifecycle draw on `gen_server` calls and casts and supervised start and stop in [Erlang/OTP](https://www.erlang.org/doc/system/design_principles.html).
 - Ganzir's split between pure Logic and effectful Adapters draws on the caller-driven, I/O-free protocol logic of [Sans-IO](https://sans-io.readthedocs.io/).
 - Specification monitors that observe a run and exploration of message orderings informed Ganzir's Witnesses and seeded scheduling. [The P language](https://github.com/p-org/P) · [Stateright](https://github.com/stateright/stateright)
