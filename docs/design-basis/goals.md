@@ -39,7 +39,7 @@ Best first:
 7. A hang or wrong behavior against a documented convention.
 8. A hang or silent wrong behavior against an undocumented one.
 
-**Scope** covers contracts downstream code relies on. A contract is checkable early when the compiler or a standard first test has enough information to distinguish a valid use from a violation. The compiler can compare Ecosystem types at composition, and Preflight can inspect the assembled plugin wiring. Document a contract as a convention when those checks cannot enforce it.
+**Scope** covers contracts downstream code relies on. A contract is checkable early when the compiler or a standard first test has enough information to distinguish a valid use from a violation. The compiler can compare Ecosystem types at composition, and Preflight checks the assembled plugin wiring and runs each plugin's composition check. Document a contract as a convention when those checks cannot enforce it.
 
 **Test** — Where does a violation first surface in this ranking? The change fails if there is a higher ranked failure mode available that was not implemented. Nothing may be committed as the lowest tier.
 

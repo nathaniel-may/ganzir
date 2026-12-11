@@ -190,6 +190,7 @@ Each crate serves one task, and an application may use, replace or ignore any cr
 ## Guarantees and limits
 
 **Preflight.** When an application is built, before its first delivery, Preflight checks that its plugins fit together: every Request the application sends has exactly one handler, every Outcome is handled, and the application's ordering level satisfies every plugin.
+Each plugin can also check the finished application's roster and report what to change.
 `ganzir_test::preflight_test!` turns that into a one-line test.
 
 **Determinism checks.** `ganzir_test::determinism_test!` runs an application in simulation under several seeds and reports the failing seed with a `cargo test` command and a snippet that reruns that seed.

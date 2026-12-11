@@ -5,6 +5,7 @@
 # verification/spec/entry_points.rs, not here.
 #
 # [[trusted]]: every place Verus takes something on trust. Classes:
+#   A           opaque type proxy with no operations or contracts
 #   C           an assumption: it claims something Verus does not check
 #   B           declared without a contract: callable, nothing more
 #   cfg         code Verus sees differently from what compiles
@@ -112,6 +113,15 @@ kind = "assume_specification"
 item = "crate::driver::explores::<S>"
 class = "C"
 assumes = "C8: explores::<S>() returns scheduler_explores::<S>(). Rust guarantees this: EXPLORES is a `const`, fixed at compile time for each Scheduler type. Verus cannot read trait constants (verus-lang/verus#2658); remove this when it can"
+
+# ---- A: opaque type proxies -------------------------------------------------
+
+[[trusted]]
+file = "verification/proof/trusted_decls.rs"
+kind = "external_body"
+item = "ExTypeId"
+class = "A"
+assumes = "TypeId is an opaque type carried in the roster. No operations or properties are assumed."
 
 # ---- B: declared, no contract -----------------------------------------------
 

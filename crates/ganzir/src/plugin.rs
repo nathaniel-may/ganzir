@@ -1,7 +1,9 @@
 //! A plugin's logic half: its wiring and the `Out` its handlers emit through.
 
 use alloc::borrow::Cow;
+use alloc::string::String;
 use alloc::vec::Vec;
+use core::any::TypeId;
 use core::fmt::Debug;
 #[cfg(verus_only)]
 use vstd::prelude::*;
@@ -13,7 +15,58 @@ use crate::envelope::{Envelope, PluginId, Reply, RequestId, Route};
 use crate::lifecycle::HoldKey;
 use crate::message::{Contains, Fact, Kind, Message, Messages, Outcome, Request};
 use crate::ordering::OrderingLevel;
-use crate::roster::PluginLabel;
+use crate::roster::{PluginLabel, Roster};
+
+/// A logic's opt-in Rust type identity for the Plugin roster.
+///
+/// Return this from [`LogicDefinition::roster_type`] to let other plugins find
+/// this logic by type. Each identity can describe only its own logic type.
+pub struct LogicType<L> {
+    id: TypeId,
+    _logic: PhantomData<fn(L) -> L>,
+}
+
+impl<L: LogicDefinition + 'static> LogicType<L> {
+    /// Returns the identity of the logic type `L`.
+    #[must_use]
+    pub fn of() -> Self {
+        Self {
+            id: TypeId::of::<L>(),
+            _logic: PhantomData,
+        }
+    }
+}
+
+impl<L> LogicType<L> {
+    pub(crate) fn id(self) -> TypeId {
+        self.id
+    }
+}
+
+impl Roster {
+    /// Tests whether the plugin at `id` registered logic type `L`.
+    ///
+    /// The queried type must be the plugin's logic. Confirm that logic opts
+    /// in with [`LogicDefinition::roster_type`] before depending on a match.
+    /// An absent plugin, a different logic type, or an unregistered logic
+    /// returns false.
+    ///
+    /// # Examples
+    ///
+    /// A type that does not implement [`LogicDefinition`] cannot be queried.
+    ///
+    /// ```compile_fail,E0277
+    /// use ganzir::{PluginId, Roster};
+    ///
+    /// fn check(roster: &Roster, id: PluginId) {
+    ///     roster.is_logic::<()>(id);
+    /// }
+    /// ```
+    #[must_use]
+    pub fn is_logic<L: LogicDefinition + 'static>(&self, id: PluginId) -> bool {
+        self.has_logic_type(id, TypeId::of::<L>())
+    }
+}
 
 /// The Message-independent half of a logic's declaration: its plugin name,
 /// the Command type it gives its adapter, the Outcome type the adapter
@@ -73,6 +126,88 @@ pub trait LogicDefinition: Sized {
     /// ```
     // design-basis:plugin-names, design-basis:admission
     fn name() -> Cow<'static, str>;
+
+    /// Opts in to type matching through [`Roster::is_logic`].
+    ///
+    /// Return `Some(LogicType::of())` for a logic whose type is `'static`.
+    /// This declaration is pure and returns the same result on every call.
+    /// By default, the roster describes the logic by its label and wiring.
+    fn roster_type() -> Option<LogicType<Self>> {
+        None
+    }
+
+    /// Reports composition problems using this logic's configuration and the full roster.
+    ///
+    /// Preflight calls this for every plugin before any Message is delivered,
+    /// including when wiring or another check finds a problem. `id` identifies
+    /// this plugin's own entry. For the same configuration and composition,
+    /// return the same findings regardless of plugin order. Use `id` to identify
+    /// this plugin, without depending on its numeric position.
+    ///
+    /// Like [`Logic::wire`], this check is pure. It reads no external state and
+    /// has no effects. Return one line per problem that points to the edit
+    /// that fixes it. The report supplies the reporting plugin's
+    /// label. An empty list means the plugin accepts the application and is the
+    /// default for logic with no composition requirements.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::{borrow::Cow, convert::Infallible};
+    /// use ganzir::{App, Logic, LogicDefinition, LogicType, PluginId, Roster, Wiring};
+    /// # use ganzir::{Adapter, Contains, Ecosystem};
+    /// # pub enum Here {}
+    /// # impl Ecosystem for Here {
+    /// #     type Cx<O> = ();
+    /// #     type Hub<M> = ();
+    /// #     type Instant = u64;
+    /// #     type Duration = u64;
+    /// #     fn after(at: u64, d: u64) -> u64 { at.saturating_add(d) }
+    /// #     fn execute<A: Adapter<Ecosystem = Self>, M: Contains<A::Outcome> + Send + 'static>(_: &mut (), _: PluginId, _: &mut A, _: A::Command) {}
+    /// # }
+    /// ganzir_macros::messages! { enum Msg {} }
+    ///
+    /// struct Catalog;
+    /// impl LogicDefinition for Catalog {
+    ///     type Command = Infallible;
+    ///     type Outcome = Infallible;
+    ///     fn name() -> Cow<'static, str> { "catalog".into() }
+    ///     fn roster_type() -> Option<LogicType<Self>> { Some(LogicType::of()) }
+    /// }
+    /// # impl Logic<Msg> for Catalog {
+    /// #     fn wire(_: &mut Wiring<Self, Msg>) {}
+    /// # }
+    ///
+    /// struct Indexer;
+    /// impl LogicDefinition for Indexer {
+    ///     type Command = Infallible;
+    ///     type Outcome = Infallible;
+    ///     fn name() -> Cow<'static, str> { "indexer".into() }
+    ///
+    ///     fn check(&self, _: PluginId, roster: &Roster) -> Vec<String> {
+    ///         if roster.labels().any(|label| roster.is_logic::<Catalog>(label.id)) {
+    ///             return Vec::new();
+    ///         }
+    ///         vec!["add a Catalog plugin".into()]
+    ///     }
+    /// }
+    /// # impl Logic<Msg> for Indexer {
+    /// #     fn wire(_: &mut Wiring<Self, Msg>) {}
+    /// # }
+    ///
+    /// let app = App::<Here, Msg>::new().add_plugin(Indexer);
+    /// let report = app.preflight().expect_err("the Catalog is missing");
+    /// assert_eq!(report.to_string(), format!(
+    ///     "Preflight found 1 problem(s):\n  - `#0 indexer ({})`: add a Catalog plugin\n",
+    ///     std::any::type_name::<Indexer>(),
+    /// ));
+    /// assert!(app.add_plugin(Catalog).preflight().is_ok());
+    /// ```
+    // design-basis:plugin-preflight
+    fn check(&self, _id: PluginId, _roster: &Roster) -> Vec<String> {
+        Vec::new()
+    }
+
     /// What this logic asks its adapter to do. `Debug` because Witnesses see
     /// every Command. `Infallible` for a pure logic.
     ///
@@ -240,6 +375,9 @@ pub(crate) struct Decl {
     /// Its logic's type path, which every [`PluginLabel`] carries beside
     /// the position and the name.
     pub(crate) type_path: &'static str,
+    pub(crate) logic_type: Option<TypeId>,
+    /// Types wired as Message inputs, including a Response for each answer handler.
+    pub(crate) handled: Vec<TypeId>,
     pub(crate) ordering: OrderingLevel,
     /// Message indices of `&T` inputs: Facts and Outcomes, and anything
     /// Preflight rejects as a `&T` input (Requests without their Reply,
@@ -415,12 +553,17 @@ impl<'a, L: LogicDefinition, M: Messages> Wiring<'a, L, M> {
     )]
     pub fn on<K, H: Handler<L, M, K>>(&mut self, handler: H) -> &mut Self {
         match &mut self.mode {
-            Mode::Declare(d) => match H::SHAPE {
-                SHAPE_REQUEST => d.requests.push(H::INPUT),
-                SHAPE_RESPONSE => d.responses.push(H::INPUT),
-                SHAPE_CANCEL => d.cancels.push(H::INPUT),
-                _ => d.inputs.push(H::INPUT),
-            },
+            Mode::Declare(d) => {
+                match H::SHAPE {
+                    SHAPE_REQUEST => d.requests.push(H::INPUT),
+                    SHAPE_RESPONSE => d.responses.push(H::INPUT),
+                    SHAPE_CANCEL => d.cancels.push(H::INPUT),
+                    _ => d.inputs.push(H::INPUT),
+                }
+                if H::SHAPE != SHAPE_CANCEL {
+                    d.handled.push(TypeId::of::<H::Input>());
+                }
+            }
             Mode::Deliver {
                 logic,
                 env,
@@ -480,6 +623,8 @@ const SHAPE_CANCEL: u8 = 3;
 )]
 pub trait Handler<L: LogicDefinition, M, K>: sealed::Sealed<L, M, K> {
     #[doc(hidden)]
+    type Input: Message;
+    #[doc(hidden)]
     const INPUT: usize;
     #[doc(hidden)]
     const SHAPE: u8;
@@ -494,6 +639,7 @@ where
     T: Message,
     F: Fn(&mut L, &T, &mut Out<M, L>),
 {
+    type Input = T;
     const INPUT: usize = <M as Contains<T>>::INDEX;
     const SHAPE: u8 = SHAPE_PLAIN;
     fn call(&self, logic: &mut L, env: &Envelope<M>, out: &mut Out<M, L>) -> bool {
@@ -514,6 +660,7 @@ where
     R: Request,
     F: Fn(&mut L, &R, Reply<R>, &mut Out<M, L>),
 {
+    type Input = R;
     const INPUT: usize = <M as Contains<R>>::INDEX;
     const SHAPE: u8 = SHAPE_REQUEST;
     fn call(&self, logic: &mut L, env: &Envelope<M>, out: &mut Out<M, L>) -> bool {
@@ -540,6 +687,7 @@ where
     R: Request,
     F: for<'a> Fn(&mut L, Answer<'a, R>, RequestId<R>, &mut Out<M, L>),
 {
+    type Input = R::Response;
     const INPUT: usize = <M as Contains<R::Response>>::INDEX;
     const SHAPE: u8 = SHAPE_RESPONSE;
     fn call(&self, logic: &mut L, env: &Envelope<M>, out: &mut Out<M, L>) -> bool {
@@ -568,6 +716,7 @@ where
     R: Request,
     F: Fn(&mut L, Reply<R>, &mut Out<M, L>),
 {
+    type Input = R;
     const INPUT: usize = <M as Contains<R>>::INDEX;
     const SHAPE: u8 = SHAPE_CANCEL;
     fn call(&self, logic: &mut L, env: &Envelope<M>, out: &mut Out<M, L>) -> bool {

@@ -1,15 +1,16 @@
-//! The Plugin roster: each plugin's id with its label.
+//! The Plugin roster describes each plugin's label and declared wiring.
 // design-basis:plugin-names, design-basis:admission
 // Vocabulary the trusted declarations in verification/ name (`--no-cheating`).
 #![cfg_attr(verus_only, verus::trusted)]
 
 use alloc::borrow::Cow;
 use alloc::vec::Vec;
-use core::fmt;
+use core::{any::TypeId, fmt};
 #[cfg(verus_only)]
 use vstd::prelude::*;
 
 use crate::envelope::PluginId;
+use crate::message::Message;
 use crate::plugin::Decl;
 
 /// How the kernel's reports and the [`Roster`] name one plugin: its
@@ -51,9 +52,10 @@ impl fmt::Display for PluginLabel {
     }
 }
 
-/// The Plugin roster: the application's plugins, in plugin order, each with its
-/// name and type path, as every Witness gets it when an instance starts
-/// ([`Witness::started`](crate::Witness::started)).
+/// The finished application's plugin labels, logic identities and declared Message inputs.
+///
+/// Every plugin check sees the full roster during Preflight. Every Witness
+/// receives it when an instance starts ([`Witness::started`](crate::Witness::started)).
 ///
 /// Each name is as declared ([`LogicDefinition::name`](crate::LogicDefinition::name),
 /// or the one [`App::add_plugin_as`](crate::App::add_plugin_as) gave it),
@@ -66,8 +68,15 @@ impl fmt::Display for PluginLabel {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(verus_only, verus_verify)]
 pub struct Roster {
-    /// Each plugin's label, indexed by [`PluginId`].
-    labels: Vec<PluginLabel>,
+    entries: Vec<Entry>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(verus_only, verus_verify)]
+struct Entry {
+    label: PluginLabel,
+    logic_type: Option<TypeId>,
+    handled: Vec<TypeId>,
 }
 
 impl Roster {
@@ -75,10 +84,14 @@ impl Roster {
     #[cfg_attr(verus_only, verus::untrusted)]
     pub(crate) fn new(decls: &[Decl]) -> Self {
         Self {
-            labels: decls
+            entries: decls
                 .iter()
                 .enumerate()
-                .map(|(i, d)| d.label(PluginId(i)))
+                .map(|(i, d)| Entry {
+                    label: d.label(PluginId(i)),
+                    logic_type: d.logic_type,
+                    handled: d.handled.clone(),
+                })
                 .collect(),
         }
     }
@@ -87,7 +100,7 @@ impl Roster {
     /// plugin.
     #[must_use]
     pub fn name(&self, id: PluginId) -> Option<&str> {
-        self.labels.get(id.0).map(|l| l.name.as_ref())
+        self.entries.get(id.0).map(|e| e.label.name.as_ref())
     }
 
     /// The label of plugin `id`, exactly as the kernel's reports print it,
@@ -96,12 +109,37 @@ impl Roster {
     #[cfg_attr(verus_only, verus::untrusted)]
     #[must_use]
     pub fn label(&self, id: PluginId) -> Option<PluginLabel> {
-        self.labels.get(id.0).cloned()
+        self.entries.get(id.0).map(|e| e.label.clone())
     }
 
     /// Every plugin's id and name, in plugin order.
     pub fn iter(&self) -> impl Iterator<Item = (PluginId, &str)> {
-        self.labels.iter().map(|l| (l.id, l.name.as_ref()))
+        self.labels().map(|l| (l.id, l.name.as_ref()))
+    }
+
+    /// Returns every plugin's label in plugin order.
+    pub fn labels(&self) -> impl Iterator<Item = &PluginLabel> {
+        self.entries.iter().map(|e| &e.label)
+    }
+
+    /// Tests whether the plugin at `id` declares a handler for Message `T`.
+    ///
+    /// The query covers Facts, including Lifecycle Messages, Requests,
+    /// Responses (through their answer handlers), and Outcomes. Cancel
+    /// handlers are part of their Request's protocol. Explicitly wired inputs
+    /// appear even when Preflight rejects their wiring. An absent plugin or
+    /// undeclared input returns false.
+    #[must_use]
+    pub fn handles<T: Message>(&self, id: PluginId) -> bool {
+        self.entries
+            .get(id.0)
+            .is_some_and(|e| e.handled.contains(&TypeId::of::<T>()))
+    }
+
+    pub(crate) fn has_logic_type(&self, id: PluginId, logic_type: TypeId) -> bool {
+        self.entries
+            .get(id.0)
+            .is_some_and(|e| e.logic_type == Some(logic_type))
     }
 }
 
@@ -113,7 +151,7 @@ impl Roster {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Start<'a> {
-    /// The application's plugins, with their names and type paths.
+    /// The finished application's roster, as seen by plugins in Preflight.
     pub roster: &'a Roster,
 }
 

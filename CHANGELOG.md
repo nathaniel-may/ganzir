@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Plugins can check the finished application during Preflight using the Plugin roster. The roster exposes declared Message handlers by type, and logic can opt in to type matching. Preflight reports every plugin finding alongside wiring errors before a runtime can build a driver.
+
 ### Changed
 
 - The Quickstart prints when the trial is canceled, when each regular item completes, and when pending work drains during Stopping.

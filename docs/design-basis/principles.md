@@ -69,7 +69,7 @@ Keep policy, convenience and defaults downstream. Evaluate a primitive, its impl
 **Plugin order never decides correctness**
 
 - parents — [actionable-failures](goals.md#actionable-failures), [expressible-and-replayable](goals.md#expressible-and-replayable)
-- related — [order-independent-results](product/order-independent-results.md)
+- related — [order-independent-results](product/order-independent-results.md), [plugin-preflight](product/plugin-preflight.md)
 
 Any ordering allowed by the driver must preserve the protocol's invariants. Sim tests cover several seeds and assert what all allowed choices preserve.
 

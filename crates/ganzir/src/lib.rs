@@ -136,7 +136,7 @@ pub use lifecycle::{
 };
 pub use message::{Contains, Fact, Kind, Message, Messages, Outcome, Request, Response};
 pub use ordering::OrderingLevel;
-pub use plugin::{Handled, Handler, Logic, LogicDefinition, Out, Outside, Wiring};
+pub use plugin::{Handled, Handler, Logic, LogicDefinition, LogicType, Out, Outside, Wiring};
 pub use preflight::{PreflightError, PreflightReport};
 pub use roster::{PluginLabel, Roster, Start};
 pub use schedule::{ChoicePoint, Pick, PluginOrder, Scheduler};
