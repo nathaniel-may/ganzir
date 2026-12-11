@@ -17,7 +17,7 @@ evidence:
 
 Plugins communicate through Messages. A Fact reaches every handler for its type. A Request has exactly one handler and its Response goes back to its requester. The driver also admits Outcomes to the queue. Register handlers in the logic's `wire`, the plugin's declaration of wiring. Keep handler methods private and deny dead code so an unregistered method fails to build. Tests can drive a handler with `ganzir_test::deliver` or `Seed`.
 
-Preflight checks handler counts, duplicate inputs, Outcome wiring and whether an App meets its plugins' declared ordering levels. The driver reports mistakes that require delivery to detect as `ExitReason::Miswired`.
+Preflight checks handler counts, duplicate inputs, Outcome wiring and whether an App meets its plugins' declared ordering levels. [Plugin checks](../product/plugin-preflight.md) also run during Preflight. The driver reports mistakes that require delivery to detect as `ExitReason::Miswired`.
 
 ## Scope
 

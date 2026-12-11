@@ -1,7 +1,9 @@
 //! A plugin's logic half: its wiring and the `Out` its handlers emit through.
 
 use alloc::borrow::Cow;
+use alloc::string::String;
 use alloc::vec::Vec;
+use core::any::TypeId;
 use core::fmt::Debug;
 #[cfg(verus_only)]
 use vstd::prelude::*;
@@ -13,7 +15,30 @@ use crate::envelope::{Envelope, PluginId, Reply, RequestId, Route};
 use crate::lifecycle::HoldKey;
 use crate::message::{Contains, Fact, Kind, Message, Messages, Outcome, Request};
 use crate::ordering::OrderingLevel;
-use crate::roster::PluginLabel;
+use crate::roster::{DeclaredInput, PluginLabel, Roster};
+
+// The trusted roster vocabulary cannot depend on LogicDefinition under Verus.
+impl Roster {
+    /// Tests whether the plugin at `id` has exactly the logic type `L`.
+    ///
+    /// Returns false for an absent plugin or a different logic type.
+    ///
+    /// # Examples
+    ///
+    /// A type that does not implement [`LogicDefinition`] cannot be queried.
+    ///
+    /// ```compile_fail,E0277
+    /// use ganzir::{PluginId, Roster};
+    ///
+    /// fn check(roster: &Roster, id: PluginId) {
+    ///     roster.is_logic::<()>(id);
+    /// }
+    /// ```
+    #[must_use]
+    pub fn is_logic<L: LogicDefinition>(&self, id: PluginId) -> bool {
+        self.has_logic_type(id, TypeId::of::<L>())
+    }
+}
 
 /// The Message-independent half of a logic's declaration: its plugin name,
 /// the Command type it gives its adapter, the Outcome type the adapter
@@ -36,8 +61,26 @@ use crate::roster::PluginLabel;
 ///     type Outcome = Infallible;
 /// }
 /// ```
-// design-basis:adapters-keyed-on-ecosystem
-pub trait LogicDefinition: Sized {
+///
+/// The roster compares every plugin's Rust type identity, so the logic type
+/// must be `'static`. Own data needed by the logic or share ownership, for
+/// example with an `Arc` where the target supports it. A logic that borrows
+/// application data fails where it implements the trait.
+///
+/// ```compile_fail,E0478,E0803
+/// use std::{borrow::Cow, convert::Infallible};
+/// use ganzir::LogicDefinition;
+///
+/// struct BorrowingLogic<'a>(&'a str);
+///
+/// impl<'a> LogicDefinition for BorrowingLogic<'a> {
+///     type Command = Infallible;
+///     type Outcome = Infallible;
+///     fn name() -> Cow<'static, str> { "borrowing-logic".into() }
+/// }
+/// ```
+// design-basis:adapters-keyed-on-ecosystem, design-basis:plugin-preflight
+pub trait LogicDefinition: Sized + 'static {
     /// Labels the plugin in config, logs and the kernel's reports.
     ///
     /// Choose a specific kebab-case name such as `timed-work`. The first-party
@@ -73,6 +116,85 @@ pub trait LogicDefinition: Sized {
     /// ```
     // design-basis:plugin-names, design-basis:admission
     fn name() -> Cow<'static, str>;
+
+    /// Reports composition problems using this logic's configuration and the full roster.
+    ///
+    /// Preflight calls this for every plugin before any Message is delivered,
+    /// including when wiring or another check finds a problem. `id` identifies
+    /// this plugin's own entry. For the same configuration and composition,
+    /// return the same findings regardless of plugin order. Use `id` to identify
+    /// this plugin, without depending on its numeric position.
+    ///
+    /// Like [`Logic::wire`], this check is pure. It reads no external state and
+    /// has no effects. Return one line per problem that points to the edit
+    /// that fixes it. The report supplies the reporting plugin's
+    /// label. An empty list means the plugin accepts the application and is the
+    /// default for logic with no composition requirements.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::{borrow::Cow, convert::Infallible};
+    /// use ganzir::{App, Kind, Logic, LogicDefinition, Out, PluginId, Roster, Wiring};
+    /// # use ganzir::{Adapter, Contains, Ecosystem};
+    /// # pub enum Here {}
+    /// # impl Ecosystem for Here {
+    /// #     type Cx<O> = ();
+    /// #     type Hub<M> = ();
+    /// #     type Instant = u64;
+    /// #     type Duration = u64;
+    /// #     fn after(at: u64, d: u64) -> u64 { at.saturating_add(d) }
+    /// #     fn execute<A: Adapter<Ecosystem = Self>, M: Contains<A::Outcome> + Send + 'static>(_: &mut (), _: PluginId, _: &mut A, _: A::Command) {}
+    /// # }
+    /// # #[derive(Debug, Clone, PartialEq, Eq)]
+    /// # struct Changed;
+    /// # ganzir_macros::fact!(Changed);
+    /// # ganzir_macros::messages! { enum Msg { Changed(Changed) } }
+    ///
+    /// struct Monitor;
+    /// impl LogicDefinition for Monitor {
+    ///     type Command = Infallible;
+    ///     type Outcome = Infallible;
+    ///     fn name() -> Cow<'static, str> { "monitor".into() }
+    ///
+    ///     fn check(&self, id: PluginId, roster: &Roster) -> Vec<String> {
+    ///         let has_reader = roster.labels().any(|label| {
+    ///             label.id != id && roster.inputs(label.id).any(|(_, kind)| kind == Kind::Fact)
+    ///         });
+    ///         if has_reader {
+    ///             return Vec::new();
+    ///         }
+    ///         vec!["add a plugin that handles a Fact".into()]
+    ///     }
+    /// }
+    /// # impl Logic<Msg> for Monitor {
+    /// #     fn wire(_: &mut Wiring<Self, Msg>) {}
+    /// # }
+    /// # struct Reader;
+    /// # impl LogicDefinition for Reader {
+    /// #     type Command = Infallible;
+    /// #     type Outcome = Infallible;
+    /// #     fn name() -> Cow<'static, str> { "reader".into() }
+    /// # }
+    /// # impl Logic<Msg> for Reader {
+    /// #     fn wire(w: &mut Wiring<Self, Msg>) {
+    /// #         w.on(|_: &mut Self, _: &Changed, _: &mut Out<Msg, Self>| {});
+    /// #     }
+    /// # }
+    ///
+    /// let app = App::<Here, Msg>::new().add_plugin(Monitor);
+    /// let report = app.preflight().expect_err("a Fact handler is missing");
+    /// assert_eq!(report.to_string(), format!(
+    ///     "Preflight found 1 problem(s):\n  - `#0 monitor ({})`: add a plugin that handles a Fact\n",
+    ///     std::any::type_name::<Monitor>(),
+    /// ));
+    /// assert!(app.add_plugin(Reader).preflight().is_ok());
+    /// ```
+    // design-basis:plugin-preflight
+    fn check(&self, _id: PluginId, _roster: &Roster) -> Vec<String> {
+        Vec::new()
+    }
+
     /// What this logic asks its adapter to do. `Debug` because Witnesses see
     /// every Command. `Infallible` for a pure logic.
     ///
@@ -231,7 +353,7 @@ pub trait Logic<M: Messages>: LogicDefinition {
 
 /// What one plugin wired; collected for Preflight, routing and the driver's
 /// checks.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(verus_only, verus::trusted)]
 pub(crate) struct Decl {
     /// The plugin's name: its logic's [`LogicDefinition::name`], or the
@@ -240,6 +362,9 @@ pub(crate) struct Decl {
     /// Its logic's type path, which every [`PluginLabel`] carries beside
     /// the position and the name.
     pub(crate) type_path: &'static str,
+    pub(crate) logic_type: TypeId,
+    /// Types wired as Message inputs, including a Response for each answer handler.
+    pub(crate) handled: Vec<DeclaredInput>,
     pub(crate) ordering: OrderingLevel,
     /// Message indices of `&T` inputs: Facts and Outcomes, and anything
     /// Preflight rejects as a `&T` input (Requests without their Reply,
@@ -259,6 +384,21 @@ pub(crate) struct Decl {
 }
 
 impl Decl {
+    pub(crate) fn new(logic_type: TypeId) -> Self {
+        Self {
+            name: Cow::default(),
+            type_path: "",
+            logic_type,
+            handled: Vec::new(),
+            ordering: OrderingLevel::default(),
+            inputs: Vec::new(),
+            requests: Vec::new(),
+            responses: Vec::new(),
+            cancels: Vec::new(),
+            adapter_outcome: None,
+        }
+    }
+
     /// The label of this plugin, at position `id`: what every kernel report
     /// and the roster print for it.
     #[cfg_attr(verus_only, verus_verify)]
@@ -415,12 +555,21 @@ impl<'a, L: LogicDefinition, M: Messages> Wiring<'a, L, M> {
     )]
     pub fn on<K, H: Handler<L, M, K>>(&mut self, handler: H) -> &mut Self {
         match &mut self.mode {
-            Mode::Declare(d) => match H::SHAPE {
-                SHAPE_REQUEST => d.requests.push(H::INPUT),
-                SHAPE_RESPONSE => d.responses.push(H::INPUT),
-                SHAPE_CANCEL => d.cancels.push(H::INPUT),
-                _ => d.inputs.push(H::INPUT),
-            },
+            Mode::Declare(d) => {
+                match H::SHAPE {
+                    SHAPE_REQUEST => d.requests.push(H::INPUT),
+                    SHAPE_RESPONSE => d.responses.push(H::INPUT),
+                    SHAPE_CANCEL => d.cancels.push(H::INPUT),
+                    _ => d.inputs.push(H::INPUT),
+                }
+                if H::SHAPE != SHAPE_CANCEL {
+                    d.handled.push(DeclaredInput {
+                        type_id: TypeId::of::<H::Input>(),
+                        name: H::Input::NAME,
+                        kind: H::Input::KIND,
+                    });
+                }
+            }
             Mode::Deliver {
                 logic,
                 env,
@@ -480,6 +629,8 @@ const SHAPE_CANCEL: u8 = 3;
 )]
 pub trait Handler<L: LogicDefinition, M, K>: sealed::Sealed<L, M, K> {
     #[doc(hidden)]
+    type Input: Message;
+    #[doc(hidden)]
     const INPUT: usize;
     #[doc(hidden)]
     const SHAPE: u8;
@@ -494,6 +645,7 @@ where
     T: Message,
     F: Fn(&mut L, &T, &mut Out<M, L>),
 {
+    type Input = T;
     const INPUT: usize = <M as Contains<T>>::INDEX;
     const SHAPE: u8 = SHAPE_PLAIN;
     fn call(&self, logic: &mut L, env: &Envelope<M>, out: &mut Out<M, L>) -> bool {
@@ -514,6 +666,7 @@ where
     R: Request,
     F: Fn(&mut L, &R, Reply<R>, &mut Out<M, L>),
 {
+    type Input = R;
     const INPUT: usize = <M as Contains<R>>::INDEX;
     const SHAPE: u8 = SHAPE_REQUEST;
     fn call(&self, logic: &mut L, env: &Envelope<M>, out: &mut Out<M, L>) -> bool {
@@ -540,6 +693,7 @@ where
     R: Request,
     F: for<'a> Fn(&mut L, Answer<'a, R>, RequestId<R>, &mut Out<M, L>),
 {
+    type Input = R::Response;
     const INPUT: usize = <M as Contains<R::Response>>::INDEX;
     const SHAPE: u8 = SHAPE_RESPONSE;
     fn call(&self, logic: &mut L, env: &Envelope<M>, out: &mut Out<M, L>) -> bool {
@@ -568,6 +722,7 @@ where
     R: Request,
     F: Fn(&mut L, Reply<R>, &mut Out<M, L>),
 {
+    type Input = R;
     const INPUT: usize = <M as Contains<R>>::INDEX;
     const SHAPE: u8 = SHAPE_CANCEL;
     fn call(&self, logic: &mut L, env: &Envelope<M>, out: &mut Out<M, L>) -> bool {

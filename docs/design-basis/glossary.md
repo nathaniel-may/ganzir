@@ -70,7 +70,7 @@ The name a plugin declares, which an application may override when it adds the p
 _Avoid_: section name, plugin id, label
 
 **Plugin roster**:
-The application's plugins and their names, given to every Witness when an instance starts.
+The finished application's plugin labels, logic type identities and declared Message inputs. Each composition check sees it at Preflight, and every Witness receives it at instance start.
 _Avoid_: registry, manifest
 
 **Adapter**:
@@ -172,7 +172,7 @@ A receiver that sees every Message in delivery order, every Command, and every c
 _Avoid_: Observer (Bevy's observers can act), tap, sink, listener
 
 **Preflight**:
-The check run when an application is built, before it runs, that its plugins fit together: every Request type has exactly one handler, every Outcome is handled, and the application's ordering level satisfies every plugin.
+The check run when an application is built, before it runs, that its plugins fit together: every Request type has exactly one handler, every Outcome is handled, and the application's ordering level satisfies every plugin. Each plugin can also check the finished composition and report problems.
 _Avoid_: Validation, health check
 
 **Ordering level**:

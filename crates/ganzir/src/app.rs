@@ -2,8 +2,9 @@
 
 use alloc::borrow::Cow;
 use alloc::collections::VecDeque;
+use alloc::string::String;
 use alloc::vec::Vec;
-use core::any::type_name;
+use core::any::{TypeId, type_name};
 use core::convert::Infallible;
 use core::fmt::Debug;
 use core::marker::PhantomData;
@@ -14,7 +15,8 @@ use crate::envelope::{Envelope, PluginId};
 use crate::message::{Contains, Messages};
 use crate::ordering::OrderingLevel;
 use crate::plugin::{Decl, HoldOp, Logic, LogicDefinition, Out, Sent, View, Wiring};
-use crate::preflight::{PreflightReport, preflight};
+use crate::preflight::{PreflightError, PreflightReport, Routes, preflight};
+use crate::roster::{PluginLabel, Roster};
 
 /// An application under construction: its Ecosystem `E`, message enum `M`, and
 /// plugin list `P`.
@@ -155,7 +157,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> App<E, M, P> {
         self
     }
 
-    /// Checks the wiring for every mistake visible before anything runs.
+    /// Checks the wiring and runs every plugin's composition check before delivery.
     ///
     /// Pure and IO-free, so it works in a plain `#[test]`; see
     /// `ganzir_test::preflight_test!`.
@@ -163,9 +165,9 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> App<E, M, P> {
     /// # Errors
     ///
     /// Returns a [`PreflightReport`] listing every [`PreflightError`](crate::PreflightError)
-    /// found, not just the first.
+    /// found, including problems reported by [`LogicDefinition::check`].
     pub fn preflight(&self) -> Result<(), PreflightReport> {
-        preflight::<M>(&self.decls(), self.ordering).map(|_| ())
+        self.checked_routes(&self.decls()).map(|_| ())
     }
 
     /// Runs Preflight, then builds the [`Driver`] a runtime steps.
@@ -173,11 +175,28 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> App<E, M, P> {
     /// # Errors
     ///
     /// Returns the same [`PreflightReport`] as [`preflight`](Self::preflight)
-    /// when the wiring has a mistake; no driver is built.
+    /// if any wiring or plugin check fails. Driver construction requires a passing Preflight.
     pub fn into_driver(self) -> Result<Driver<E, M, P>, PreflightReport> {
         let decls = self.decls();
-        let routes = preflight::<M>(&decls, self.ordering)?;
+        let routes = self.checked_routes(&decls)?;
         Ok(Driver::new(self.plugins, decls, routes, self.ordering))
+    }
+
+    fn checked_routes(&self, decls: &[Decl]) -> Result<Routes, PreflightReport> {
+        let wired = preflight::<M>(decls, self.ordering);
+        let roster = Roster::new(decls);
+        let mut findings = Vec::new();
+        self.plugins.check(&roster, &mut findings);
+        if findings.is_empty() {
+            return wired;
+        }
+        let mut errors = wired.err().map_or_else(Vec::new, |report| report.errors);
+        errors.extend(
+            findings
+                .into_iter()
+                .map(|(plugin, reason)| PreflightError::Rejected { plugin, reason }),
+        );
+        Err(PreflightReport { errors })
     }
 
     fn decls(&self) -> Vec<Decl> {
@@ -395,6 +414,8 @@ pub trait Plugin<E: Ecosystem, M: Messages, K> {
     )]
     fn declare(d: &mut Decl);
     #[doc(hidden)]
+    fn check(&self, id: PluginId, roster: &Roster) -> Vec<String>;
+    #[doc(hidden)]
     fn deliver(&mut self, env: &Envelope<M>, out: &mut Out<M, Self::Logic>);
     #[doc(hidden)]
     fn execute(&mut self, owner: PluginId, cmd: Self::Command, hub: &mut E::Hub<M>);
@@ -422,6 +443,9 @@ where
     fn declare(d: &mut Decl) {
         declare::<M, L>(d);
     }
+    fn check(&self, id: PluginId, roster: &Roster) -> Vec<String> {
+        L::check(self, id, roster)
+    }
     fn deliver(&mut self, env: &Envelope<M>, out: &mut Out<M, L>) {
         L::wire(&mut Wiring::deliver(self, env, out));
     }
@@ -446,6 +470,9 @@ where
     fn declare(d: &mut Decl) {
         declare::<M, L>(d);
         d.adapter_outcome = Some(<M as Contains<L::Outcome>>::INDEX);
+    }
+    fn check(&self, id: PluginId, roster: &Roster) -> Vec<String> {
+        L::check(&self.0, id, roster)
     }
     fn deliver(&mut self, env: &Envelope<M>, out: &mut Out<M, L>) {
         L::wire(&mut Wiring::deliver(&mut self.0, env, out));
@@ -493,6 +520,8 @@ pub trait Plugins<E: Ecosystem, M: Messages> {
         reason = "only the kernel calls this hidden method, so its kernel-private types never reach a caller"
     )]
     fn declare(&self, out: &mut Vec<Decl>);
+    #[doc(hidden)]
+    fn check(&self, roster: &Roster, out: &mut Vec<(PluginLabel, String)>);
     #[doc(hidden)]
     #[allow(
         private_interfaces,
@@ -590,6 +619,7 @@ impl<E: Ecosystem, M: Messages> Plugins<E, M> for Nil {
         reason = "only the kernel calls this hidden method, so its kernel-private types never reach a caller"
     )]
     fn declare(&self, _: &mut Vec<Decl>) {}
+    fn check(&self, _: &Roster, _: &mut Vec<(PluginLabel, String)>) {}
     #[allow(
         private_interfaces,
         reason = "only the kernel calls this hidden method, so its kernel-private types never reach a caller"
@@ -629,12 +659,21 @@ where
     )]
     fn declare(&self, out: &mut Vec<Decl>) {
         self.tail.declare(out);
-        let mut d = Decl::default();
+        let mut d = Decl::new(TypeId::of::<X::Logic>());
         X::declare(&mut d);
         if let Some(name) = &self.name {
             d.name.clone_from(name);
         }
         out.push(d);
+    }
+    fn check(&self, roster: &Roster, out: &mut Vec<(PluginLabel, String)>) {
+        self.tail.check(roster, out);
+        let id = PluginId(T::LEN);
+        for reason in self.plugin.check(id, roster) {
+            if let Some(plugin) = roster.label(id) {
+                out.push((plugin, reason));
+            }
+        }
     }
     #[allow(
         private_interfaces,

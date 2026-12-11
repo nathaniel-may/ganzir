@@ -1,6 +1,7 @@
-//! Preflight: the wiring mistakes visible before anything runs.
+//! Preflight reports wiring and composition problems before delivery.
 
 use alloc::collections::BTreeMap;
+use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
@@ -11,7 +12,7 @@ use crate::ordering::OrderingLevel;
 use crate::plugin::Decl;
 use crate::roster::PluginLabel;
 
-/// One wiring mistake [`App::preflight`](crate::App::preflight) found.
+/// One wiring or composition problem [`App::preflight`](crate::App::preflight) found.
 ///
 /// `#[non_exhaustive]`: a later release may add a variant, so a `match` on it
 /// needs a `_` arm.
@@ -24,11 +25,13 @@ use crate::roster::PluginLabel;
 /// not compile ([`AdapterFor`](crate::AdapterFor)), so it never reaches
 /// Preflight. Different plugins may share an Outcome type, since the
 /// runtime names each Outcome's owner. Mistakes visible only while running are
-/// [`Miswired`](crate::Miswired).
+/// [`Miswired`](crate::Miswired). Plugins can also report composition
+/// problems through [`LogicDefinition::check`](crate::LogicDefinition::check).
 ///
-/// It checks nothing about plugin names: any string is a name, and two
-/// plugins may share one. Every error names plugins by
-/// [`PluginLabel`], whose position tells same-named plugins apart, and Messages by their [`Message::NAME`](crate::Message::NAME).
+/// Built-in checks accept any plugin name, including duplicates. Plugins can
+/// apply their own naming rules through their checks. Every error names its
+/// plugins by [`PluginLabel`], whose position tells same-named plugins apart.
+/// Built-in wiring diagnostics name Messages by [`Message::NAME`](crate::Message::NAME).
 ///
 /// Its [`Display`](fmt::Display) is one sentence naming the fix:
 ///
@@ -181,19 +184,26 @@ pub enum PreflightError {
         /// The plugin.
         plugin: PluginLabel,
     },
+    /// A plugin found a problem with the finished application.
+    Rejected {
+        /// The plugin that reported the problem.
+        plugin: PluginLabel,
+        /// What to change, as described by the reporting plugin.
+        reason: String,
+    },
 }
 
-/// Every wiring mistake Preflight found, never empty.
+/// Every problem Preflight found, never empty.
 ///
 /// `#[non_exhaustive]`: only the kernel builds one, so a later release may add
 /// a field.
 ///
-/// Its [`Display`](fmt::Display) lists one mistake per line, so a failing
+/// Its [`Display`](fmt::Display) lists one problem per line, so a failing
 /// test prints what to fix.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct PreflightReport {
-    /// The mistakes found.
+    /// The problems found.
     pub errors: Vec<PreflightError>,
 }
 
@@ -262,6 +272,7 @@ impl fmt::Display for PreflightError {
             ResponseWithoutId, UnhandledOutcome, WiredTwice,
         };
         match self {
+            Self::Rejected { plugin, reason } => write!(f, "`{plugin}`: {reason}"),
             MissingRequestHandler { request, senders } => {
                 write!(f, "no plugin handles Request `{request}` (sent by ")?;
                 list(f, senders)?;

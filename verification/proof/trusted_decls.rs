@@ -16,7 +16,7 @@ use crate::plugin::Decl;
 use crate::plugin::{HoldOp, Sent, View as KernelView};
 use crate::preflight::Routes;
 use crate::roster::{PluginLabel, Roster, Start};
-use core::any::Any;
+use core::any::{Any, TypeId};
 use core::fmt::Debug;
 
 verus! {
@@ -25,6 +25,11 @@ verus! {
 
 // ---- Kernel types the proofs treat as opaque ------------------------------
 // Declared here, not on the types, so their derives stay unverified.
+
+// The proof carries the roster's logic and Message type identities as opaque metadata.
+#[verifier::external_type_specification]
+#[verifier::external_body]
+pub struct ExTypeId(TypeId);
 
 // The message traits, declared with no members: proofs reason about the
 // Lifecycle, not about Message contents.
