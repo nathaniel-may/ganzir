@@ -1,6 +1,6 @@
 [package]
 name = "ganzir-test"
-description = "The Ganzir test kit: one-line tests of an application's Preflight and determinism, and helpers that unit-test a plugin's private handlers."
+description = "The Ganzir test kit: a one-line test of an application's determinism, and helpers that unit-test a plugin's private handlers."
 edition.workspace = true
 version.workspace = true
 rust-version.workspace = true

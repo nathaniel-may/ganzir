@@ -12,7 +12,7 @@ extern crate alloc;
 use core::convert::Infallible;
 
 use ganzir::{
-    Adapter, Answer, App, Cancel, Canceled, Cancellation, ExitReason, HoldKey, Logic,
+    Adapter, Answer, App, AppBuilder, Cancel, Canceled, Cancellation, ExitReason, HoldKey, Logic,
     LogicDefinition, Miswired, Out, Plugins, PreflightError, Reply, RequestId, Route, Started,
     Stopping, Wiring,
 };
@@ -275,14 +275,17 @@ const SEEDS: core::ops::Range<u64> = 0..16;
 /// Run under simulation with `seed` until a shutdown at 1 s, recording
 /// everything a Witness sees. Every Request has at most one terminal answer
 /// on `Route::Response`, whatever the order.
-fn record<P: Plugins<Sim, Msg>>(app: App<Sim, Msg, P>, seed: u64) -> (SimRun, Recorder<Msg>) {
+fn record<P: Plugins<Sim, Msg>>(
+    app: AppBuilder<Sim, Msg, P>,
+    seed: u64,
+) -> (SimRun, Recorder<Msg>) {
     let cfg = SimConfig {
         seed,
         shutdown_at: Some(VirtualTime(1_000)),
         ..SimConfig::default()
     };
     let mut rec = Recorder::new();
-    let out = run(app, cfg, &mut rec).expect("preflight");
+    let out = run(app.build().expect("preflight"), cfg, &mut rec);
     for id in request_ids(&rec) {
         let answers = rec
             .delivered()
@@ -391,7 +394,7 @@ fn overlapping_requests_are_told_apart_by_id() {
     }
     for seed in SEEDS {
         let (out, rec) = record(
-            App::<Sim, Msg>::new()
+            App::<Sim, Msg>::builder()
                 .add_plugin(plain())
                 .add_plugin(Overlap::default()),
             seed,
@@ -423,7 +426,7 @@ fn overlapping_requests_are_told_apart_by_id() {
 fn two_cancels_then_a_response_give_the_response_after_one_handler_run() {
     for seed in SEEDS {
         let (out, rec) = record(
-            App::<Sim, Msg>::new()
+            App::<Sim, Msg>::builder()
                 .add_plugin(stopper::<false>())
                 .add_plugin(client::<2>(20)),
             seed,
@@ -441,7 +444,7 @@ fn two_cancels_then_a_response_give_the_response_after_one_handler_run() {
 fn two_cancels_then_stopped_give_one_stopped() {
     for seed in SEEDS {
         let (out, rec) = record(
-            App::<Sim, Msg>::new()
+            App::<Sim, Msg>::builder()
                 .add_plugin(stopper::<true>())
                 .add_plugin(client::<2>(20)),
             seed,
@@ -505,7 +508,7 @@ fn a_response_absorbed_before_the_cancel_wins_and_the_handler_never_runs() {
     }
     for seed in SEEDS {
         let (out, rec) = record(
-            App::<Sim, Msg>::new()
+            App::<Sim, Msg>::builder()
                 .add_plugin(Prompt)
                 .add_plugin(Racer { id: None }),
             seed,
@@ -523,7 +526,7 @@ fn a_response_absorbed_before_the_cancel_wins_and_the_handler_never_runs() {
 fn an_unhandled_cancel_detaches_and_routes_the_late_response() {
     for seed in SEEDS {
         let (out, rec) = record(
-            App::<Sim, Msg>::new()
+            App::<Sim, Msg>::builder()
                 .add_plugin(plain())
                 .add_plugin(client::<1>(20)),
             seed,
@@ -573,7 +576,7 @@ fn a_detached_request_stays_open_so_a_second_late_answer_is_answering_twice() {
     }
     for seed in SEEDS {
         let (out, rec) = record(
-            App::<Sim, Msg>::new()
+            App::<Sim, Msg>::builder()
                 .add_plugin((Twice, Clock))
                 .add_plugin(client::<1>(20)),
             seed,
@@ -614,7 +617,7 @@ fn a_stopped_after_detached_goes_to_route_late_during_stopping() {
     }
     for seed in SEEDS {
         let (out, rec) = record(
-            App::<Sim, Msg>::new()
+            App::<Sim, Msg>::builder()
                 .add_plugin(Quits::default())
                 .add_plugin(client::<1>(20)),
             seed,
@@ -722,7 +725,7 @@ impl Logic<Msg> for Asker {
 fn on_stopping_one_hold_covers_two_requests_each_answered_stopped_as_confirmed() {
     for seed in SEEDS {
         let (out, rec) = record(
-            App::<Sim, Msg>::new()
+            App::<Sim, Msg>::builder()
                 .add_plugin((Cleaner::default(), Cleanup))
                 .add_plugin_as("x", Asker)
                 .add_plugin_as("y", Asker),
@@ -837,7 +840,7 @@ fn a_forwarder_passes_detached_back_and_the_late_answer_is_on_route_late() {
     }
     for seed in SEEDS {
         let (out, rec) = record(
-            App::<Sim, Msg>::new()
+            App::<Sim, Msg>::builder()
                 .add_plugin(Holder::default())
                 .add_plugin(Forwarder::default())
                 .add_plugin(client::<1>(0)),
@@ -878,7 +881,7 @@ fn stopped_outside_stopping_with_no_cancel_stops_the_instance() {
     }
     for seed in SEEDS {
         let (out, _) = record(
-            App::<Sim, Msg>::new()
+            App::<Sim, Msg>::builder()
                 .add_plugin(Quitter)
                 .add_plugin(client::<0>(0)),
             seed,
@@ -920,7 +923,7 @@ fn detached_without_a_cancel_stops_the_instance_even_during_stopping() {
     }
     for seed in SEEDS {
         let (out, _) = record(
-            App::<Sim, Msg>::new()
+            App::<Sim, Msg>::builder()
                 .add_plugin(Detacher::default())
                 .add_plugin(client::<0>(0)),
             seed,
@@ -939,7 +942,7 @@ fn a_cancel_during_stopping_is_stopped_under_the_providers_hold() {
         let mut c = client::<2>(5_000);
         c.when = When::OnStopping;
         let (out, rec) = record(
-            App::<Sim, Msg>::new()
+            App::<Sim, Msg>::builder()
                 .add_plugin(stopper::<true>())
                 .add_plugin(c),
             seed,
@@ -988,7 +991,7 @@ fn cancel_all_cancels_every_pending_request() {
     }
     for seed in SEEDS {
         let (out, rec) = record(
-            App::<Sim, Msg>::new()
+            App::<Sim, Msg>::builder()
                 .add_plugin(plain())
                 .add_plugin(All::default()),
             seed,
@@ -1040,7 +1043,7 @@ fn a_response_and_stopped_in_one_delivery_are_answering_twice() {
     for response_first in [false, true] {
         for seed in SEEDS {
             let (out, _) = record(
-                App::<Sim, Msg>::new()
+                App::<Sim, Msg>::builder()
                     .add_plugin(Both { response_first })
                     .add_plugin(client::<1>(0)),
                 seed,
@@ -1085,7 +1088,7 @@ fn canceling_another_plugins_request_stops_the_instance() {
     }
     for seed in SEEDS {
         let (out, _) = record(
-            App::<Sim, Msg>::new()
+            App::<Sim, Msg>::builder()
                 .add_plugin(plain())
                 .add_plugin(Sender)
                 .add_plugin(Meddler),
@@ -1118,7 +1121,7 @@ fn canceling_another_plugins_answered_request_still_stops_the_instance() {
     }
     for seed in SEEDS {
         let (out, rec) = record(
-            App::<Sim, Msg>::new()
+            App::<Sim, Msg>::builder()
                 .add_plugin(plain())
                 .add_plugin(Boaster)
                 .add_plugin(Meddler),
@@ -1161,7 +1164,7 @@ fn a_request_id_minted_by_a_test_helper_cannot_cancel_a_real_request() {
     }
     for seed in SEEDS {
         let (out, _) = record(
-            App::<Sim, Msg>::new()
+            App::<Sim, Msg>::builder()
                 .add_plugin(Forger)
                 .add_plugin(plain())
                 .add_plugin(Sender),
@@ -1244,7 +1247,7 @@ fn a_test_reply_cannot_answer_a_live_request_with_the_same_id() {
     for (wrong_type, request) in [(false, "Job"), (true, "Ping")] {
         for stopped in [false, true] {
             let (out, rec) = record(
-                App::<Sim, Msg>::new()
+                App::<Sim, Msg>::builder()
                     .add_plugin(Both {
                         wrong_type,
                         stopped,
@@ -1277,10 +1280,10 @@ fn a_response_wired_as_a_plain_input_fails_preflight_naming_answer() {
             w.on(|_: &mut Self, _: &JobDone, _: &mut Out<Msg, Self>| {});
         }
     }
-    let report = App::<Sim, Msg>::new()
+    let report = App::<Sim, Msg>::builder()
         .add_plugin(plain())
         .add_plugin(Blind)
-        .preflight()
+        .build()
         .expect_err("JobDone wired as `&JobDone`");
     let e = report
         .errors
@@ -1294,9 +1297,9 @@ fn a_response_wired_as_a_plain_input_fails_preflight_naming_answer() {
 fn an_answer_handler_registers_as_sending_its_request() {
     // A requester with an `Answer<'_, Job>` handler and no provider: Preflight
     // takes it to send Job, which nobody handles.
-    let report = App::<Sim, Msg>::new()
+    let report = App::<Sim, Msg>::builder()
         .add_plugin(client::<0>(0))
-        .preflight()
+        .build()
         .expect_err("nobody handles Job");
     assert!(
         report.errors.iter().any(|e| matches!(e, PreflightError::MissingRequestHandler { request: "Job", senders } if senders.iter().any(|s| s.name == "client"))),
@@ -1313,10 +1316,10 @@ fn only_the_requests_handler_may_wire_its_cancel_handler() {
             w.on(|_: &mut Self, _: Reply<Job>, _: &mut Out<Msg, Self>| {});
         }
     }
-    let report = App::<Sim, Msg>::new()
+    let report = App::<Sim, Msg>::builder()
         .add_plugin(plain())
         .add_plugin(Interloper)
-        .preflight()
+        .build()
         .expect_err("Interloper does not handle Job");
     assert!(
         report
@@ -1345,13 +1348,13 @@ fn kernel_cancel_messages_require_typed_handlers() {
             }
         }
     }
-    let cancel = App::<Sim, Msg>::new()
+    let cancel = App::<Sim, Msg>::builder()
         .add_plugin(Listener::<false>)
-        .preflight()
+        .build()
         .expect_err("Cancel needs a typed handler");
-    let cancellation = App::<Sim, Msg>::new()
+    let cancellation = App::<Sim, Msg>::builder()
         .add_plugin(Listener::<true>)
-        .preflight()
+        .build()
         .expect_err("Cancellation needs a typed handler");
     for (report, is_cancellation, advice) in [
         (cancel, false, "Reply<R>"),
@@ -1383,9 +1386,9 @@ fn two_cancel_handlers_for_one_request_fail_preflight() {
                 .on(|_: &mut Self, _: Reply<Job>, _: &mut Out<Msg, Self>| {});
         }
     }
-    let report = App::<Sim, Msg>::new()
+    let report = App::<Sim, Msg>::builder()
         .add_plugin(Twice)
-        .preflight()
+        .build()
         .expect_err("two cancel handlers");
     assert!(
         matches!(
@@ -1398,9 +1401,9 @@ fn two_cancel_handlers_for_one_request_fail_preflight() {
 
 #[test]
 fn a_provider_needs_no_cancel_handler() {
-    App::<Sim, Msg>::new()
+    let _ = App::<Sim, Msg>::builder()
         .add_plugin(plain())
         .add_plugin(client::<1>(0))
-        .preflight()
+        .build()
         .expect("the driver detaches a Cancel nobody handles");
 }

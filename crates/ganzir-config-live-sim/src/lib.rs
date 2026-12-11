@@ -36,10 +36,10 @@
 //!     .start(None)?;
 //! let ((), file) = startup.assemble(|_| Ok::<_, core::convert::Infallible>(()))?;
 //! let adapter = SimFile::new(file, [(VirtualTime(1_000), Some("[settings]\nport = 8080".into()))]);
-//! let app = App::new().add_plugin(ganzir_config_live::file_plugin(adapter));
+//! let app = App::builder().add_plugin(ganzir_config_live::file_plugin(adapter)).build()?;
 //! let config = SimConfig { shutdown_at: Some(VirtualTime(2_000)), ..SimConfig::default() };
 //! let mut trace = Recorder::new();
-//! ganzir_sim::run(app, config, &mut trace)?;
+//! ganzir_sim::run(app, config, &mut trace);
 //! assert!(trace.delivered().any(|event| matches!(
 //!     &event.msg, Msg::TakesEffectOnRestart(fact) if fact.section == "settings" && fact.key == "port"
 //! )));

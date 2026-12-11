@@ -8,7 +8,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt::{self, Debug};
 
-use ganzir::{App, Messages, Plugins, PreflightReport};
+use ganzir::{AppBuilder, Messages, Plugins, PreflightReport};
 use ganzir_ecosystem_sim::Sim;
 
 use ganzir_sim::{Record, Recorder, SimConfig, SimExit, SimRun, run};
@@ -262,7 +262,7 @@ impl core::error::Error for DeterminismReport {}
 /// let text = header.to_string();
 /// assert!(text.starts_with("application is not deterministic: the_application_is_deterministic\n"));
 /// assert!(text.contains("cargo test -p my-plugin the_application_is_deterministic\n"));
-/// assert!(text.contains("run(application(), SimConfig { seed: 3, ..cfg() }, &mut Recorder::new())"));
+/// assert!(text.contains("run(application().build().unwrap(), SimConfig { seed: 3, ..cfg() }, &mut Recorder::new())"));
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DeterminismHeader<'a> {
@@ -294,7 +294,7 @@ impl fmt::Display for DeterminismHeader<'_> {
         writeln!(f, "Or run the failing seed alone:")?;
         writeln!(
             f,
-            "    run({application}, SimConfig {{ seed: {seed}, ..{config} }}, &mut Recorder::new())"
+            "    run({application}.build().unwrap(), SimConfig {{ seed: {seed}, ..{config} }}, &mut Recorder::new())"
         )?;
         writeln!(f)
     }
@@ -310,7 +310,7 @@ struct Observed<M> {
 
 /// Runs `make()` once under `seed`.
 fn observe<M, P>(
-    make: &impl Fn() -> App<Sim, M, P>,
+    make: &impl Fn() -> AppBuilder<Sim, M, P>,
     cfg: SimConfig,
     seed: u64,
 ) -> Result<Observed<M>, DeterminismReport>
@@ -319,8 +319,10 @@ where
     P: Plugins<Sim, M>,
 {
     let mut rec = Recorder::new();
-    let run = run(make(), SimConfig { seed, ..cfg }, &mut rec)
+    let app = make()
+        .build()
         .map_err(|report| DeterminismReport::Preflight { seed, report })?;
+    let run = run(app, SimConfig { seed, ..cfg }, &mut rec);
     let choices = rec.choices().count();
     Ok(Observed {
         run,
@@ -377,7 +379,9 @@ fn compare<M: Debug + PartialEq>(
 ///
 /// Runs it under each of the [`DETERMINISM_SEEDS`] seeds from
 /// [`cfg.seed`](SimConfig::seed) on, `runs_per_seed` times each, calling
-/// `make` once per run because [`run`] takes the [`App`] by value.
+/// `make` once per run because [`run`] takes the application by value. `make`
+/// gives an [`AppBuilder`], not a built [`App`](ganzir::App), so this reports
+/// a wiring mistake as [`DeterminismReport::Preflight`].
 /// `runs_per_seed` below 2 is treated as 2: comparing needs two runs.
 ///
 /// - The first run, under the first seed, must end in
@@ -416,13 +420,13 @@ fn compare<M: Debug + PartialEq>(
 ///     pub enum Msg { SignalOutcome(SignalOutcome) }
 /// }
 ///
-/// let application = || App::<Sim, Msg>::new()
+/// let application = || App::<Sim, Msg>::builder()
 ///     .add_plugin(ganzir_signal::plugin(SimSignal::at(VirtualTime(1_000))));
 /// assert_eq!(check_determinism(application, SimConfig::default(), DEFAULT_RUNS_PER_SEED), Ok(()));
 /// ```
 // design-basis:order-independence, design-basis:choice-points, design-basis:simulation-replay
 pub fn check_determinism<M, P>(
-    make: impl Fn() -> App<Sim, M, P>,
+    make: impl Fn() -> AppBuilder<Sim, M, P>,
     cfg: SimConfig,
     runs_per_seed: u32,
 ) -> Result<(), DeterminismReport>
@@ -466,8 +470,8 @@ where
 /// Generates a `#[test]` named `$name` that checks the application `$application`
 /// builds is deterministic, with [`check_determinism`].
 ///
-/// - `$application` is an expression evaluating to an [`App`], evaluated again
-///   for each run, so pass a constructor call such as `application()`.
+/// - `$application` is an expression evaluating to an [`AppBuilder`], evaluated
+///   again for each run, so pass a constructor call such as `application()`.
 /// - `$cfg` is a [`SimConfig`] under which the application exits by itself. Its
 ///   [`seed`](SimConfig::seed) is the first of the [`DETERMINISM_SEEDS`].
 /// - `runs_per_seed = N` overrides how many times each seed runs. The
@@ -483,13 +487,15 @@ where
 ///
 /// The generated test panics when the check fails, with a
 /// [`DeterminismHeader`] (the `cargo test -p` command and a snippet that
-/// runs the failing seed alone) followed by the [`DeterminismReport`]. The
-/// `panic!` expands in the caller's test crate, never in this one.
+/// runs the failing seed alone) followed by the [`DeterminismReport`]. If the
+/// application fails Preflight, nothing ran, so it panics with only the
+/// [`PreflightReport`]'s list. The `panic!` expands in the caller's test crate,
+/// never in this one.
 ///
 /// # Examples
 ///
 /// ```
-/// use ganzir::{App, Plugins};
+/// use ganzir::{App, AppBuilder, Plugins};
 /// use ganzir_ecosystem_sim::{Sim, VirtualTime};
 /// use ganzir_sim::SimConfig;
 /// use ganzir_test::{DEFAULT_RUNS_PER_SEED, check_determinism};
@@ -500,8 +506,8 @@ where
 ///     pub enum Msg { SignalOutcome(SignalOutcome) }
 /// }
 ///
-/// fn application() -> App<Sim, Msg, impl Plugins<Sim, Msg>> {
-///     App::new().add_plugin(ganzir_signal::plugin(SimSignal::at(VirtualTime(1_000))))
+/// fn application() -> AppBuilder<Sim, Msg, impl Plugins<Sim, Msg>> {
+///     App::builder().add_plugin(ganzir_signal::plugin(SimSignal::at(VirtualTime(1_000))))
 /// }
 ///
 /// ganzir_test::determinism_test!(the_application_is_deterministic, application(), SimConfig::default());
@@ -518,6 +524,10 @@ macro_rules! determinism_test {
             if let ::core::result::Result::Err(report) =
                 $crate::check_determinism(|| $application, $cfg, $runs)
             {
+                // Nothing ran, so there is no seed to rerun.
+                if let $crate::DeterminismReport::Preflight { report, .. } = &report {
+                    ::core::panic!("{report}");
+                }
                 let header = $crate::DeterminismHeader {
                     package: ::core::env!("CARGO_PKG_NAME"),
                     test: ::core::stringify!($name),

@@ -16,7 +16,7 @@ use crate::plugin::LogicDefinition;
 /// every application its plugin is in. Constructors take plain values and do
 /// no IO; an adapter's IO happens in [`execute`](Self::execute), which runs
 /// only once the instance is Starting. A plugin pairs its logic with an
-/// adapter as `(logic, adapter)` in [`App::add_plugin`](crate::App::add_plugin),
+/// adapter as `(logic, adapter)` in [`AppBuilder::add_plugin`](crate::AppBuilder::add_plugin),
 /// and its Command and Outcome must be the ones the logic declares
 /// ([`AdapterFor`]).
 ///

@@ -5,7 +5,7 @@
 //! name, its type, and whether it is restart-only or live. `main` names
 //! every declared section it expects with [`plugin`] (the plugin's name,
 //! [`LogicDefinition::name`]) or [`plugin_as`] (the name it gave the plugin
-//! with [`App::add_plugin_as`](ganzir::App::add_plugin_as)).
+//! with [`AppBuilder::add_plugin_as`](ganzir::AppBuilder::add_plugin_as)).
 //!
 //! # Examples
 //!
@@ -175,7 +175,7 @@ pub fn plugin<P: SectionSchema + LogicDefinition>() -> Registration<P> {
 
 /// Registers config for a renamed plugin or for the application's own named section.
 ///
-/// Use the same name as [`App::add_plugin_as`](ganzir::App::add_plugin_as)
+/// Use the same name as [`AppBuilder::add_plugin_as`](ganzir::AppBuilder::add_plugin_as)
 /// for a renamed plugin, or name a section that supplies application settings.
 pub fn plugin_as<P: SectionSchema>(name: impl Into<String>) -> Registration<P> {
     Registration {

@@ -50,14 +50,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Ok::<_, ganzir_log_tokio::InstallError>((config.clone(), log, logging))
     })?;
     let instance = InstanceId::random()?;
-    let app = App::<Tokio, Msg>::new()
+    let app = App::<Tokio, Msg>::builder()
         .add_plugin(ganzir_signal::plugin(TokioSignal))
         .add_plugin(file_plugin(FileWatcher::new(path, bound)))
-        .add_plugin(ganzir_log::plugin(TokioLog::new(&logging)));
+        .add_plugin(ganzir_log::plugin(TokioLog::new(&logging)))
+        .build()?;
     let mut witness = LogWitness::for_app(&app, |_| Level::Info, logging.sink(&log)?);
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
     let settings = TokioConfig { driver: config.driver() };
-    let result = run(runtime, app, settings, &config, instance, &mut witness)?;
+    let result = run(runtime, app, settings, &config, instance, &mut witness);
     assert_eq!(result.exit, ganzir::ExitReason::Clean);
     Ok(())
 }

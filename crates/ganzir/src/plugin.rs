@@ -86,7 +86,7 @@ pub trait LogicDefinition: Sized + 'static {
     /// Choose a specific kebab-case name such as `timed-work`. The first-party
     /// config loader rejects two plugins claiming the same section. An application
     /// can give either plugin a different name with
-    /// [`App::add_plugin_as`](crate::App::add_plugin_as) and use the same name
+    /// [`AppBuilder::add_plugin_as`](crate::AppBuilder::add_plugin_as) and use the same name
     /// when registering its section with the loader.
     ///
     /// The kernel accepts any string and allows duplicate names. It
@@ -182,13 +182,13 @@ pub trait LogicDefinition: Sized + 'static {
     /// #     }
     /// # }
     ///
-    /// let app = App::<Here, Msg>::new().add_plugin(Monitor);
-    /// let report = app.preflight().expect_err("a Fact handler is missing");
+    /// let application = || App::<Here, Msg>::builder().add_plugin(Monitor);
+    /// let report = application().build().expect_err("a Fact handler is missing");
     /// assert_eq!(report.to_string(), format!(
     ///     "Preflight found 1 problem(s):\n  - `#0 monitor ({})`: add a plugin that handles a Fact\n",
     ///     std::any::type_name::<Monitor>(),
     /// ));
-    /// assert!(app.add_plugin(Reader).preflight().is_ok());
+    /// assert!(application().add_plugin(Reader).build().is_ok());
     /// ```
     // design-basis:plugin-preflight
     fn check(&self, _id: PluginId, _roster: &Roster) -> Vec<String> {
@@ -357,7 +357,7 @@ pub trait Logic<M: Messages>: LogicDefinition {
 #[cfg_attr(verus_only, verus::trusted)]
 pub(crate) struct Decl {
     /// The plugin's name: its logic's [`LogicDefinition::name`], or the
-    /// name [`App::add_plugin_as`](crate::App::add_plugin_as) gave it.
+    /// name [`AppBuilder::add_plugin_as`](crate::AppBuilder::add_plugin_as) gave it.
     pub(crate) name: Cow<'static, str>,
     /// Its logic's type path, which every [`PluginLabel`] carries beside
     /// the position and the name.

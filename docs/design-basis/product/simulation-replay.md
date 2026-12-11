@@ -53,7 +53,7 @@ evidence:
 
 ## Scope
 
-Covers the simulation Ecosystem, the simulation runtime and the test kit's one-line checks, and replacements used through their documented boundary. Real time and entropy stay outside the simulation timeline.
+Covers the simulation Ecosystem, the simulation runtime and the test kit's one-line check, and replacements used through their documented boundary. Real time and entropy stay outside the simulation timeline.
 
 ## Decision
 
@@ -61,7 +61,7 @@ The simulation runs an application on one thread and a virtual clock. The clock 
 
 A run is reproduced from its seed or from its recorded trace. A recorder captures every choice the scheduler made and, for each run it watched, the simulation config that run started with. A recording is parsed once into its runs, or rejected with what is wrong with it, and replay takes one run: its config, including the driver settings, and its choices. A parsed run holds what a run has exactly once, its roster, its start report and its config, apart from the events that repeat, so a run with no start or two cannot be represented. Replaying a trace follows it rather than regenerating the run from the seed. When the trace and the choices the run offers stop agreeing, or the trace runs out, the replay stops at that choice, before it has any effect, and reports the divergence. A Witness of the replay sees exactly what the recording holds up to that choice and nothing from it on: no choice, delivery or Command. No remaining handler or adapter for that step runs after the divergence. Replay relies on simulated adapters having no effects. A run that can make no progress ends with a report of what happened and the virtual time, rather than hanging.
 
-A plugin's integration tests check Preflight and determinism in one line each, and its handlers can be driven one Message at a time without an application. A failing determinism check reports the seed, what happened and the exact command that reproduces it. Misuse surfaces as follows. Logic that is not deterministic, such as a handler that reads a wall clock, can fail the determinism check under some seeds; a check that happens to see the same values does not catch it. Replaying a trace against an application it no longer matches ends the run with a divergence at the first choice that disagrees. A simulated run that waits on a Hold nobody releases ends at its phase deadline, or as stalled when that phase has none.
+A plugin's integration tests check determinism in one line, and its handlers can be driven one Message at a time without an application. A failing determinism check reports the seed, what happened and the exact command that reproduces it. Misuse surfaces as follows. Logic that is not deterministic, such as a handler that reads a wall clock, can fail the determinism check under some seeds; a check that happens to see the same values does not catch it. Replaying a trace against an application it no longer matches ends the run with a divergence at the first choice that disagrees. A simulated run that waits on a Hold nobody releases ends at its phase deadline, or as stalled when that phase has none.
 
 ## Not promised
 

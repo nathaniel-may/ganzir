@@ -9,10 +9,10 @@ use core::num::NonZeroU32;
 
 use ganzir::PluginOrder;
 use ganzir::{
-    Adapter, AdapterFor, Answer, App, Canceled, Cancellation, DriverSettings, Envelope, ExitReason,
-    HoldKey, Logic, LogicDefinition, Messages, Miswired, OrderingLevel, Out, Plugins,
-    PreflightError, Progress, Reply, RequestId, Route, ShutdownRequested, Started, Starting,
-    Stopping, Wiring,
+    Adapter, AdapterFor, Answer, App, AppBuilder, Canceled, Cancellation, DriverSettings, Envelope,
+    ExitReason, HoldKey, Logic, LogicDefinition, Messages, Miswired, OrderingLevel, Out, Plugins,
+    PreflightError, PreflightReport, Progress, Reply, RequestId, Route, ShutdownRequested, Started,
+    Starting, Stopping, Wiring,
 };
 use ganzir_ecosystem_sim::{Sim, SimCx, SimHub, VirtualDuration, VirtualTime};
 use ganzir_run::{DriverDefaults, InstanceId};
@@ -41,16 +41,19 @@ ganzir_macros::messages! {
 }
 
 /// Time is plugin 0, signal is plugin 1.
-fn application(signal: SimSignal) -> App<Sim, Msg, impl Plugins<Sim, Msg>> {
-    App::new()
+fn application(signal: SimSignal) -> AppBuilder<Sim, Msg, impl Plugins<Sim, Msg>> {
+    App::builder()
         .add_plugin(ganzir_time::plugin(SimTime))
         .add_plugin(ganzir_signal::plugin(signal))
 }
 
 /// Run under simulation, recording everything a Witness sees.
-fn record<P: Plugins<Sim, Msg>>(app: App<Sim, Msg, P>, cfg: SimConfig) -> (SimRun, Recorder<Msg>) {
+fn record<P: Plugins<Sim, Msg>>(
+    app: AppBuilder<Sim, Msg, P>,
+    cfg: SimConfig,
+) -> (SimRun, Recorder<Msg>) {
     let mut rec = Recorder::new();
-    let out = run(app, cfg, &mut rec).expect("preflight");
+    let out = run(app.build().expect("preflight"), cfg, &mut rec);
     (out, rec)
 }
 
@@ -68,13 +71,10 @@ fn names(rec: &Recorder<Msg>) -> Vec<&'static str> {
         .collect()
 }
 
-// What `ganzir_test::preflight_test!` generates, written out: `ganzir-test`
-// depends on this crate, so this crate never depends on it.
 #[test]
-fn application_passes_preflight() {
-    if let Err(report) = application(SimSignal::never()).preflight() {
-        panic!("{report}");
-    }
+fn application_passes_preflight() -> Result<(), PreflightReport> {
+    let _ = application(SimSignal::never()).build()?;
+    Ok(())
 }
 
 // -------------------------------------------------------------- the application
@@ -429,9 +429,9 @@ fn responses_reach_only_the_requester() {
 
 #[test]
 fn preflight_reports_a_missing_request_handler() {
-    let report = App::<Sim, Msg>::new()
+    let report = App::<Sim, Msg>::builder()
         .add_plugin(Napper)
-        .preflight()
+        .build()
         .expect_err("TimerRequested has no handler");
     assert!(
         matches!(
@@ -449,7 +449,7 @@ fn preflight_reports_duplicate_request_handlers() {
     // `TimerRequested` is not. The second is renamed, so the report tells
     // them apart by name as well as by position.
     let app = application(SimSignal::never()).add_plugin_as("time-2", ganzir_time::plugin(SimTime));
-    let report = app.preflight().expect_err("two time plugins");
+    let report = app.build().expect_err("two time plugins");
     assert!(
         matches!(
             report.errors.as_slice(),
@@ -474,14 +474,15 @@ fn preflight_checks_ordering_levels() {
     assert_eq!(
         application(SimSignal::never())
             .with_ordering(OrderingLevel::Causal)
-            .preflight(),
-        Ok(())
+            .build()
+            .err(),
+        None
     );
     // ...until a plugin that needs strict serializable joins.
     let report = application(SimSignal::never())
         .add_plugin(Strict)
         .with_ordering(OrderingLevel::Serializable)
-        .preflight()
+        .build()
         .expect_err("Strict needs strict serializable");
     assert!(
         matches!(
@@ -518,7 +519,7 @@ impl Muddled {
 fn preflight_reports_static_wiring_mistakes() {
     let report = application(SimSignal::never())
         .add_plugin(Muddled)
-        .preflight()
+        .build()
         .expect_err("muddled");
     assert!(
         matches!(
@@ -568,9 +569,9 @@ impl Amnesiac {
 
 #[test]
 fn preflight_reports_an_unhandled_outcome() {
-    let report = App::<Sim, Msg>::new()
+    let report = App::<Sim, Msg>::builder()
         .add_plugin((Amnesiac, SimTime))
-        .preflight()
+        .build()
         .expect_err("Amnesiac");
     assert!(
         matches!(
@@ -769,7 +770,7 @@ fn shutdown_during_starting_lets_setup_finish_then_stops() {
         shutdown_at: Some(VirtualTime(1)),
         ..SimConfig::default()
     };
-    let app = App::<Sim, Msg>::new().add_plugin((SetupAndCleanup::default(), SimJobs));
+    let app = App::<Sim, Msg>::builder().add_plugin((SetupAndCleanup::default(), SimJobs));
     let (out, rec) = record(app, cfg);
     let exit = exit(&out);
     assert_eq!(*exit, ExitReason::Clean, "{exit}");
@@ -886,8 +887,11 @@ impl Deaf {
 fn a_request_whose_response_is_unhandled_stops_the_instance() {
     // Deaf handles no Response, so Preflight sees it sending nothing.
     assert_eq!(
-        application(SimSignal::never()).add_plugin(Deaf).preflight(),
-        Ok(())
+        application(SimSignal::never())
+            .add_plugin(Deaf)
+            .build()
+            .err(),
+        None
     );
     let (out, rec) = record(
         application(SimSignal::never()).add_plugin(Deaf),
@@ -959,7 +963,7 @@ impl Eager {
 #[test]
 fn answering_twice_stops_the_instance() {
     for answer_later in [false, true] {
-        let app = App::<Sim, Msg>::new()
+        let app = App::<Sim, Msg>::builder()
             .add_plugin(Eager { answer_later })
             .add_plugin(Napper)
             .add_plugin(Kick);
@@ -1017,7 +1021,7 @@ impl<M: Uses> Logic<M> for Thief {
 #[test]
 fn answering_someone_elses_request_stops_the_instance() {
     for stopped in [false, true] {
-        let app = App::<Sim, Msg>::new()
+        let app = App::<Sim, Msg>::builder()
             .add_plugin(Leaky)
             .add_plugin(Thief { stopped })
             .add_plugin(Napper)
@@ -1098,7 +1102,7 @@ impl Source {
 
 #[test]
 fn plugins_sharing_an_outcome_type_each_receive_only_their_own() {
-    // Plugins 2 and 3 share `Arrived`.
+    // Plugins 2 and 3 share `Arrived`, which `record` shows Preflight allows.
     let app = application(SimSignal::at(VirtualTime(100)))
         .add_plugin((
             Source { tag: 1 },
@@ -1117,7 +1121,6 @@ fn plugins_sharing_an_outcome_type_each_receive_only_their_own() {
                 },
             ),
         );
-    assert_eq!(app.preflight(), Ok(()));
     let (out, rec) = record(app, SimConfig::default());
     let exit = exit(&out);
     assert_eq!(*exit, ExitReason::Clean, "{exit}");
@@ -1248,7 +1251,7 @@ impl Sleeper {
 /// once, and the Witness saw exactly one terminal answer for the Request on
 /// `Route::Response`, a `Cancellation`, and no `TimerFired`.
 fn a_sleeper_is_stopped(seed: u64) {
-    let app = App::new()
+    let app = App::builder()
         .add_plugin(ganzir_time::plugin(SimTime))
         .add_plugin(Sleeper);
     let cfg = SimConfig {
@@ -1354,7 +1357,7 @@ impl GraceTimer {
 #[test]
 fn a_timer_requested_on_stopping_fires_while_a_hold_waits_for_it() {
     for seed in 0..16 {
-        let app = App::new()
+        let app = App::builder()
             .add_plugin(ganzir_time::plugin(SimTime))
             .add_plugin(GraceTimer::default());
         let cfg = SimConfig {
@@ -1468,7 +1471,7 @@ impl<M: Uses> Logic<M> for ShutsDown {
 fn a_clock_read_open_at_stopping_is_answered() {
     let mut open_at_stopping = 0;
     for seed in 0..32 {
-        let app = App::new()
+        let app = App::builder()
             .add_plugin(ganzir_time::plugin(SimTime))
             .add_plugin(ClockReader::default())
             .add_plugin(ShutsDown);
@@ -1567,7 +1570,7 @@ fn settling<A: AdapterFor<ganzir_time::TimeLogic, Ecosystem = Sim>>(
     seed: u64,
     stopping_deadline: Option<VirtualDuration>,
 ) -> (SimRun, Recorder<Msg>) {
-    let app = App::new()
+    let app = App::builder()
         .add_plugin(ganzir_time::plugin(time))
         .add_plugin(Sleeper);
     let cfg = SimConfig {
@@ -1654,10 +1657,11 @@ impl Adapter for SimJanitor {
 /// never right after a delivery. It asks to shut down once Running goes
 /// idle, and stops stepping as soon as Stopping is entered if `stop_early`.
 fn run_batching(rec: &mut Recorder<Msg>, stop_early: bool) -> (ExitReason, SimHub<Msg>) {
-    let mut driver = App::<Sim, Msg>::new()
+    let mut driver = App::<Sim, Msg>::builder()
         .add_plugin((Janitor, SimJanitor))
-        .into_driver()
-        .expect("preflight");
+        .build()
+        .expect("preflight")
+        .into_driver();
     let mut hub = SimHub::new(VirtualTime(0));
     let settings = DriverSettings {
         stopping_deadline: Some(VirtualDuration(250)),
@@ -1735,8 +1739,9 @@ fn a_passed_deadline_drops_commands_still_waiting() {
 #[test]
 fn an_outcome_from_the_wrong_owner_is_dropped() {
     let mut driver = application(SimSignal::never())
-        .into_driver()
-        .expect("preflight");
+        .build()
+        .expect("preflight")
+        .into_driver();
     let mut hub = SimHub::new(VirtualTime(0));
     let mut rec = Recorder::new();
     driver.start(&mut rec, Sim::default_settings());

@@ -96,7 +96,7 @@ Validate a stage's inputs once and carry forward a type whose values satisfy the
 
 **Cases**
 
-- Pass — `App::into_driver` runs Preflight once and builds the `Driver` from the routes it checked. Each mistake found by Preflight is a typed `PreflightError` that names plugins by `PluginLabel`.
+- Pass — `AppBuilder::build` runs Preflight once and gives an `App` that carries the routes it checked, so a runtime takes only a checked application and builds the `Driver` without checking again. Each mistake found by Preflight is a typed `PreflightError` that names plugins by `PluginLabel`.
 - Fail — A stage that passes an adapter's raw error text to a Witness leaves the Witness to guess which part of the text is a value before redacting it.
 
 ## Non-principles

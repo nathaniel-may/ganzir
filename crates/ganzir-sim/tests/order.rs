@@ -7,7 +7,9 @@ extern crate alloc;
 
 use core::convert::Infallible;
 
-use ganzir::{App, Logic, LogicDefinition, Out, Plugins, ShutdownRequested, Started, Wiring};
+use ganzir::{
+    App, AppBuilder, Logic, LogicDefinition, Out, Plugins, ShutdownRequested, Started, Wiring,
+};
 use ganzir_ecosystem_sim::Sim;
 use ganzir_sim::{Recorder, SimConfig, SimExit, run};
 
@@ -48,8 +50,8 @@ impl<const N: u8> Listener<N> {
     }
 }
 
-fn application() -> App<Sim, Msg, impl Plugins<Sim, Msg>> {
-    App::new()
+fn application() -> AppBuilder<Sim, Msg, impl Plugins<Sim, Msg>> {
+    App::builder()
         .add_plugin(Listener::<0>)
         .add_plugin(Listener::<1>)
         .add_plugin(Listener::<2>)
@@ -66,7 +68,7 @@ fn heard(seed: u64) -> Vec<u8> {
         seed,
         ..SimConfig::default()
     };
-    let out = run(application(), cfg, &mut rec).expect("preflight");
+    let out = run(application().build().expect("preflight"), cfg, &mut rec);
     assert!(matches!(out.exit, SimExit::Exited(_)), "{out}");
     let mut heard: Vec<_> = rec
         .delivered()
@@ -127,7 +129,7 @@ fn turns(seed: u64) -> Vec<u8> {
         seed,
         ..SimConfig::default()
     };
-    let out = run(application(), cfg, &mut rec).expect("preflight");
+    let out = run(application().build().expect("preflight"), cfg, &mut rec);
     assert!(matches!(out.exit, SimExit::Exited(_)), "{out}");
     rec.delivered()
         .filter_map(|e| match &e.msg {

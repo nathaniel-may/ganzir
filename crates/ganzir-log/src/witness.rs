@@ -48,7 +48,7 @@ pub struct Registry(BTreeMap<TypeId, Render>);
 /// A plugin list whose every adapted plugin has a serializable Command.
 ///
 /// This trait is sealed. Ganzir supplies the implementations for plugin
-/// lists composed through [`App`].
+/// lists composed through [`AppBuilder`](ganzir::AppBuilder).
 ///
 /// # Examples
 ///
@@ -154,10 +154,10 @@ impl<M: Messages + Serialize, S: Sink> LogWitness<M, S> {
     ///
     /// let logging = ganzir_log_sim::install(LogLevels::default(), Format::Text, None);
     /// let (sink, capture) = logging.capture(Format::Text, None);
-    /// let app = App::<Sim, Msg>::new();
+    /// let app = App::<Sim, Msg>::builder().build()?;
     /// let mut witness = LogWitness::for_app(&app, |_| Level::Info, sink);
     /// let config = SimConfig { shutdown_at: Some(VirtualTime(1)), ..SimConfig::default() };
-    /// run_with(app, config, &(), &mut witness)?;
+    /// run_with(app, config, &(), &mut witness);
     /// assert!(capture.lines().iter().any(|line| line.contains("log-format=")));
     /// # Ok::<(), ganzir::PreflightReport>(())
     /// ```
@@ -211,8 +211,9 @@ impl<M: Messages + Serialize, S: Sink> LogWitness<M, S> {
     /// #[derive(Debug)]
     /// struct Opaque;
     ///
-    /// let app = App::<Sim, Msg>::new().add_plugin((Clock, SimClock));
+    /// let app = App::<Sim, Msg>::builder().add_plugin((Clock, SimClock)).build()?;
     /// let witness = LogWitness::for_app(&app, |_| Level::Info, Discard);
+    /// # Ok::<(), ganzir::PreflightReport>(())
     /// ```
     pub fn for_app<E, P: AllCommandsSerialize>(
         _: &App<E, M, P>,

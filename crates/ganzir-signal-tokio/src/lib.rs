@@ -20,11 +20,11 @@
 //! ganzir_macros::messages! { enum Msg { SignalOutcome(SignalOutcome) } }
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
-//! let app = App::<_, Msg>::new().add_plugin(ganzir_signal::plugin(TokioSignal));
+//! let app = App::<_, Msg>::builder().add_plugin(ganzir_signal::plugin(TokioSignal)).build()?;
 //! let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
 //! let run = ganzir_tokio::run(
 //!     runtime, app, TokioConfig::default(), &(), InstanceId::random()?, &mut NoWitness,
-//! )?;
+//! );
 //! assert_eq!(run.exit, ExitReason::Clean);
 //! # Ok(())
 //! # }

@@ -349,16 +349,18 @@ impl<const DIRECT: bool> Logic<Msg> for Provider<DIRECT> {
 const SEEDS: [u64; 8] = [0, 1, 2, 3, 4, 5, 6, 7];
 
 fn run_with<const DIRECT: bool>(seed: u64) -> (ExitReason, Recorder<Msg>) {
-    let app = App::<Sim, Msg>::new()
+    let app = App::<Sim, Msg>::builder()
         .add_plugin(Provider::<DIRECT>::default())
-        .add_plugin(Requester);
+        .add_plugin(Requester)
+        .build()
+        .expect("preflight");
     let cfg = SimConfig {
         seed,
         shutdown_at: Some(VirtualTime(1_000)),
         ..SimConfig::default()
     };
     let mut rec = Recorder::new();
-    let out = run(app, cfg, &mut rec).expect("preflight");
+    let out = run(app, cfg, &mut rec);
     match out.exit {
         SimExit::Exited(reason) => (reason, rec),
         other => panic!("seed {seed}: expected an exit, got {other:?}"),

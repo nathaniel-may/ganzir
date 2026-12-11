@@ -27,7 +27,7 @@ Covers the first-party macros (`ganzir-macros`), request helpers (`ganzir-reques
 
 The macros, the request helpers and the test kit use only the kernel's public API, so a downstream crate can replace any of them, or an application can write the same code by hand. Each macro expands to kernel trait impls a library author could write by hand. The test kit's checks run through the kernel's and the simulation's public APIs.
 
-They work under renamed dependencies. A macro reaches the kernel through its own crate's dependency, and the test kit's macros expand only to items of the test kit and what the caller passes in, so an application can give either crate, or the kernel, any name.
+They work under renamed dependencies. A macro reaches the kernel through its own crate's dependency, and the test kit's macro expands only to items of the test kit and what the caller passes in, so an application can give either crate, or the kernel, any name.
 
 The request helpers answer each Request once: a provider that answers or stops a Request through its table removes it, so the helper cannot report one Reply twice. A requester can send and record a Request in one operation and cancel everything it still has pending.
 

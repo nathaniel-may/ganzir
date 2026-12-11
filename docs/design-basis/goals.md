@@ -31,8 +31,8 @@ Applications, plugins and runtimes are mostly written by agents. A good failure 
 Best first:
 
 1. A clear compile error, including a `compile_fail` doctest.
-2. A clear Preflight error at composition, before the first delivery.
-3. A clear failure in a standard first test (`preflight_test!`, `determinism_test!`).
+2. A clear Preflight error when the application is built, before the first delivery.
+3. A clear failure in a standard first test (`determinism_test!`, or any test that runs the application in simulation).
 4. An opaque compile error.
 5. A failure in simulation under some seeds only, reproducible from the seed.
 6. A `Miswired` exit at runtime.

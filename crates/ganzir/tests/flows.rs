@@ -11,9 +11,9 @@ use core::marker::PhantomData;
 use core::num::NonZeroU32;
 
 use ganzir::{
-    Adapter, App, ChoicePoint, Contains, Driver, DriverSettings, Ecosystem, Envelope, ExitReason,
-    Logic, LogicDefinition, Out, Outcome, Pick, PluginId, PluginOrder, Plugins, Progress, Route,
-    Scheduler, Start, Started, Starting, Stopping, Wiring, Witness,
+    Adapter, App, AppBuilder, ChoicePoint, Contains, Driver, DriverSettings, Ecosystem, Envelope,
+    ExitReason, Logic, LogicDefinition, Out, Outcome, Pick, PluginId, PluginOrder, Plugins,
+    Progress, Route, Scheduler, Start, Started, Starting, Stopping, Wiring, Witness,
 };
 use proptest::prelude::*;
 
@@ -231,14 +231,14 @@ struct Run<P, S = PluginOrder> {
     scheduler: S,
 }
 impl<P: Plugins<Here, Msg>> Run<P> {
-    fn new(app: App<Here, Msg, P>, settings: DriverSettings<Here>) -> Self {
+    fn new(app: AppBuilder<Here, Msg, P>, settings: DriverSettings<Here>) -> Self {
         Run::with(app, settings, PluginOrder)
     }
 }
 impl<P: Plugins<Here, Msg>, S: Scheduler> Run<P, S> {
-    fn with(app: App<Here, Msg, P>, settings: DriverSettings<Here>, scheduler: S) -> Self {
+    fn with(app: AppBuilder<Here, Msg, P>, settings: DriverSettings<Here>, scheduler: S) -> Self {
         let mut run = Self {
-            driver: app.into_driver().expect("preflight"),
+            driver: app.build().expect("preflight").into_driver(),
             hub: Vec::new(),
             rec: Rec::default(),
             now: 0,
@@ -338,10 +338,11 @@ fn driver_settings_compare_every_field() {
 
 #[test]
 fn start_gives_the_roster_once_and_delivers_nothing() {
-    let mut driver = App::<Here, Msg>::new()
+    let mut driver = App::<Here, Msg>::builder()
         .add_plugin(Looper)
-        .into_driver()
-        .expect("preflight");
+        .build()
+        .expect("preflight")
+        .into_driver();
     let mut rec = Rec::default();
     let settings = with_quantum(3);
     assert!(driver.start(&mut rec, settings));
@@ -358,7 +359,7 @@ fn a_passed_deadline_is_seen_while_the_queue_never_empties() {
         stopping_deadline: Some(10),
         ..settings()
     };
-    let mut run = Run::new(App::new().add_plugin(Looper), settings);
+    let mut run = Run::new(App::builder().add_plugin(Looper), settings);
     run.until_running();
     run.driver.request_shutdown();
     let mut stopping_from = None;
@@ -405,7 +406,7 @@ fn a_deadline_discards_commands_the_runtime_has_not_executed() {
             panic!("an adapter executed after exit");
         }
     }
-    let app = App::new().add_plugin((Talker::<Tick0>(PhantomData), MustNotRun));
+    let app = App::builder().add_plugin((Talker::<Tick0>(PhantomData), MustNotRun));
     let mut run = Run::new(
         app,
         DriverSettings {
@@ -431,7 +432,7 @@ fn idle_wakes_at_the_deadline() {
         starting_deadline: Some(500),
         ..settings()
     };
-    let mut run = Run::new(App::new().add_plugin(Stubborn), settings);
+    let mut run = Run::new(App::builder().add_plugin(Stubborn), settings);
     run.now = 7;
     assert!(matches!(run.step(Vec::new()), Progress::Delivered { .. }));
     run.now = 100;
@@ -456,10 +457,11 @@ fn a_starting_deadline_of_none_waits_on_its_holds() {
         ..settings()
     };
     // Starting, held forever.
-    let mut driver = App::<Here, Msg>::new()
+    let mut driver = App::<Here, Msg>::builder()
         .add_plugin(Stubborn)
-        .into_driver()
-        .expect("preflight");
+        .build()
+        .expect("preflight")
+        .into_driver();
     let mut rec = Rec::default();
     driver.start(&mut rec, settings);
     assert!(matches!(
@@ -493,7 +495,7 @@ fn a_stopping_deadline_of_none_waits_on_its_holds() {
         stopping_deadline: None,
         ..settings()
     };
-    let mut run = Run::new(App::new().add_plugin(Cleaner), settings);
+    let mut run = Run::new(App::builder().add_plugin(Cleaner), settings);
     run.until_running();
     run.driver.request_shutdown();
     run.until_idle();
@@ -508,7 +510,9 @@ fn a_stopping_deadline_of_none_waits_on_its_holds() {
 fn an_outcome_is_delivered_within_one_round_while_another_plugin_emits_a_flood() {
     for q in [1, 3] {
         let mut run = Run::new(
-            App::new().add_plugin(talker::<Tick0>()).add_plugin(Flooder),
+            App::builder()
+                .add_plugin(talker::<Tick0>())
+                .add_plugin(Flooder),
             with_quantum(q),
         );
         run.until_running();
@@ -526,7 +530,7 @@ fn an_outcome_is_delivered_within_one_round_while_another_plugin_emits_a_flood()
 fn an_outcome_is_delivered_within_one_round_after_a_large_arrived_batch() {
     for q in [1, 3] {
         let mut run = Run::new(
-            App::new()
+            App::builder()
                 .add_plugin(talker::<Tick0>())
                 .add_plugin(talker::<Tick1>()),
             with_quantum(q),
@@ -548,7 +552,7 @@ fn an_outcome_is_delivered_within_one_round_after_a_large_arrived_batch() {
 #[test]
 fn an_outcome_of_a_type_its_owner_does_not_declare_is_dropped() {
     let mut run = Run::new(
-        App::new()
+        App::builder()
             .add_plugin(talker::<Tick0>())
             .add_plugin(talker::<Tick1>()),
         settings(),
@@ -593,7 +597,7 @@ proptest! {
         floods in proptest::collection::vec(1_usize..200, 3),
     ) {
         let mut run = Run::new(
-            App::new()
+            App::builder()
                 .add_plugin(talker::<Tick0>())
                 .add_plugin(talker::<Tick1>())
                 .add_plugin(talker::<Tick2>())
@@ -632,7 +636,7 @@ proptest! {
         ),
     ) {
         let mut run = Run::new(
-            App::new()
+            App::builder()
                 .add_plugin(talker::<Tick0>())
                 .add_plugin(talker::<Tick1>())
                 .add_plugin(talker::<Tick2>())
@@ -696,7 +700,7 @@ impl Scheduler for First {
 /// heard its Tick and said `said[i]` Facts, and 200 steps more.
 fn busy<S: Scheduler>(scheduler: S, q: u32, said: [u8; 4]) -> Run<impl Plugins<Here, Msg>, S> {
     let mut run = Run::with(
-        App::new()
+        App::builder()
             .add_plugin(talker::<Tick0>())
             .add_plugin(talker::<Tick1>())
             .add_plugin(talker::<Tick2>())
@@ -743,7 +747,7 @@ fn a_new_round_is_offered_after_every_owed_flow_delivers() {
         }
     }
     let mut run = Run::with(
-        App::new()
+        App::builder()
             .add_plugin(talker::<Tick0>())
             .add_plugin(talker::<Tick1>()),
         with_quantum(3),
@@ -848,7 +852,7 @@ fn halting_at_a_recipient_choice_skips_the_remaining_handlers() {
     }
 
     let mut run = Run::with(
-        App::new()
+        App::builder()
             .add_plugin(talker::<Tick0>())
             .add_plugin(talker::<Tick1>())
             .add_plugin(talker::<Tick2>()),
@@ -895,7 +899,7 @@ fn halting_at_a_command_choice_skips_the_remaining_adapters() {
     }
 
     let mut run = Run::with(
-        App::new()
+        App::builder()
             .add_plugin((Talker(PhantomData), Reports(Tick0(0))))
             .add_plugin((Talker(PhantomData), Reports(Tick1(0))))
             .add_plugin((Talker(PhantomData), Reports(Tick2(0)))),

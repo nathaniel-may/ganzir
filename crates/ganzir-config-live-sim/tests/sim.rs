@@ -4,7 +4,10 @@
 use core::convert::Infallible;
 use std::borrow::Cow;
 
-use ganzir::{App, Logic, LogicDefinition, Out, Plugins, ShutdownRequested, Wiring};
+use ganzir::{
+    App, AppBuilder, Logic, LogicDefinition, Out, Plugins, PreflightReport, ShutdownRequested,
+    Wiring,
+};
 use ganzir_config::{
     config_section,
     typed::{TypedLoader, restart_only},
@@ -53,7 +56,7 @@ impl Logic<Msg> for StopOnRejection {
     }
 }
 
-fn application() -> App<Sim, Msg, impl Plugins<Sim, Msg>> {
+fn application() -> AppBuilder<Sim, Msg, impl Plugins<Sim, Msg>> {
     let startup = TypedLoader::new(restart_only::<Settings, ()>("settings"))
         .expect("unique section")
         .start(None)
@@ -62,12 +65,17 @@ fn application() -> App<Sim, Msg, impl Plugins<Sim, Msg>> {
         .assemble(|_| Ok::<_, Infallible>(()))
         .expect("infallible assembly");
     let edits = [(VirtualTime(1_000), Some("[".into()))];
-    App::new()
+    App::builder()
         .add_plugin(ganzir_config_live::file_plugin(SimFile::new(file, edits)))
         .add_plugin(StopOnRejection)
 }
 
-ganzir_test::preflight_test!(live_config_passes_preflight, application());
+#[test]
+fn live_config_passes_preflight() -> Result<(), PreflightReport> {
+    let _ = application().build()?;
+    Ok(())
+}
+
 ganzir_test::determinism_test!(
     rejected_config_edit_is_deterministic,
     application(),

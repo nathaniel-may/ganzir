@@ -70,9 +70,11 @@ fn stops_cleanly() {
     use ganzir::{App, ExitReason};
     use ganzir_sim::{Recorder, SimConfig, SimExit, run};
 
-    let app = App::<_, Msg>::new().add_plugin(StopOnStart);
-    let result = run(app, SimConfig::default(), &mut Recorder::new())
+    let app = App::<_, Msg>::builder()
+        .add_plugin(StopOnStart)
+        .build()
         .expect("valid wiring");
+    let result = run(app, SimConfig::default(), &mut Recorder::new());
 
     assert_eq!(result.exit, SimExit::Exited(ExitReason::Clean));
 }
@@ -150,7 +152,8 @@ assertion `left == right` failed
 
 ## How an application fits together
 
-An application is an `App` built from plugins, each a Logic and, optionally, an Adapter for one Ecosystem such as Tokio or the simulation.
+An application is built from plugins, each a Logic and, optionally, an Adapter for one Ecosystem such as Tokio or the simulation.
+`App::builder()` gives an `AppBuilder` to add them to, and `build()` checks that they fit together and gives the `App` a runtime runs.
 Here is one check report in the release-check example, from the outside world to the record:
 
 1. The Adapter executes the `ReadCheck` Command and reports `ReleaseOutcome::CheckRead(report)`. The Outcome waits in the Ecosystem's Hub.
@@ -166,7 +169,7 @@ Each crate serves one task, and an application may use, replace or ignore any cr
 | Writing a plugin | [`ganzir`](crates/ganzir/Cargo.toml) | Kernel, plugin composition, and Message delivery |
 | Writing a plugin | [`ganzir-macros`](crates/ganzir-macros/Cargo.toml) | Macros for declaring Messages and wiring their types |
 | Writing a plugin | [`ganzir-requests`](crates/ganzir-requests/Cargo.toml) | Helpers for tracking open and sent Requests |
-| Writing a plugin | [`ganzir-test`](crates/ganzir-test/Cargo.toml) | Preflight, determinism, and handler tests |
+| Writing a plugin | [`ganzir-test`](crates/ganzir-test/Cargo.toml) | Determinism and handler tests |
 | Running simulation | [`ganzir-sim`](crates/ganzir-sim/Cargo.toml) | Virtual-time runtime with seeded scheduling, recording, and replay |
 | Running simulation | [`ganzir-ecosystem-sim`](crates/ganzir-ecosystem-sim/Cargo.toml) | Simulation Ecosystem, clock, and Adapter context |
 | Running simulation | [`ganzir-time-sim`](crates/ganzir-time-sim/Cargo.toml) | Simulation Adapter for the time plugin |
@@ -191,7 +194,22 @@ Each crate serves one task, and an application may use, replace or ignore any cr
 
 **Preflight.** When an application is built, before its first delivery, Preflight checks that its plugins fit together: every Request the application sends has exactly one handler, every Outcome is handled, and the application's ordering level satisfies every plugin.
 Each plugin can also check the finished application's roster and report what to change.
-`ganzir_test::preflight_test!` turns that into a one-line test.
+Building returns the problems it found, so a runtime only ever gets a checked `App`, and an ordinary test shows that an application fits together:
+
+```rust,ignore
+fn application() -> AppBuilder<Sim, Msg, impl Plugins<Sim, Msg>> {
+    App::builder().add_plugin(StopOnStart)
+}
+
+#[test]
+fn the_application_fits_together() -> Result<(), PreflightReport> {
+    let _ = application().build()?;
+    Ok(())
+}
+```
+
+Any simulation test shows the same, since it needs an `App`.
+A function that shares setup between tests returns an `AppBuilder`, as `application` does, so a test can add a plugin before it calls `build()`.
 
 **Determinism checks.** `ganzir_test::determinism_test!` runs an application in simulation under several seeds and reports the failing seed with a `cargo test` command and a snippet that reruns that seed.
 A passing check shows the run repeats, not that it is right: Logic that reads a wall clock can still pass under seeds that happen to see the same values.

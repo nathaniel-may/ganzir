@@ -9,8 +9,8 @@ extern crate alloc;
 use core::convert::Infallible;
 
 use ganzir::{
-    App, ChoicePoint, Envelope, ExitReason, Logic, LogicDefinition, Out, PluginId, Plugins, Start,
-    Stopping, Wiring, Witness,
+    App, AppBuilder, ChoicePoint, Envelope, ExitReason, Logic, LogicDefinition, Out, PluginId,
+    Plugins, Start, Stopping, Wiring, Witness,
 };
 use ganzir_ecosystem_sim::{Sim, VirtualDuration, VirtualTime};
 use ganzir_run::{DriverDefaults, InstanceId, RunStart, RunWitness};
@@ -31,8 +31,8 @@ ganzir_macros::messages! {
 }
 
 /// The time and signal plugins, stopped by a signal at 100 ms.
-fn application() -> App<Sim, Msg, impl Plugins<Sim, Msg>> {
-    App::new()
+fn application() -> AppBuilder<Sim, Msg, impl Plugins<Sim, Msg>> {
+    App::builder()
         .add_plugin(ganzir_time::plugin(SimTime))
         .add_plugin(ganzir_signal::plugin(SimSignal::at(VirtualTime(100))))
 }
@@ -62,7 +62,7 @@ fn instance(rec: &Recorder<Msg>) -> InstanceId {
 
 fn record(cfg: SimConfig) -> Recorder<Msg> {
     let mut rec = Recorder::new();
-    let out = run(application(), cfg, &mut rec).expect("preflight");
+    let out = run(application().build().expect("preflight"), cfg, &mut rec);
     assert_eq!(out.exit, SimExit::Exited(ExitReason::Clean), "{out}");
     rec
 }
@@ -79,7 +79,12 @@ fn the_witness_gets_the_explicit_instance_and_the_settings_that_ran() {
         ..seeded(5)
     };
     let mut rec = Recorder::new();
-    run_with(application(), cfg, &"main's config", &mut rec).expect("preflight");
+    run_with(
+        application().build().expect("preflight"),
+        cfg,
+        &"main's config",
+        &mut rec,
+    );
     let [
         Record::RunStarted {
             instance,
@@ -176,7 +181,11 @@ impl<M, A: RunWitness<M>, B: RunWitness<M>> RunWitness<M> for Tee<A, B> {
 #[test]
 fn a_wrapper_witness_forwards_run_started_to_both() {
     let mut tee = Tee(Recorder::<Msg>::new(), Recorder::<Msg>::new());
-    run(application(), seeded(4), &mut tee).expect("preflight");
+    run(
+        application().build().expect("preflight"),
+        seeded(4),
+        &mut tee,
+    );
     let Tee(a, b) = tee;
     assert_eq!(instance(&a), InstanceId::from_seed(4));
     assert_eq!(instance(&b), InstanceId::from_seed(4));
@@ -194,7 +203,11 @@ fn a_wrapper_witness_forwards_run_started_to_both() {
 fn a_wrapper_witness_forwards_every_hook_to_both() {
     for seed in 0..8 {
         let mut tee = Tee(Recorder::<Msg>::new(), Recorder::<Msg>::new());
-        let out = run(application(), seeded(seed), &mut tee).expect("preflight");
+        let out = run(
+            application().build().expect("preflight"),
+            seeded(seed),
+            &mut tee,
+        );
         assert_eq!(
             out.exit,
             SimExit::Exited(ExitReason::Clean),
@@ -258,8 +271,15 @@ fn the_recorded_config_replays_under_the_settings_that_ran() {
         ..seeded(7)
     };
     let mut rec = Recorder::new();
-    let out =
-        run_with(application().add_plugin(HoldsStopping), cfg, &(), &mut rec).expect("preflight");
+    let out = run_with(
+        application()
+            .add_plugin(HoldsStopping)
+            .build()
+            .expect("preflight"),
+        cfg,
+        &(),
+        &mut rec,
+    );
     assert!(matches!(
         out.exit,
         SimExit::Exited(ExitReason::ShutdownDeadlineExceeded { .. })
@@ -275,12 +295,14 @@ fn the_recorded_config_replays_under_the_settings_that_ran() {
     assert_eq!(replay.config(), &cfg);
     let mut again = Recorder::new();
     let replayed = run_replay(
-        application().add_plugin(HoldsStopping),
+        application()
+            .add_plugin(HoldsStopping)
+            .build()
+            .expect("preflight"),
         &mut replay,
         &(),
         &mut again,
-    )
-    .expect("preflight");
+    );
     assert_eq!(replayed, out);
 
     assert_eq!(

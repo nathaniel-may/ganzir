@@ -12,7 +12,7 @@
 /// Variants are declared weakest to strongest, so `application >= plugin` means
 /// the application's level satisfies the plugin. A plugin declares its level in
 /// [`LogicDefinition::ORDERING`](crate::LogicDefinition::ORDERING); an application weakens its own
-/// with [`App::with_ordering`](crate::App::with_ordering), and Preflight
+/// with [`AppBuilder::with_ordering`](crate::AppBuilder::with_ordering), and Preflight
 /// rejects an application weaker than any of its plugins.
 ///
 /// The driver delivers at strict serializable whatever the level, which

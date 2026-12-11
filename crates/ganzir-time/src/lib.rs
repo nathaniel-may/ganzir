@@ -35,14 +35,14 @@
 //! }
 //!
 //! # fn main() -> Result<(), ganzir::PreflightReport> {
-//! let app = App::new().add_plugin(ganzir_time::plugin(SimTime));
+//! let app = App::builder().add_plugin(ganzir_time::plugin(SimTime)).build()?;
 //! let config = SimConfig {
 //!     start: VirtualTime(42),
 //!     shutdown_at: Some(VirtualTime(43)),
 //!     ..SimConfig::default()
 //! };
 //! let mut trace = Recorder::new();
-//! ganzir_sim::run(app, config, &mut trace)?;
+//! ganzir_sim::run(app, config, &mut trace);
 //!
 //! assert!(trace.delivered().any(|e| matches!(
 //!     e.msg, Msg::TimeIs(TimeIs { now: Instant(42) })
@@ -204,7 +204,7 @@ ganzir_macros::uses!(
     pub trait TimeMessages: TimeIs, TimerRequested, TimerFired, TimeOutcome
 );
 
-/// Pairs the time logic with `adapter` for [`App::add_plugin`](ganzir::App::add_plugin).
+/// Pairs the time logic with `adapter` for [`AppBuilder::add_plugin`](ganzir::AppBuilder::add_plugin).
 ///
 /// # Examples
 ///

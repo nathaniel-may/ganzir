@@ -24,9 +24,11 @@ ganzir_macros::messages! {
 #[test]
 fn sim_delivers_serializable_messages_from_time_and_signal() {
     for seed in 0..4 {
-        let app = App::<Sim, Msg>::new()
+        let app = App::<Sim, Msg>::builder()
             .add_plugin(ganzir_time::plugin(SimTime))
-            .add_plugin(ganzir_signal::plugin(SimSignal::at(VirtualTime(20))));
+            .add_plugin(ganzir_signal::plugin(SimSignal::at(VirtualTime(20))))
+            .build()
+            .expect("passes Preflight");
         let mut recorder = Recorder::new();
         let sim = run(
             app,
@@ -35,8 +37,7 @@ fn sim_delivers_serializable_messages_from_time_and_signal() {
                 ..SimConfig::default()
             },
             &mut recorder,
-        )
-        .expect("passes Preflight");
+        );
         assert_eq!(sim.exit, SimExit::Exited(ExitReason::Clean), "{sim}");
 
         let signal_id = recorder

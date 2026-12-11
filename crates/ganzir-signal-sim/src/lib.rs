@@ -21,8 +21,8 @@
 //!
 //! # fn main() -> Result<(), ganzir::PreflightReport> {
 //! let at = VirtualTime(250);
-//! let app = App::<_, Msg>::new().add_plugin(ganzir_signal::plugin(SimSignal::at(at)));
-//! let run = ganzir_sim::run(app, SimConfig::default(), &mut NoWitness)?;
+//! let app = App::<_, Msg>::builder().add_plugin(ganzir_signal::plugin(SimSignal::at(at))).build()?;
+//! let run = ganzir_sim::run(app, SimConfig::default(), &mut NoWitness);
 //!
 //! assert_eq!(run.now, at);
 //! assert_eq!(run.exit, SimExit::Exited(ExitReason::Clean));

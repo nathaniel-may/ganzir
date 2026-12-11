@@ -3,7 +3,7 @@
 // design-basis:simulation-replay
 #![allow(clippy::expect_used, clippy::panic, reason = "tests")]
 
-use ganzir::{App, ExitReason, Plugins};
+use ganzir::{App, AppBuilder, ExitReason, Plugins};
 use ganzir_ecosystem_sim::{Sim, VirtualTime};
 use ganzir_run::InstanceId;
 use ganzir_signal::SignalOutcome;
@@ -23,8 +23,8 @@ ganzir_macros::messages! {
 }
 
 /// The time and signal plugins, stopped by a signal at 100 ms.
-fn application() -> App<Sim, Msg, impl Plugins<Sim, Msg>> {
-    App::new()
+fn application() -> AppBuilder<Sim, Msg, impl Plugins<Sim, Msg>> {
+    App::builder()
         .add_plugin(ganzir_time::plugin(SimTime))
         .add_plugin(ganzir_signal::plugin(SimSignal::at(VirtualTime(100))))
 }
@@ -33,7 +33,11 @@ fn application() -> App<Sim, Msg, impl Plugins<Sim, Msg>> {
 fn replay_stops_before_an_unrecorded_choice_has_any_effect() {
     // What the run does up to its first choice, under any scheduler.
     let mut seeded = Recorder::new();
-    let out = run(application(), SimConfig::default(), &mut seeded).expect("preflight");
+    let out = run(
+        application().build().expect("preflight"),
+        SimConfig::default(),
+        &mut seeded,
+    );
     assert_eq!(out.exit, SimExit::Exited(ExitReason::Clean), "{out}");
     let first = seeded
         .records
@@ -43,7 +47,12 @@ fn replay_stops_before_an_unrecorded_choice_has_any_effect() {
 
     let mut replay = Replay::new(SimConfig::default(), []);
     let mut again = Recorder::new();
-    let out = run_replay(application(), &mut replay, &(), &mut again).expect("preflight");
+    let out = run_replay(
+        application().build().expect("preflight"),
+        &mut replay,
+        &(),
+        &mut again,
+    );
     let SimExit::Diverged(d) = &out.exit else {
         panic!("expected a divergence, got {out}");
     };
@@ -73,7 +82,7 @@ fn replay_stops_before_an_unrecorded_choice_has_any_effect() {
 
 /// Records one seeded run of [`application`] into `rec`.
 fn record_into(rec: &mut Recorder<Msg>, cfg: SimConfig) {
-    let out = run(application(), cfg, rec).expect("preflight");
+    let out = run(application().build().expect("preflight"), cfg, rec);
     assert_eq!(out.exit, SimExit::Exited(ExitReason::Clean), "{out}");
 }
 
@@ -117,8 +126,12 @@ fn one_recorder_holds_two_runs_that_each_replay_exactly() {
     assert!(a.choices().count() > 0 && b.choices().count() > 0);
     for recorded in [a, b] {
         let mut again = Recorder::new();
-        let out = run_replay(application(), &mut Replay::from(recorded), &(), &mut again)
-            .expect("preflight");
+        let out = run_replay(
+            application().build().expect("preflight"),
+            &mut Replay::from(recorded),
+            &(),
+            &mut again,
+        );
         assert_eq!(out.exit, SimExit::Exited(ExitReason::Clean), "{out}");
         assert_eq!(
             again.runs().expect("a sim recording"),
@@ -239,8 +252,12 @@ fn removing_an_earlier_run_keeps_each_config_with_its_own_run() {
     };
     assert_eq!(*only.config(), cfg(2));
     let mut again = Recorder::new();
-    let out =
-        run_replay(application(), &mut Replay::from(only), &(), &mut again).expect("preflight");
+    let out = run_replay(
+        application().build().expect("preflight"),
+        &mut Replay::from(only),
+        &(),
+        &mut again,
+    );
     assert_eq!(out.exit, SimExit::Exited(ExitReason::Clean), "{out}");
     assert_eq!(again.records, rec.records);
 }

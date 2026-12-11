@@ -1,14 +1,16 @@
-use ganzir::ExitReason;
+use ganzir::{ExitReason, PreflightReport};
 use ganzir_sim::{Record, Recorder, SimConfig, SimExit};
 use release_check::{CheckReport, Revision, run_sim, sim_app};
 
 const CANDIDATE: Revision = Revision("b2c4e6f");
 const OLDER: Revision = Revision("a1b3d5e");
 
-ganzir_test::preflight_test!(
-    release_check_passes_preflight,
-    sim_app(CANDIDATE, CheckReport::Passed(CANDIDATE))
-);
+#[test]
+fn release_check_passes_preflight() -> Result<(), PreflightReport> {
+    let _ = sim_app(CANDIDATE, CheckReport::Passed(CANDIDATE)).build()?;
+    Ok(())
+}
+
 ganzir_test::determinism_test!(
     release_check_is_deterministic,
     sim_app(CANDIDATE, CheckReport::Passed(OLDER)),

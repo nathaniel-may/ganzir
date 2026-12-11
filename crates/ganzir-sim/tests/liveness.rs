@@ -12,7 +12,7 @@ use core::convert::Infallible;
 use core::num::NonZeroU32;
 
 use ganzir::{
-    Adapter, App, ChoicePoint, DriverSettings, Envelope, ExitReason, HoldKey, Logic,
+    Adapter, App, AppBuilder, ChoicePoint, DriverSettings, Envelope, ExitReason, HoldKey, Logic,
     LogicDefinition, Out, Pick, Plugins, Route, Scheduler, Started, Starting, Stopping, Wiring,
 };
 use ganzir_ecosystem_sim::{Sim, SimCx, VirtualDuration, VirtualTime};
@@ -282,9 +282,12 @@ impl Adapter for Ticks {
 
 // ----------------------------------------------------------------- harness
 
-fn record<P: Plugins<Sim, Msg>>(app: App<Sim, Msg, P>, cfg: SimConfig) -> (SimRun, Recorder<Msg>) {
+fn record<P: Plugins<Sim, Msg>>(
+    app: AppBuilder<Sim, Msg, P>,
+    cfg: SimConfig,
+) -> (SimRun, Recorder<Msg>) {
     let mut rec = Recorder::new();
-    let out = run(app, cfg, &mut rec).expect("preflight");
+    let out = run(app.build().expect("preflight"), cfg, &mut rec);
     (out, rec)
 }
 
@@ -352,7 +355,7 @@ fn a_self_replenishing_poller_in_stopping_still_hits_the_stopping_deadline() {
         shutdown_at: Some(VirtualTime(1_000)),
         ..SimConfig::default()
     };
-    let app = App::<Sim, Msg>::new().add_plugin((Poller, PollSoon));
+    let app = App::<Sim, Msg>::builder().add_plugin((Poller, PollSoon));
     let (out, rec) = record(app, cfg);
     let SimExit::Exited(ExitReason::ShutdownDeadlineExceeded { outstanding }) = &out.exit else {
         panic!("{out}");
@@ -399,7 +402,8 @@ fn startup_chooses_the_earliest_event_and_breaks_ties() {
             ..SimConfig::default()
         };
         let (out, rec) = record(
-            App::<Sim, Msg>::new().add_plugin((Waiter::default(), SetupAt(VirtualTime(setup_at)))),
+            App::<Sim, Msg>::builder()
+                .add_plugin((Waiter::default(), SetupAt(VirtualTime(setup_at)))),
             cfg,
         );
         assert_eq!(
@@ -435,7 +439,7 @@ fn a_hold_waiting_on_an_outcome_is_released_next_to_a_neighbor_flooding_messages
             shutdown_at: Some(VirtualTime(1)),
             ..SimConfig::default()
         };
-        let app = App::<Sim, Msg>::new()
+        let app = App::<Sim, Msg>::builder()
             .add_plugin(Flooder {
                 me: 0,
                 size: 500,
@@ -473,7 +477,7 @@ fn a_hold_waiting_on_an_outcome_is_released_next_to_a_neighbor_flooding_outcomes
         };
         // Noisy is first, so its adapter runs first and the whole burst is
         // scheduled ahead of SetupDone at the same instant.
-        let app = App::<Sim, Msg>::new()
+        let app = App::<Sim, Msg>::builder()
             .add_plugin((Noisy, Burst(1_000)))
             .add_plugin((Waiter::default(), SetupNow));
         let (out, rec) = record(app, cfg);
@@ -501,7 +505,7 @@ fn a_quiet_flow_delivers_within_one_round_while_another_floods() {
             shutdown_at: Some(VirtualTime(1)),
             ..SimConfig::default()
         };
-        let app = App::<Sim, Msg>::new()
+        let app = App::<Sim, Msg>::builder()
             .add_plugin(Flooder {
                 me: 0,
                 size: 500,
@@ -546,7 +550,7 @@ fn each_senders_own_order_holds_across_a_full_run() {
             shutdown_at: Some(VirtualTime(100)),
             ..SimConfig::default()
         };
-        let app = App::<Sim, Msg>::new()
+        let app = App::<Sim, Msg>::builder()
             .add_plugin((
                 Chatter { me: 0, said: 0 },
                 Ticks {
@@ -604,7 +608,7 @@ fn with_no_deadlines_a_hold_never_released_keeps_the_run_in_starting() {
         },
         ..SimConfig::default()
     };
-    let (out, rec) = record(App::<Sim, Msg>::new().add_plugin(Stubborn), cfg);
+    let (out, rec) = record(App::<Sim, Msg>::builder().add_plugin(Stubborn), cfg);
     // Not an exit: nothing is scheduled and Starting has no deadline, so a
     // real runtime would wait on the Hold forever.
     assert_eq!(out.exit, SimExit::Stalled);
@@ -669,8 +673,8 @@ fn longest_wait_at_front(rec: &Recorder<Msg>) -> usize {
 
 /// Two chatters ticking at interleaved instants, a flooder and a quiet
 /// plugin: five flows with the kernel's.
-fn crowd(flood: u32) -> App<Sim, Msg, impl Plugins<Sim, Msg>> {
-    App::<Sim, Msg>::new()
+fn crowd(flood: u32) -> AppBuilder<Sim, Msg, impl Plugins<Sim, Msg>> {
+    App::<Sim, Msg>::builder()
         .add_plugin((
             Chatter { me: 0, said: 0 },
             Ticks {
@@ -715,11 +719,22 @@ fn adversarial_schedulers_keep_the_wait_bound_and_each_senders_order() {
             ..SimConfig::default()
         };
         let mut last = Recorder::new();
-        let out = run_scheduled(crowd(200), cfg, &(), &mut last, &mut Last).expect("preflight");
+        let out = run_scheduled(
+            crowd(200).build().expect("preflight"),
+            cfg,
+            &(),
+            &mut last,
+            &mut Last,
+        );
         assert_eq!(out.exit, SimExit::Exited(ExitReason::Clean), "Last: {out}");
         let mut greedy = Recorder::new();
-        let out = run_scheduled(crowd(200), cfg, &(), &mut greedy, &mut Greedy { flow: 2 })
-            .expect("preflight");
+        let out = run_scheduled(
+            crowd(200).build().expect("preflight"),
+            cfg,
+            &(),
+            &mut greedy,
+            &mut Greedy { flow: 2 },
+        );
         assert_eq!(
             out.exit,
             SimExit::Exited(ExitReason::Clean),
@@ -757,7 +772,11 @@ fn replay_cfg(seed: u64) -> SimConfig {
 /// Records a seeded run of [`crowd`].
 fn seeded(seed: u64) -> Recorder<Msg> {
     let mut rec = Recorder::new();
-    let out = run(crowd(50), replay_cfg(seed), &mut rec).expect("preflight");
+    let out = run(
+        crowd(50).build().expect("preflight"),
+        replay_cfg(seed),
+        &mut rec,
+    );
     assert_eq!(out.exit, SimExit::Exited(ExitReason::Clean), "{out}");
     rec
 }
@@ -772,7 +791,7 @@ fn only_run(rec: &Recorder<Msg>) -> RecordedRun<'_, Msg> {
 /// Replays [`crowd`] with the config in `replay`.
 fn replayed(replay: &mut Replay) -> (SimRun, Recorder<Msg>) {
     let mut rec = Recorder::new();
-    let out = run_replay(crowd(50), replay, &(), &mut rec).expect("preflight");
+    let out = run_replay(crowd(50).build().expect("preflight"), replay, &(), &mut rec);
     (out, rec)
 }
 

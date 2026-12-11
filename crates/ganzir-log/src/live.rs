@@ -19,7 +19,7 @@ pub struct Log {
 
 /// Pairs the live level plugin for the `log` config section with its adapter.
 ///
-/// Pass the pair to [`App::add_plugin`](ganzir::App::add_plugin).
+/// Pass the pair to [`AppBuilder::add_plugin`](ganzir::AppBuilder::add_plugin).
 ///
 /// # Examples
 ///
@@ -36,7 +36,7 @@ pub struct Log {
 /// # }
 ///
 /// let logging = ganzir_log_sim::install(LogLevels::default(), Format::Text, None);
-/// let app = App::<_, Msg>::new().add_plugin(ganzir_log::plugin(SimLog::new(&logging)));
+/// let app = App::<_, Msg>::builder().add_plugin(ganzir_log::plugin(SimLog::new(&logging)));
 /// ```
 pub fn plugin<A: AdapterFor<Log>>(adapter: A) -> (Log, A) {
     (Log::new(Log::name().into_owned()), adapter)
@@ -46,7 +46,7 @@ impl Log {
     /// Binds the named config section that supplies this plugin's live levels.
     ///
     /// Use the same section name as the config loader. When the loader uses
-    /// the plugin name from [`App::add_plugin_as`](ganzir::App::add_plugin_as),
+    /// the plugin name from [`AppBuilder::add_plugin_as`](ganzir::AppBuilder::add_plugin_as),
     /// pass that name here.
     ///
     /// # Panics

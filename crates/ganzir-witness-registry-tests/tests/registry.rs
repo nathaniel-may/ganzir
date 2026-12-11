@@ -25,9 +25,9 @@ use std::fmt::Debug;
 use std::marker::PhantomData;
 
 use ganzir::{
-    Adapted, Adapter, Answer, App, ChoicePoint, Cons, Envelope, ExitReason, Logic, LogicDefinition,
-    Nil, Out, Plugin, PluginId, Plugins, Reply, RequestId, Route, Start, Started, Starting, Wiring,
-    Witness,
+    Adapted, Adapter, Answer, App, AppBuilder, ChoicePoint, Cons, Envelope, ExitReason, Logic,
+    LogicDefinition, Nil, Out, Plugin, PluginId, Plugins, Reply, RequestId, Route, Start, Started,
+    Starting, Wiring, Witness,
 };
 use ganzir_ecosystem_sim::{Sim, SimCx, VirtualTime};
 use ganzir_run::{RunStart, RunWitness};
@@ -387,7 +387,7 @@ where
         shutdown_at: Some(VirtualTime(1_000)),
         ..SimConfig::default()
     };
-    let out = run(app, cfg, witness).expect("preflight");
+    let out = run(app, cfg, witness);
     assert_eq!(
         out.exit,
         SimExit::Exited(ExitReason::Clean),
@@ -396,10 +396,11 @@ where
 }
 
 /// Runs `app` under `seed` with a registry Witness built from it.
-fn record<P>(app: App<Sim, Msg, P>, seed: u64) -> RegistryWitness
+fn record<P>(app: AppBuilder<Sim, Msg, P>, seed: u64) -> RegistryWitness
 where
     P: Plugins<Sim, Msg> + AllCommandsSerialize,
 {
+    let app = app.build().expect("preflight");
     let mut w = RegistryWitness::for_app(&app);
     run_clean(app, seed, &mut w);
     w
@@ -419,7 +420,7 @@ fn a_two_commands_with_identical_debug_produce_different_records() {
     };
     assert_eq!(format!("{github:?}"), format!("{mirror:?}"));
     for seed in SEEDS {
-        let app = App::new()
+        let app = App::builder()
             .add_plugin(gives(vec![github::Fetch {
                 repo: "example-app".into(),
             }]))
@@ -440,7 +441,7 @@ fn a_two_commands_with_identical_debug_produce_different_records() {
 #[test]
 fn b_every_serialize_command_is_rendered_with_nothing_registered_by_hand() {
     for seed in SEEDS {
-        let app = App::new()
+        let app = App::builder()
             .add_plugin(gives(vec![Sleep { ms: 25 }]))
             .add_plugin(gives(vec![Queue::Push { item: "a".into() }, Queue::Pop]))
             .add_plugin(gives(vec![7_u32]));
@@ -463,7 +464,7 @@ fn b_every_serialize_command_is_rendered_with_nothing_registered_by_hand() {
 #[test]
 fn c_a_pure_plugin_passes_the_trait() {
     for seed in SEEDS {
-        let app = App::new()
+        let app = App::builder()
             .add_plugin(Quiet)
             .add_plugin(gives(vec![Sleep { ms: 1 }]))
             .add_plugin(Quiet);
@@ -474,20 +475,20 @@ fn c_a_pure_plugin_passes_the_trait() {
 }
 
 /// An opaque application names the trait beside `Plugins`: its one bound.
-fn base() -> App<Sim, Msg, impl Plugins<Sim, Msg> + AllCommandsSerialize> {
-    App::new()
+fn base() -> AppBuilder<Sim, Msg, impl Plugins<Sim, Msg> + AllCommandsSerialize> {
+    App::builder()
         .add_plugin(Quiet)
         .add_plugin(gives(vec![Sleep { ms: 3 }]))
 }
 
 /// A generic helper over `X: Plugin<Sim, Msg, K>` needs one bound more: that
 /// the list it builds passes the trait.
-fn with_extra<X, K>(extra: X) -> App<Sim, Msg, impl Plugins<Sim, Msg> + AllCommandsSerialize>
+fn with_extra<X, K>(extra: X) -> AppBuilder<Sim, Msg, impl Plugins<Sim, Msg> + AllCommandsSerialize>
 where
     X: Plugin<Sim, Msg, K>,
     Cons<X, K, X::Command, Nil>: AllCommandsSerialize,
 {
-    App::new().add_plugin(extra)
+    App::builder().add_plugin(extra)
 }
 
 /// (d) An opaque application works, and so does a generic helper.
@@ -520,9 +521,11 @@ fn e_a_witness_without_the_trait_records_the_placeholder() {
     for seed in SEEDS {
         // `Opaque` isn't `Serialize`: `RegistryWitness::for_app(&app)` would
         // not compile (see the crate's `compile_fail` doctests).
-        let app = App::new()
+        let app = App::builder()
             .add_plugin(gives(vec![Opaque]))
-            .add_plugin(gives(vec![Sleep { ms: 2 }]));
+            .add_plugin(gives(vec![Sleep { ms: 2 }]))
+            .build()
+            .expect("preflight");
         let mut w = RegistryWitness::default();
         w.registry.register::<Sleep>();
         run_clean(app, seed, &mut w);
@@ -537,9 +540,11 @@ fn e_a_witness_without_the_trait_records_the_placeholder() {
 #[test]
 fn f_a_tee_forwards_each_command_to_both_sides() {
     for seed in SEEDS {
-        let app = App::new()
+        let app = App::builder()
             .add_plugin(gives(vec![Sleep { ms: 4 }]))
-            .add_plugin(gives(vec![Queue::Pop]));
+            .add_plugin(gives(vec![Queue::Pop]))
+            .build()
+            .expect("preflight");
         let mut tee = Tee(RegistryWitness::for_app(&app), Recorder::<Msg>::new());
         run_clean(app, seed, &mut tee);
         let Tee(registry, recorder) = tee;
@@ -569,7 +574,11 @@ fn f_a_tee_forwards_each_command_to_both_sides() {
 #[test]
 fn g_a_reply_renders_through_the_kernel_serde_feature() {
     for seed in SEEDS {
-        let app = App::new().add_plugin(Requester).add_plugin((Worker, Clock));
+        let app = App::builder()
+            .add_plugin(Requester)
+            .add_plugin((Worker, Clock))
+            .build()
+            .expect("preflight");
         let mut tee = Tee(RegistryWitness::for_app(&app), Recorder::<Msg>::new());
         run_clean(app, seed, &mut tee);
         let Tee(registry, recorder) = tee;
@@ -610,7 +619,7 @@ fn h_a_skipped_field_is_not_recorded() {
         };
         // `Debug` would print it.
         assert!(format!("{login:?}").contains("hunter2"));
-        let app = App::new().add_plugin(gives(vec![login]));
+        let app = App::builder().add_plugin(gives(vec![login]));
         let w = record(app, seed);
         assert_eq!(w.records, [(0, json!({ "user": "ada" }))], "seed {seed}");
         assert!(

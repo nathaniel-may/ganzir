@@ -7,7 +7,10 @@ use alloc::borrow::Cow;
 
 use core::convert::Infallible;
 
-use ganzir::{Adapter, App, ExitReason, Logic, LogicDefinition, Out, Plugins, Started, Wiring};
+use ganzir::{
+    Adapter, App, AppBuilder, ExitReason, Logic, LogicDefinition, Out, Plugins, PreflightReport,
+    Started, Wiring,
+};
 use ganzir_config::typed::{BoundFile, Declared, Section, Snapshot, TypedLoader, plugin, section};
 use ganzir_config_live::{
     ConfigRejected, FileLogic, FileOutcome, LiveConfig, Publish, TakesEffectOnRestart, file_plugin,
@@ -130,7 +133,7 @@ fn logging(config: &Config) -> Installed {
 fn app(
     bound: BoundFile<Sim, Section<Log, Update>>,
     log: SimLog,
-) -> App<Sim, Msg, impl Plugins<Sim, Msg> + AllCommandsSerialize + use<>> {
+) -> AppBuilder<Sim, Msg, impl Plugins<Sim, Msg> + AllCommandsSerialize + use<>> {
     let watcher = SimFile::new(
         bound,
         [
@@ -148,7 +151,7 @@ fn app(
             ),
         ],
     );
-    App::new()
+    App::builder()
         .add_plugin(file_plugin(watcher))
         .add_plugin(ganzir_log::plugin(log))
         .add_plugin((Probe, SimProbe))
@@ -164,17 +167,22 @@ fn watch() -> (Config, BoundFile<Sim, Section<Log, Update>>) {
         .expect("assemble")
 }
 
-fn fixture() -> App<Sim, Msg, impl Plugins<Sim, Msg>> {
+fn fixture() -> AppBuilder<Sim, Msg, impl Plugins<Sim, Msg>> {
     let (config, bound) = watch();
     app(bound, SimLog::new(&logging(&config)))
 }
 
-ganzir_test::preflight_test!(log_plugin_preflight, fixture());
+#[test]
+fn log_plugin_preflight() -> Result<(), PreflightReport> {
+    let _ = fixture().build()?;
+    Ok(())
+}
+
 ganzir_test::determinism_test!(log_plugin_is_deterministic, fixture(), SimConfig::default());
 
 fn run(logging: &Installed, sink: LogSink, seed: u64) {
     let (config, bound) = watch();
-    let app = app(bound, SimLog::new(logging));
+    let app = app(bound, SimLog::new(logging)).build().expect("preflight");
     let mut witness = LogWitness::for_app(&app, |_| Level::Info, sink);
     let exit = run_with(
         app,
@@ -185,8 +193,7 @@ fn run(logging: &Installed, sink: LogSink, seed: u64) {
         },
         &config,
         &mut witness,
-    )
-    .expect("preflight");
+    );
     assert_eq!(exit.exit, SimExit::Exited(ExitReason::Clean));
 }
 

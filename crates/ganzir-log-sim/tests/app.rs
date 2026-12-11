@@ -164,7 +164,7 @@ fn run(
         bound,
         [(VirtualTime(2), Some("[requester]\ncount = 3\n".into()))],
     );
-    let app = App::<Sim, Msg>::new()
+    let app = App::<Sim, Msg>::builder()
         .add_plugin(ganzir_time::plugin(ganzir_time_sim::SimTime))
         .add_plugin(ganzir_signal::plugin(ganzir_signal_sim::SimSignal::at(
             VirtualTime(30),
@@ -172,7 +172,9 @@ fn run(
         .add_plugin(file_plugin(watcher))
         .add_plugin(Requester)
         .add_plugin((Probe, SimProbe(marker)))
-        .add_plugin((Probe, SimProbe(marker)));
+        .add_plugin((Probe, SimProbe(marker)))
+        .build()
+        .expect("preflight");
     let (sink, capture) = logging.capture(format, None);
     let mut witness = LogWitness::for_app(&app, |_| Level::Info, sink);
     let exit = run_with(
@@ -184,8 +186,7 @@ fn run(
         },
         &config,
         &mut witness,
-    )
-    .expect("preflight");
+    );
     assert_eq!(exit.exit, SimExit::Exited(ExitReason::Clean));
     (witness, capture)
 }

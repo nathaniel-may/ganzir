@@ -32,7 +32,7 @@ members = [
 
 [workspace.package]
 edition = "2024"
-version = "0.2.0"
+version = "0.3.0"
 rust-version = "1.89"
 # Unpublishable by default. Cargo applies this only to a member that writes
 # `publish.workspace = true`, which `cargo new` does; a member that leaves
@@ -89,22 +89,22 @@ print_stdout = "warn"
 # tests use `ganzir-macros`, which depends on the kernel) reaches the registry.
 # A crate that is only ever a dev-dependency has no entry here.
 [workspace.dependencies]
-ganzir = { path = "crates/ganzir", version = "0.2.0" }
-ganzir-macros = { path = "crates/ganzir-macros", version = "0.2.0" }
-ganzir-requests = { path = "crates/ganzir-requests", version = "0.2.0" }
-ganzir-ecosystem-sim = { path = "crates/ganzir-ecosystem-sim", version = "0.2.0" }
-ganzir-sim = { path = "crates/ganzir-sim", version = "0.2.0" }
-ganzir-run = { path = "crates/ganzir-run", version = "0.2.0" }
-ganzir-ecosystem-tokio = { path = "crates/ganzir-ecosystem-tokio", version = "0.2.0" }
-ganzir-time = { path = "crates/ganzir-time", version = "0.2.0" }
-ganzir-time-sim = { path = "crates/ganzir-time-sim", version = "0.2.0" }
-ganzir-signal = { path = "crates/ganzir-signal", version = "0.2.0" }
-ganzir-signal-sim = { path = "crates/ganzir-signal-sim", version = "0.2.0" }
-ganzir-config = { path = "crates/ganzir-config", version = "0.2.0" }
-ganzir-config-live = { path = "crates/ganzir-config-live", version = "0.2.0" }
-ganzir-configurable = { path = "crates/ganzir-configurable", version = "0.2.0" }
-ganzir-log = { path = "crates/ganzir-log", version = "0.2.0" }
-ganzir-log-tokio = { path = "crates/ganzir-log-tokio", version = "0.2.0" }
+ganzir = { path = "crates/ganzir", version = "0.3.0" }
+ganzir-macros = { path = "crates/ganzir-macros", version = "0.3.0" }
+ganzir-requests = { path = "crates/ganzir-requests", version = "0.3.0" }
+ganzir-ecosystem-sim = { path = "crates/ganzir-ecosystem-sim", version = "0.3.0" }
+ganzir-sim = { path = "crates/ganzir-sim", version = "0.3.0" }
+ganzir-run = { path = "crates/ganzir-run", version = "0.3.0" }
+ganzir-ecosystem-tokio = { path = "crates/ganzir-ecosystem-tokio", version = "0.3.0" }
+ganzir-time = { path = "crates/ganzir-time", version = "0.3.0" }
+ganzir-time-sim = { path = "crates/ganzir-time-sim", version = "0.3.0" }
+ganzir-signal = { path = "crates/ganzir-signal", version = "0.3.0" }
+ganzir-signal-sim = { path = "crates/ganzir-signal-sim", version = "0.3.0" }
+ganzir-config = { path = "crates/ganzir-config", version = "0.3.0" }
+ganzir-config-live = { path = "crates/ganzir-config-live", version = "0.3.0" }
+ganzir-configurable = { path = "crates/ganzir-configurable", version = "0.3.0" }
+ganzir-log = { path = "crates/ganzir-log", version = "0.3.0" }
+ganzir-log-tokio = { path = "crates/ganzir-log-tokio", version = "0.3.0" }
 # `no_std`: pure crates derive `Deserialize` with only `alloc`.
 serde = { version = "1.0.229", default-features = false, features = ["derive", "alloc"] }
 tokio = { version = "1.54", default-features = false }

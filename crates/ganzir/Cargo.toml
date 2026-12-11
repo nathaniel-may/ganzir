@@ -37,5 +37,10 @@ proptest = "1.12.0"
 # under test.
 ganzir-macros = { path = "../ganzir-macros" }
 
+# Its `main` is what it tests, so it runs without the test harness.
+[[test]]
+name = "failing_main"
+harness = false
+
 [package.metadata.verus]
 verify = true

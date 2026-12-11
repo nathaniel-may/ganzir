@@ -79,7 +79,7 @@ pub use ganzir_configurable::{LiveConfigurable, RejectReason, SectionName};
 /// of `P`. Bind the section name at construction and use
 /// [`values_for`](Self::values_for) before replacing the current values.
 /// Use the plugin name or the name the application gave the instance with
-/// [`App::add_plugin_as`](ganzir::App::add_plugin_as).
+/// [`AppBuilder::add_plugin_as`](ganzir::AppBuilder::add_plugin_as).
 ///
 /// # Examples
 ///

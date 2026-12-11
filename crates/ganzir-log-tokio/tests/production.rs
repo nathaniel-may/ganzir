@@ -71,7 +71,10 @@ impl Adapter for TokioProbe {
 }
 
 fn run_one(logging: &Logging, config: &LogConfig, seed: u64) {
-    let app = App::<Tokio, Msg>::new().add_plugin((Probe, TokioProbe { marker: seed }));
+    let app = App::<Tokio, Msg>::builder()
+        .add_plugin((Probe, TokioProbe { marker: seed }))
+        .build()
+        .expect("preflight");
     let instance = InstanceId::from_seed(seed);
     let mut witness = LogWitness::for_app(
         &app,
@@ -90,8 +93,7 @@ fn run_one(logging: &Logging, config: &LogConfig, seed: u64) {
         &(),
         instance,
         &mut witness,
-    )
-    .expect("preflight");
+    );
     assert_eq!(exit.exit, ExitReason::Clean);
 }
 

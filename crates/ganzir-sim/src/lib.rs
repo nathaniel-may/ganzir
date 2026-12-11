@@ -33,7 +33,7 @@ use core::fmt::{self, Debug};
 
 use ganzir::{
     App, ChoicePoint, DriverSettings, Envelope, ExitReason, Messages, Pick, PluginId, Plugins,
-    PreflightReport, Progress, Roster, Scheduler, Start, Witness,
+    Progress, Roster, Scheduler, Start, Witness,
 };
 use ganzir_ecosystem_sim::{Sim, SimHub, VirtualDuration, VirtualTime};
 use ganzir_run::{DriverDefaults, InstanceId, RunStart, RunWitness, passed_deadline, start_run};
@@ -310,7 +310,7 @@ pub enum Record<M> {
 ///     shutdown_at: Some(VirtualTime(500)),
 ///     ..SimConfig::default()
 /// };
-/// let run = run(App::<Sim, Msg>::new(), cfg, &mut NoWitness)?;
+/// let run = run(App::<Sim, Msg>::builder().build()?, cfg, &mut NoWitness);
 /// assert_eq!(run.exit, SimExit::Exited(ExitReason::Clean), "{run}");
 /// assert_eq!(run.to_string(), "at 500 ms: exited cleanly");
 /// # Ok::<(), ganzir::PreflightReport>(())
@@ -416,7 +416,7 @@ impl<M> Recorder<M> {
     /// let mut recorder = Recorder::new();
     /// for seed in [1, 2] {
     ///     let cfg = SimConfig { seed, shutdown_at: Some(VirtualTime(10)), ..SimConfig::default() };
-    ///     run(App::<Sim, Msg>::new(), cfg, &mut recorder)?;
+    ///     run(App::<Sim, Msg>::builder().build()?, cfg, &mut recorder);
     /// }
     /// let runs = recorder.runs()?;
     /// assert_eq!(runs.len(), 2);
@@ -905,12 +905,8 @@ impl Scheduler for Replay {
 /// instant as either wins: the driver checks the deadline before it takes
 /// anything in.
 ///
-/// # Errors
-///
-/// Returns the [`PreflightReport`] if `app` fails Preflight; nothing runs.
-/// It is the same type [`App::preflight`] returns, and implements
-/// [`core::error::Error`], so `?` propagates it. A run that does not exit
-/// cleanly is still `Ok`: check [`SimRun::exit`].
+/// Starting can't fail, since an [`App`] is already checked. Check
+/// [`SimRun::exit`] for how the run ended.
 ///
 /// # Examples
 ///
@@ -936,22 +932,34 @@ impl Scheduler for Replay {
 /// }
 ///
 /// fn main() -> Result<(), Box<dyn core::error::Error>> {
-///     let app = App::<Sim, Msg>::new()
+///     let app = App::<Sim, Msg>::builder()
 ///         .add_plugin(ganzir_time::plugin(SimTime))
-///         .add_plugin(ganzir_signal::plugin(SimSignal::at(VirtualTime(1_000))));
+///         .add_plugin(ganzir_signal::plugin(SimSignal::at(VirtualTime(1_000))))
+///         .build()?;
 ///     let mut recorder = Recorder::new();
-///     let result = run(app, SimConfig::default(), &mut recorder)?;
+///     let result = run(app, SimConfig::default(), &mut recorder);
 ///     assert_eq!(result.exit, SimExit::Exited(ExitReason::Clean), "{result}");
 ///     assert_eq!(result.now, VirtualTime(1_000));
 ///     Ok(())
 /// }
 /// ```
+///
+/// It takes only a built [`App`]. Forgetting
+/// [`build`](ganzir::AppBuilder::build) doesn't compile:
+///
+/// ```compile_fail,E0308
+/// use ganzir::App;
+/// use ganzir_ecosystem_sim::Sim;
+/// use ganzir_run::NoWitness;
+/// use ganzir_sim::{SimConfig, run};
+///
+/// ganzir_macros::messages! { pub enum Msg {} }
+///
+/// let application = App::<Sim, Msg>::builder();
+/// run(application, SimConfig::default(), &mut NoWitness);
+/// ```
 // design-basis:flows-served-in-turn
-pub fn run<M, P, W>(
-    app: App<Sim, M, P>,
-    cfg: SimConfig,
-    witness: &mut W,
-) -> Result<SimRun, PreflightReport>
+pub fn run<M, P, W>(app: App<Sim, M, P>, cfg: SimConfig, witness: &mut W) -> SimRun
 where
     M: Messages,
     P: Plugins<Sim, M>,
@@ -965,16 +973,12 @@ where
 /// The supplied `config` is what the Witness records as `main`'s config.
 /// The runtime settings, seed and instance id all come from `cfg`.
 /// See [`run`] for how the simulation advances.
-///
-/// # Errors
-///
-/// As [`run`]: the [`PreflightReport`] if `app` fails Preflight.
 pub fn run_with<M, P, W, C>(
     app: App<Sim, M, P>,
     cfg: SimConfig,
     config: &C,
     witness: &mut W,
-) -> Result<SimRun, PreflightReport>
+) -> SimRun
 where
     M: Messages,
     P: Plugins<Sim, M>,
@@ -1001,13 +1005,9 @@ where
 /// ganzir_macros::messages! { pub enum Msg {} }
 ///
 /// let cfg = SimConfig::default();
-/// let app = App::<Sim, Msg>::new();
+/// let app = App::<Sim, Msg>::builder().build().unwrap();
 /// let _ = run_scheduled(app, cfg, &(), &mut NoWitness, &mut PluginOrder);
 /// ```
-///
-/// # Errors
-///
-/// As [`run`]: the [`PreflightReport`] if `app` fails Preflight.
 // design-basis:order-independence
 pub fn run_scheduled<M, P, W, C, S>(
     app: App<Sim, M, P>,
@@ -1015,7 +1015,7 @@ pub fn run_scheduled<M, P, W, C, S>(
     config: &C,
     witness: &mut W,
     scheduler: &mut S,
-) -> Result<SimRun, PreflightReport>
+) -> SimRun
 where
     M: Messages,
     P: Plugins<Sim, M>,
@@ -1061,15 +1061,11 @@ where
 /// Replay relies on
 /// [simulated adapters having no effects](mod@ganzir_ecosystem_sim#simulated-adapters-have-no-effects).
 ///
-/// # Errors
-///
-/// As [`run`]: the [`PreflightReport`] if `app` fails Preflight.
-///
 /// # Examples
 ///
 /// ```
 /// use ganzir_ecosystem_sim::{Sim, VirtualTime};
-/// use ganzir::App;
+/// use ganzir::{App, AppBuilder};
 /// use ganzir_sim::{Recorder, Replay, SimConfig, run, run_replay};
 /// use ganzir_signal::SignalOutcome;
 /// use ganzir_signal_sim::SimSignal;
@@ -1086,8 +1082,8 @@ where
 ///     }
 /// }
 ///
-/// fn application() -> App<Sim, Msg, impl ganzir::Plugins<Sim, Msg>> {
-///     App::new()
+/// fn application() -> AppBuilder<Sim, Msg, impl ganzir::Plugins<Sim, Msg>> {
+///     App::builder()
 ///         .add_plugin(ganzir_time::plugin(SimTime))
 ///         .add_plugin(ganzir_signal::plugin(SimSignal::at(VirtualTime(1_000))))
 /// }
@@ -1095,12 +1091,12 @@ where
 /// fn main() -> Result<(), Box<dyn core::error::Error>> {
 ///     let cfg = SimConfig { seed: 7, ..SimConfig::default() };
 ///     let mut recorded = Recorder::new();
-///     run(application(), cfg, &mut recorded)?;
+///     run(application().build()?, cfg, &mut recorded);
 ///
 ///     let runs = recorded.runs()?;
 ///     let mut again = Recorder::new();
 ///     let mut replay = Replay::from(&runs[0]);
-///     run_replay(application(), &mut replay, &(), &mut again)?;
+///     run_replay(application().build()?, &mut replay, &(), &mut again);
 ///     assert_eq!(again.runs()?, runs);
 ///     Ok(())
 /// }
@@ -1110,7 +1106,7 @@ pub fn run_replay<M, P, W, C>(
     replay: &mut Replay,
     config: &C,
     witness: &mut W,
-) -> Result<SimRun, PreflightReport>
+) -> SimRun
 where
     M: Messages,
     P: Plugins<Sim, M>,
@@ -1142,7 +1138,7 @@ fn drive<M, P, W, C, S>(
     run: Run<'_, C, S>,
     witness: &mut W,
     diverged: impl Fn(&S, u64, bool) -> Option<Divergence>,
-) -> Result<SimRun, PreflightReport>
+) -> SimRun
 where
     M: Messages,
     P: Plugins<Sim, M>,
@@ -1158,7 +1154,7 @@ where
     let instance = cfg.instance();
     let span = tracing::trace_span!(target: "ganzir::runtime", "instance", instance = %instance);
     let _entered = span.enter();
-    let mut driver = start_run(app, cfg.driver, instance, &cfg, config, witness)?;
+    let mut driver = start_run(app, cfg.driver, instance, &cfg, config, witness);
     let mut hub = SimHub::new(cfg.start);
     let mut shutdown_at = cfg.shutdown_at;
 
@@ -1219,11 +1215,11 @@ where
     } else {
         diverged(scheduler, steps, true).map_or(exit, SimExit::Diverged)
     };
-    Ok(SimRun {
+    SimRun {
         exit,
         now: hub.now(),
         deadline: passed,
-    })
+    }
 }
 
 #[cfg(test)]

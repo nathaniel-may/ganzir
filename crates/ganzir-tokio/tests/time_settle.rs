@@ -127,9 +127,11 @@ impl Witness<Msg> for Answers {
 #[test]
 fn stopping_answers_each_open_timer_once() {
     let rt = tokio::runtime::Runtime::new().expect("build the tokio runtime");
-    let app = App::new()
+    let app = App::builder()
         .add_plugin(ganzir_time::plugin(TokioTime::default()))
-        .add_plugin(Settles::default());
+        .add_plugin(Settles::default())
+        .build()
+        .expect("preflight");
     let cfg = TokioConfig {
         driver: DriverSettings {
             stopping_deadline: Some(Duration::from_secs(5)),
@@ -137,7 +139,7 @@ fn stopping_answers_each_open_timer_once() {
         },
     };
     let mut answers = Answers::default();
-    let result = run(rt, app, cfg, &(), InstanceId::from_seed(0), &mut answers).expect("preflight");
+    let result = run(rt, app, cfg, &(), InstanceId::from_seed(0), &mut answers);
     assert_eq!(result.exit, ExitReason::Clean, "{result}");
 
     // The set of answers, by Request id: the order is not promised.

@@ -137,15 +137,17 @@ pub struct ganzir::Adapted<A>(_)
 impl<E, M, L, A> ganzir::Plugin<E, M, ganzir::Adapted<A>> for (L, A) where E: ganzir::Ecosystem, M: ganzir::Messages + ganzir::Contains<<L as ganzir::LogicDefinition>::Outcome> + core::marker::Send, L: ganzir::Logic<M>, A: ganzir::AdapterFor<L, Ecosystem = E>
 pub struct ganzir::App<E, M, P>
 impl<E: ganzir::Ecosystem, M: ganzir::Messages, P: ganzir::Plugins<E, M>> ganzir::App<E, M, P>
-pub fn ganzir::App<E, M, P>::add_plugin<X, K>(self, X) -> ganzir::App<E, M, ganzir::Cons<X, K, <X as ganzir::Plugin>::Command, P>> where X: ganzir::Plugin<E, M, K>
-pub fn ganzir::App<E, M, P>::add_plugin_as<X, K>(self, impl core::convert::Into<alloc::borrow::Cow<'static, str>>, X) -> ganzir::App<E, M, ganzir::Cons<X, K, <X as ganzir::Plugin>::Command, P>> where X: ganzir::Plugin<E, M, K>
-pub fn ganzir::App<E, M, P>::into_driver(self) -> core::result::Result<ganzir::Driver<E, M, P>, ganzir::PreflightReport>
-pub fn ganzir::App<E, M, P>::preflight(&self) -> core::result::Result<(), ganzir::PreflightReport>
-pub fn ganzir::App<E, M, P>::with_ordering(self, ganzir::OrderingLevel) -> Self
+pub fn ganzir::App<E, M, P>::into_driver(self) -> ganzir::Driver<E, M, P>
 impl<E: ganzir::Ecosystem, M: ganzir::Messages> ganzir::App<E, M, ganzir::Nil>
-pub fn ganzir::App<E, M, ganzir::Nil>::new() -> Self
-impl<E: ganzir::Ecosystem, M: ganzir::Messages> core::default::Default for ganzir::App<E, M, ganzir::Nil>
-pub fn ganzir::App<E, M, ganzir::Nil>::default() -> Self
+pub fn ganzir::App<E, M, ganzir::Nil>::builder() -> ganzir::AppBuilder<E, M, ganzir::Nil>
+impl<E, M, P> core::fmt::Debug for ganzir::App<E, M, P>
+pub fn ganzir::App<E, M, P>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ganzir::AppBuilder<E, M, P>
+impl<E: ganzir::Ecosystem, M: ganzir::Messages, P: ganzir::Plugins<E, M>> ganzir::AppBuilder<E, M, P>
+pub fn ganzir::AppBuilder<E, M, P>::add_plugin<X, K>(self, X) -> ganzir::AppBuilder<E, M, ganzir::Cons<X, K, <X as ganzir::Plugin>::Command, P>> where X: ganzir::Plugin<E, M, K>
+pub fn ganzir::AppBuilder<E, M, P>::add_plugin_as<X, K>(self, impl core::convert::Into<alloc::borrow::Cow<'static, str>>, X) -> ganzir::AppBuilder<E, M, ganzir::Cons<X, K, <X as ganzir::Plugin>::Command, P>> where X: ganzir::Plugin<E, M, K>
+pub fn ganzir::AppBuilder<E, M, P>::build(self) -> core::result::Result<ganzir::App<E, M, P>, ganzir::PreflightReport>
+pub fn ganzir::AppBuilder<E, M, P>::with_ordering(self, ganzir::OrderingLevel) -> Self
 pub struct ganzir::Cancel
 pub ganzir::Cancel::request: usize
 impl ganzir::Message for ganzir::Cancel
@@ -235,6 +237,8 @@ pub fn ganzir::PluginOrder::choose(&mut self, &ganzir::ChoicePoint<'_>) -> ganzi
 #[non_exhaustive] pub struct ganzir::PreflightReport
 pub ganzir::PreflightReport::errors: alloc::vec::Vec<ganzir::PreflightError>
 impl core::error::Error for ganzir::PreflightReport
+impl core::fmt::Debug for ganzir::PreflightReport
+pub fn ganzir::PreflightReport::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::fmt::Display for ganzir::PreflightReport
 pub fn ganzir::PreflightReport::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct ganzir::Reply<R>(_)

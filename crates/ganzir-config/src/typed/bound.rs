@@ -46,7 +46,7 @@ impl<P: SectionSchema, U> Debug for Section<P, U> {
 /// its new `Live` values whenever a reload changes them.
 ///
 /// `name` is the plugin's name ([`LogicDefinition::name`](ganzir::LogicDefinition::name)),
-/// or the name `main` gave it with [`App::add_plugin_as`](ganzir::App::add_plugin_as). `update` is
+/// or the name `main` gave it with [`AppBuilder::add_plugin_as`](ganzir::AppBuilder::add_plugin_as). `update` is
 /// usually a variant of the application's own update enum, such as
 /// `Update::Github`, called with the section's name and its new values.
 ///

@@ -8,9 +8,9 @@ use core::fmt::Debug;
 use std::time::{Duration, Instant};
 
 use ganzir::{
-    Adapter, Answer, App, ChoicePoint, DriverSettings, Envelope, ExitReason, Logic,
-    LogicDefinition, Out, Plugin, PluginId, Plugins, RequestId, ShutdownRequested, Start, Started,
-    Starting, Stopping, Wiring, Witness,
+    Adapter, Answer, App, AppBuilder, ChoicePoint, DriverSettings, Envelope, ExitReason, Logic,
+    LogicDefinition, Out, Plugin, PluginId, Plugins, PreflightReport, RequestId, ShutdownRequested,
+    Start, Started, Starting, Stopping, Wiring, Witness,
 };
 use ganzir_ecosystem_tokio::{Tokio, TokioCx};
 use ganzir_run::{DriverDefaults, InstanceId, NoWitness, RunStart, RunWitness};
@@ -55,19 +55,26 @@ pub struct Blocked;
 ganzir_macros::outcome!(Blocked);
 
 /// The time and signal plugins with their tokio adapters, then `extra`.
-fn application<X, K>(extra: X) -> App<Tokio, Msg, impl Plugins<Tokio, Msg>>
+fn application<X, K>(extra: X) -> AppBuilder<Tokio, Msg, impl Plugins<Tokio, Msg>>
 where
     X: Plugin<Tokio, Msg, K>,
 {
-    App::new()
+    App::builder()
         .add_plugin(ganzir_time::plugin(TokioTime::default()))
         .add_plugin(ganzir_signal::plugin(TokioSignal))
         .add_plugin(extra)
 }
 
-fn run_it<P: Plugins<Tokio, Msg>>(app: App<Tokio, Msg, P>, cfg: TokioConfig) -> TokioRun {
+fn run_it<P: Plugins<Tokio, Msg>>(app: AppBuilder<Tokio, Msg, P>, cfg: TokioConfig) -> TokioRun {
     let rt = tokio::runtime::Runtime::new().expect("build the tokio runtime");
-    run(rt, app, cfg, &(), InstanceId::from_seed(0), &mut NoWitness).expect("preflight")
+    run(
+        rt,
+        app.build().expect("preflight"),
+        cfg,
+        &(),
+        InstanceId::from_seed(0),
+        &mut NoWitness,
+    )
 }
 
 /// Once Running, asks for `n` timers `ms` apart from now and stops when all
@@ -110,14 +117,16 @@ impl Timers {
     }
 }
 
-ganzir_test::preflight_test!(
-    the_tokio_application_passes_preflight,
-    application(Timers {
+#[test]
+fn the_tokio_application_passes_preflight() -> Result<(), PreflightReport> {
+    let _ = application(Timers {
         n: 1,
         ms: 0,
-        fired: 0
+        fired: 0,
     })
-);
+    .build()?;
+    Ok(())
+}
 
 /// Records the roster and the order of the start-up calls.
 #[derive(Default)]
@@ -159,11 +168,13 @@ fn a_witness_gets_the_roster_once_then_what_the_run_started_with() {
         n: 1,
         ms: 0,
         fired: 0,
-    });
+    })
+    .build()
+    .expect("preflight");
     let mut log = StartLog::default();
     let cfg = TokioConfig::default();
     let instance = InstanceId::from_seed(6);
-    let result = run(rt, app, cfg, &"loaded", instance, &mut log).expect("preflight");
+    let result = run(rt, app, cfg, &"loaded", instance, &mut log);
     assert_eq!(result.exit, ExitReason::Clean, "{result}");
     let settings = Tokio::default_settings();
     assert_eq!(
@@ -190,10 +201,12 @@ fn a_non_default_deadline_and_the_config_value_are_recorded() {
         n: 1,
         ms: 0,
         fired: 0,
-    });
+    })
+    .build()
+    .expect("preflight");
     let mut log = StartLog::default();
     let instance = InstanceId::from_seed(9);
-    let result = run(rt, app, cfg, &config, instance, &mut log).expect("preflight");
+    let result = run(rt, app, cfg, &config, instance, &mut log);
     assert_eq!(result.exit, ExitReason::Clean, "{result}");
 
     let [_, run_started] = log.calls.as_slice() else {
@@ -392,7 +405,7 @@ fn blocking_work_that_never_returns_does_not_keep_run_from_returning() {
     };
     let started = Instant::now();
     let result = run_it(
-        App::new()
+        App::builder()
             .add_plugin(ganzir_time::plugin(TokioTime::default()))
             .add_plugin((Cleanup, BlockForever)),
         cfg,
@@ -455,7 +468,7 @@ fn continuous_outcomes_starve_neither_the_queue_nor_the_deadline() {
     // A starved run would never return: give up on it after a while.
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let app = App::new()
+        let app = App::builder()
             .add_plugin(ganzir_time::plugin(TokioTime::default()))
             .add_plugin((Flooded, Flooder));
         let _ = tx.send(run_it(app, cfg));
@@ -525,9 +538,11 @@ fn a_timer_counts_from_its_command_not_from_when_its_task_first_runs() {
         .enable_all()
         .build()
         .expect("build the tokio runtime");
-    let app = App::new()
+    let app = App::builder()
         .add_plugin(ganzir_time::plugin(TokioTime::default()))
-        .add_plugin((Saturate, Hog));
+        .add_plugin((Saturate, Hog))
+        .build()
+        .expect("preflight");
     let started = Instant::now();
     let result = run(
         rt,
@@ -536,8 +551,7 @@ fn a_timer_counts_from_its_command_not_from_when_its_task_first_runs() {
         &(),
         InstanceId::from_seed(0),
         &mut NoWitness,
-    )
-    .expect("preflight");
+    );
     let took = started.elapsed();
     assert_eq!(result.exit, ExitReason::Clean, "{result}");
     // The timer was due DELAY after its Command ran, long before the worker
