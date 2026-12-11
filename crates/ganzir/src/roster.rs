@@ -10,18 +10,15 @@ use core::{any::TypeId, fmt};
 use vstd::prelude::*;
 
 use crate::envelope::PluginId;
-use crate::message::Message;
+use crate::message::{Kind, Message};
 use crate::plugin::Decl;
 
 /// How the kernel's reports and the [`Roster`] name one plugin: its
 /// position, its declared name and its logic's type path.
 ///
-/// The position identifies the plugin, the name labels it, and the type
-/// path says which logic it runs, which tells apart two same-named plugins
-/// of different types. The kernel guarantees
-/// nothing about a name: it may be empty, `core`, have capitals or `_`, or
-/// be another plugin's too. So a report never relies on the name
-/// alone.
+/// The position identifies the plugin. The declared name and logic type path
+/// provide diagnostic context. A name may be any string, and several plugins
+/// may share a name or type path. Use [`Roster::is_logic`] to compare logic types.
 ///
 /// Its [`Display`](fmt::Display) is `#{index} {name} ({type_path})`, such
 /// as `#3 work-orders (my_app::WorkOrders)`, where `{index}` is the
@@ -75,8 +72,16 @@ pub struct Roster {
 #[cfg_attr(verus_only, verus_verify)]
 struct Entry {
     label: PluginLabel,
-    logic_type: Option<TypeId>,
-    handled: Vec<TypeId>,
+    logic_type: TypeId,
+    handled: Vec<DeclaredInput>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(verus_only, verus_verify)]
+pub(crate) struct DeclaredInput {
+    pub(crate) type_id: TypeId,
+    pub(crate) name: &'static str,
+    pub(crate) kind: Kind,
 }
 
 impl Roster {
@@ -122,6 +127,20 @@ impl Roster {
         self.entries.iter().map(|e| &e.label)
     }
 
+    /// Lists the names and kinds of the Message inputs declared by plugin `id`.
+    ///
+    /// Includes Lifecycle Messages and each answer handler's Response.
+    /// Items follow wiring order, including duplicate declarations that
+    /// Preflight reports. Cancel handlers belong to their Request's protocol.
+    /// The iterator is empty for an absent plugin.
+    pub fn inputs(&self, id: PluginId) -> impl Iterator<Item = (&'static str, Kind)> {
+        self.entries
+            .get(id.0)
+            .into_iter()
+            .flat_map(|entry| &entry.handled)
+            .map(|input| (input.name, input.kind))
+    }
+
     /// Tests whether the plugin at `id` declares a handler for Message `T`.
     ///
     /// The query covers Facts, including Lifecycle Messages, Requests,
@@ -131,15 +150,16 @@ impl Roster {
     /// undeclared input returns false.
     #[must_use]
     pub fn handles<T: Message>(&self, id: PluginId) -> bool {
+        let type_id = TypeId::of::<T>();
         self.entries
             .get(id.0)
-            .is_some_and(|e| e.handled.contains(&TypeId::of::<T>()))
+            .is_some_and(|entry| entry.handled.iter().any(|input| input.type_id == type_id))
     }
 
     pub(crate) fn has_logic_type(&self, id: PluginId, logic_type: TypeId) -> bool {
         self.entries
             .get(id.0)
-            .is_some_and(|e| e.logic_type == Some(logic_type))
+            .is_some_and(|e| e.logic_type == logic_type)
     }
 }
 

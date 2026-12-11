@@ -7,14 +7,16 @@
 extern crate alloc;
 
 use alloc::borrow::Cow;
+use alloc::rc::Rc;
 use core::cell::Cell;
 use core::convert::Infallible;
 use core::fmt::Debug;
+use core::marker::PhantomData;
 use core::num::NonZeroU32;
 
 use ganzir::{
     Adapter, Answer, App, Cancel, Cancellation, ChoicePoint, Contains, DriverSettings, Ecosystem,
-    Envelope, Logic, LogicDefinition, LogicType, Out, PluginId, Plugins, PreflightError, Reply,
+    Envelope, Kind, Logic, LogicDefinition, Out, PluginId, Plugins, PreflightError, Reply,
     RequestId, Roster, Start, Started, Starting, Stopping, Wiring, Witness,
 };
 
@@ -64,22 +66,18 @@ impl LogicDefinition for Quiet {
     fn name() -> Cow<'static, str> {
         "quiet".into()
     }
-
-    fn roster_type() -> Option<LogicType<Self>> {
-        Some(LogicType::of())
-    }
 }
 
 impl Logic<Msg> for Quiet {
     fn wire(_: &mut Wiring<Self, Msg>) {}
 }
 
-struct Check<'a> {
-    reason: Option<&'a str>,
-    deliveries: &'a Cell<usize>,
+struct Check {
+    reason: Option<String>,
+    deliveries: Rc<Cell<usize>>,
 }
 
-impl LogicDefinition for Check<'_> {
+impl LogicDefinition for Check {
     type Command = Infallible;
     type Outcome = Infallible;
 
@@ -89,11 +87,11 @@ impl LogicDefinition for Check<'_> {
 
     fn check(&self, id: PluginId, roster: &Roster) -> Vec<String> {
         assert!(roster.handles::<Starting>(id));
-        self.reason.into_iter().map(str::to_owned).collect()
+        self.reason.iter().cloned().collect()
     }
 }
 
-impl Logic<Msg> for Check<'_> {
+impl Logic<Msg> for Check {
     fn wire(w: &mut Wiring<Self, Msg>) {
         w.on(|this: &mut Self, _: &Starting, _: &mut Out<Msg, Self>| {
             this.deliveries.set(this.deliveries.get() + 1);
@@ -111,10 +109,6 @@ impl LogicDefinition for Work {
 
     fn name() -> Cow<'static, str> {
         "work".into()
-    }
-
-    fn roster_type() -> Option<LogicType<Self>> {
-        Some(LogicType::of())
     }
 
     fn check(&self, id: PluginId, roster: &Roster) -> Vec<String> {
@@ -162,7 +156,8 @@ impl LogicDefinition for Client {
         assert!(roster.handles::<ResultReady>(id));
         assert!(!roster.handles::<Query>(id));
         assert!(!roster.handles::<Cancellation>(id));
-        assert!(!roster.is_logic::<Self>(id));
+        assert!(roster.is_logic::<Self>(id));
+        assert!(roster.inputs(id).eq([("ResultReady", Kind::Response)]));
         let worker = roster
             .labels()
             .find(|label| roster.is_logic::<Work>(label.id));
@@ -181,6 +176,14 @@ impl Logic<Msg> for Client {
 }
 
 fn assert_work_inputs(roster: &Roster, id: PluginId) {
+    assert!(roster.inputs(id).eq([
+        ("Starting", Kind::Fact),
+        ("Started", Kind::Fact),
+        ("Stopping", Kind::Fact),
+        ("Tick", Kind::Fact),
+        ("Query", Kind::Request),
+        ("Finished", Kind::Outcome),
+    ]));
     assert!(roster.handles::<Starting>(id));
     assert!(roster.handles::<Started>(id));
     assert!(roster.handles::<Stopping>(id));
@@ -213,11 +216,11 @@ impl Logic<Msg> for Broken {
 
 #[test]
 fn the_check_finds_the_same_problem_at_every_plugin_position() {
-    let deliveries = Cell::new(0);
+    let deliveries = Rc::new(Cell::new(0));
     let reason = String::from("choose an index");
     let check = || Check {
-        reason: Some(&reason),
-        deliveries: &deliveries,
+        reason: Some(reason.clone()),
+        deliveries: Rc::clone(&deliveries),
     };
 
     fn assert_rejection(app: App<Here, Msg, impl Plugins<Here, Msg>>, index: usize) {
@@ -255,13 +258,13 @@ fn the_check_finds_the_same_problem_at_every_plugin_position() {
 
 #[test]
 fn pure_and_adapted_findings_accompany_wiring_errors() {
-    let deliveries = Cell::new(0);
+    let deliveries = Rc::new(Cell::new(0));
     let app = App::<Here, Msg>::new()
         .add_plugin_as(
             "renamed",
             Check {
-                reason: Some("choose an index"),
-                deliveries: &deliveries,
+                reason: Some("choose an index".into()),
+                deliveries: Rc::clone(&deliveries),
             },
         )
         .add_plugin(Broken)
@@ -305,10 +308,10 @@ fn pure_and_adapted_findings_accompany_wiring_errors() {
 
 #[test]
 fn driver_construction_refuses_a_rejected_application_without_delivery() {
-    let deliveries = Cell::new(0);
+    let deliveries = Rc::new(Cell::new(0));
     let app = App::<Here, Msg>::new().add_plugin(Check {
-        reason: Some("choose an index"),
-        deliveries: &deliveries,
+        reason: Some("choose an index".into()),
+        deliveries: Rc::clone(&deliveries),
     });
     let report = app.preflight().expect_err("the index is missing");
     let Err(startup_report) = app.into_driver() else {
@@ -320,15 +323,15 @@ fn driver_construction_refuses_a_rejected_application_without_delivery() {
 
 #[test]
 fn same_type_and_name_checks_use_their_own_config_and_position() {
-    let deliveries = Cell::new(0);
+    let deliveries = Rc::new(Cell::new(0));
     let app = App::<Here, Msg>::new()
         .add_plugin(Check {
             reason: None,
-            deliveries: &deliveries,
+            deliveries: Rc::clone(&deliveries),
         })
         .add_plugin(Check {
-            reason: Some("choose an index"),
-            deliveries: &deliveries,
+            reason: Some("choose an index".into()),
+            deliveries: Rc::clone(&deliveries),
         });
     let report = app
         .preflight()
@@ -354,13 +357,7 @@ impl Witness<Msg> for Keep {
     fn chose(&mut self, _: &ChoicePoint<'_>, _: usize) {}
 }
 
-#[test]
-fn preflight_and_witness_rosters_expose_the_declared_inputs() {
-    let app = App::<Here, Msg>::new()
-        .add_plugin(Client)
-        .add_plugin_as("work", Quiet)
-        .add_plugin((Work { reject: false }, Worker));
-    assert_eq!(app.preflight(), Ok(()));
+fn witness_roster(app: App<Here, Msg, impl Plugins<Here, Msg>>) -> Roster {
     let mut driver = app.into_driver().expect("the worker is fully wired");
     let mut keep = Keep::default();
     driver.start(
@@ -371,7 +368,17 @@ fn preflight_and_witness_rosters_expose_the_declared_inputs() {
             quantum: NonZeroU32::MIN,
         },
     );
-    let roster = keep.0.expect("the Witness received the roster");
+    keep.0.expect("the Witness received the roster")
+}
+
+#[test]
+fn preflight_and_witness_rosters_expose_the_declared_inputs() {
+    let app = App::<Here, Msg>::new()
+        .add_plugin(Client)
+        .add_plugin_as("work", Quiet)
+        .add_plugin((Work { reject: false }, Worker));
+    assert_eq!(app.preflight(), Ok(()));
+    let roster = witness_roster(app);
     let [client, quiet, worker]: [&_; 3] = roster
         .labels()
         .collect::<Vec<_>>()
@@ -382,5 +389,81 @@ fn preflight_and_witness_rosters_expose_the_declared_inputs() {
     assert!(roster.is_logic::<Work>(worker.id));
     assert!(roster.handles::<ResultReady>(client.id));
     assert!(!roster.handles::<Finished>(quiet.id));
+    assert!(roster.inputs(quiet.id).next().is_none());
+    assert!(
+        roster
+            .inputs(client.id)
+            .eq([("ResultReady", Kind::Response)])
+    );
     assert_work_inputs(&roster, worker.id);
+    assert!(
+        witness_roster(App::new())
+            .inputs(worker.id)
+            .next()
+            .is_none()
+    );
+}
+
+fn assert_distinct_logic_types<A, B>(first: A, second: B)
+where
+    A: Logic<Msg, Command = Infallible, Outcome = Infallible>,
+    B: Logic<Msg, Command = Infallible, Outcome = Infallible>,
+{
+    let roster = witness_roster(App::new().add_plugin(first).add_plugin(second));
+    let [first, second]: [&_; 2] = roster
+        .labels()
+        .collect::<Vec<_>>()
+        .try_into()
+        .expect("two plugins");
+    assert_eq!(first.name, second.name);
+    assert!(roster.is_logic::<A>(first.id));
+    assert!(!roster.is_logic::<B>(first.id));
+    assert!(!roster.is_logic::<A>(second.id));
+    assert!(roster.is_logic::<B>(second.id));
+}
+
+struct Generic<T>(PhantomData<T>);
+
+impl<T: 'static> LogicDefinition for Generic<T> {
+    type Command = Infallible;
+    type Outcome = Infallible;
+
+    fn name() -> Cow<'static, str> {
+        "generic".into()
+    }
+}
+
+impl<T: 'static> Logic<Msg> for Generic<T> {
+    fn wire(_: &mut Wiring<Self, Msg>) {}
+}
+
+#[test]
+fn logic_matching_distinguishes_generic_arguments() {
+    assert_distinct_logic_types(Generic::<u8>(PhantomData), Generic::<u16>(PhantomData));
+}
+
+#[test]
+fn logic_matching_distinguishes_same_named_types_from_sibling_blocks() {
+    macro_rules! local_logic {
+        () => {{
+            struct LocalLogic;
+
+            impl LogicDefinition for LocalLogic {
+                type Command = Infallible;
+                type Outcome = Infallible;
+
+                fn name() -> Cow<'static, str> {
+                    "local".into()
+                }
+            }
+
+            impl Logic<Msg> for LocalLogic {
+                fn wire(_: &mut Wiring<Self, Msg>) {}
+            }
+
+            LocalLogic
+        }};
+    }
+
+    assert_distinct_logic_types(local_logic!(), local_logic!());
 }

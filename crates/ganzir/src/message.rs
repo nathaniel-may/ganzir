@@ -7,6 +7,7 @@ use core::fmt::Debug;
 
 /// What a Message type is, which decides how the driver routes it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[cfg_attr(verus_only, vstd::prelude::verus_verify)]
 pub enum Kind {
     /// "This happened": delivered to every handler for its type.
     Fact,

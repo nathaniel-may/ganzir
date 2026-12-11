@@ -74,7 +74,7 @@ fn absorb_rejects_unissued_hold_keys_and_rolled_back_counts() {
     let decl = Decl {
         name: "holder".into(),
         type_path: "tests::Holder",
-        ..Decl::default()
+        ..Decl::new(core::any::TypeId::of::<()>())
     };
     let label = decl.label(id);
     let mut driver =
@@ -160,7 +160,7 @@ fn halting_at_a_flow_choice_keeps_the_current_round() {
     let decl = Decl {
         name: "sender".into(),
         type_path: "tests::Sender",
-        ..Decl::default()
+        ..Decl::new(core::any::TypeId::of::<()>())
     };
     let mut driver =
         Driver::<Here, Msg, Nil>::new(Nil, vec![decl], Routes::default(), OrderingLevel::default());

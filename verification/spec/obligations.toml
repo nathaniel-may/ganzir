@@ -121,7 +121,7 @@ file = "verification/proof/trusted_decls.rs"
 kind = "external_body"
 item = "ExTypeId"
 class = "A"
-assumes = "TypeId is an opaque type carried in the roster. No operations or properties are assumed."
+assumes = "TypeId is an opaque type carried for logic and Message identities in the roster. No operations or properties are assumed."
 
 # ---- B: declared, no contract -----------------------------------------------
 

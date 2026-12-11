@@ -15,41 +15,13 @@ use crate::envelope::{Envelope, PluginId, Reply, RequestId, Route};
 use crate::lifecycle::HoldKey;
 use crate::message::{Contains, Fact, Kind, Message, Messages, Outcome, Request};
 use crate::ordering::OrderingLevel;
-use crate::roster::{PluginLabel, Roster};
+use crate::roster::{DeclaredInput, PluginLabel, Roster};
 
-/// A logic's opt-in Rust type identity for the Plugin roster.
-///
-/// Return this from [`LogicDefinition::roster_type`] to let other plugins find
-/// this logic by type. Each identity can describe only its own logic type.
-pub struct LogicType<L> {
-    id: TypeId,
-    _logic: PhantomData<fn(L) -> L>,
-}
-
-impl<L: LogicDefinition + 'static> LogicType<L> {
-    /// Returns the identity of the logic type `L`.
-    #[must_use]
-    pub fn of() -> Self {
-        Self {
-            id: TypeId::of::<L>(),
-            _logic: PhantomData,
-        }
-    }
-}
-
-impl<L> LogicType<L> {
-    pub(crate) fn id(self) -> TypeId {
-        self.id
-    }
-}
-
+// The trusted roster vocabulary cannot depend on LogicDefinition under Verus.
 impl Roster {
-    /// Tests whether the plugin at `id` registered logic type `L`.
+    /// Tests whether the plugin at `id` has exactly the logic type `L`.
     ///
-    /// The queried type must be the plugin's logic. Confirm that logic opts
-    /// in with [`LogicDefinition::roster_type`] before depending on a match.
-    /// An absent plugin, a different logic type, or an unregistered logic
-    /// returns false.
+    /// Returns false for an absent plugin or a different logic type.
     ///
     /// # Examples
     ///
@@ -63,7 +35,7 @@ impl Roster {
     /// }
     /// ```
     #[must_use]
-    pub fn is_logic<L: LogicDefinition + 'static>(&self, id: PluginId) -> bool {
+    pub fn is_logic<L: LogicDefinition>(&self, id: PluginId) -> bool {
         self.has_logic_type(id, TypeId::of::<L>())
     }
 }
@@ -89,8 +61,26 @@ impl Roster {
 ///     type Outcome = Infallible;
 /// }
 /// ```
-// design-basis:adapters-keyed-on-ecosystem
-pub trait LogicDefinition: Sized {
+///
+/// The roster compares every plugin's Rust type identity, so the logic type
+/// must be `'static`. Own data needed by the logic or share ownership, for
+/// example with an `Arc` where the target supports it. A logic that borrows
+/// application data fails where it implements the trait.
+///
+/// ```compile_fail,E0478,E0803
+/// use std::{borrow::Cow, convert::Infallible};
+/// use ganzir::LogicDefinition;
+///
+/// struct BorrowingLogic<'a>(&'a str);
+///
+/// impl<'a> LogicDefinition for BorrowingLogic<'a> {
+///     type Command = Infallible;
+///     type Outcome = Infallible;
+///     fn name() -> Cow<'static, str> { "borrowing-logic".into() }
+/// }
+/// ```
+// design-basis:adapters-keyed-on-ecosystem, design-basis:plugin-preflight
+pub trait LogicDefinition: Sized + 'static {
     /// Labels the plugin in config, logs and the kernel's reports.
     ///
     /// Choose a specific kebab-case name such as `timed-work`. The first-party
@@ -127,15 +117,6 @@ pub trait LogicDefinition: Sized {
     // design-basis:plugin-names, design-basis:admission
     fn name() -> Cow<'static, str>;
 
-    /// Opts in to type matching through [`Roster::is_logic`].
-    ///
-    /// Return `Some(LogicType::of())` for a logic whose type is `'static`.
-    /// This declaration is pure and returns the same result on every call.
-    /// By default, the roster describes the logic by its label and wiring.
-    fn roster_type() -> Option<LogicType<Self>> {
-        None
-    }
-
     /// Reports composition problems using this logic's configuration and the full roster.
     ///
     /// Preflight calls this for every plugin before any Message is delivered,
@@ -154,7 +135,7 @@ pub trait LogicDefinition: Sized {
     ///
     /// ```
     /// use std::{borrow::Cow, convert::Infallible};
-    /// use ganzir::{App, Logic, LogicDefinition, LogicType, PluginId, Roster, Wiring};
+    /// use ganzir::{App, Kind, Logic, LogicDefinition, Out, PluginId, Roster, Wiring};
     /// # use ganzir::{Adapter, Contains, Ecosystem};
     /// # pub enum Here {}
     /// # impl Ecosystem for Here {
@@ -165,43 +146,49 @@ pub trait LogicDefinition: Sized {
     /// #     fn after(at: u64, d: u64) -> u64 { at.saturating_add(d) }
     /// #     fn execute<A: Adapter<Ecosystem = Self>, M: Contains<A::Outcome> + Send + 'static>(_: &mut (), _: PluginId, _: &mut A, _: A::Command) {}
     /// # }
-    /// ganzir_macros::messages! { enum Msg {} }
+    /// # #[derive(Debug, Clone, PartialEq, Eq)]
+    /// # struct Changed;
+    /// # ganzir_macros::fact!(Changed);
+    /// # ganzir_macros::messages! { enum Msg { Changed(Changed) } }
     ///
-    /// struct Catalog;
-    /// impl LogicDefinition for Catalog {
+    /// struct Monitor;
+    /// impl LogicDefinition for Monitor {
     ///     type Command = Infallible;
     ///     type Outcome = Infallible;
-    ///     fn name() -> Cow<'static, str> { "catalog".into() }
-    ///     fn roster_type() -> Option<LogicType<Self>> { Some(LogicType::of()) }
-    /// }
-    /// # impl Logic<Msg> for Catalog {
-    /// #     fn wire(_: &mut Wiring<Self, Msg>) {}
-    /// # }
+    ///     fn name() -> Cow<'static, str> { "monitor".into() }
     ///
-    /// struct Indexer;
-    /// impl LogicDefinition for Indexer {
-    ///     type Command = Infallible;
-    ///     type Outcome = Infallible;
-    ///     fn name() -> Cow<'static, str> { "indexer".into() }
-    ///
-    ///     fn check(&self, _: PluginId, roster: &Roster) -> Vec<String> {
-    ///         if roster.labels().any(|label| roster.is_logic::<Catalog>(label.id)) {
+    ///     fn check(&self, id: PluginId, roster: &Roster) -> Vec<String> {
+    ///         let has_reader = roster.labels().any(|label| {
+    ///             label.id != id && roster.inputs(label.id).any(|(_, kind)| kind == Kind::Fact)
+    ///         });
+    ///         if has_reader {
     ///             return Vec::new();
     ///         }
-    ///         vec!["add a Catalog plugin".into()]
+    ///         vec!["add a plugin that handles a Fact".into()]
     ///     }
     /// }
-    /// # impl Logic<Msg> for Indexer {
+    /// # impl Logic<Msg> for Monitor {
     /// #     fn wire(_: &mut Wiring<Self, Msg>) {}
     /// # }
+    /// # struct Reader;
+    /// # impl LogicDefinition for Reader {
+    /// #     type Command = Infallible;
+    /// #     type Outcome = Infallible;
+    /// #     fn name() -> Cow<'static, str> { "reader".into() }
+    /// # }
+    /// # impl Logic<Msg> for Reader {
+    /// #     fn wire(w: &mut Wiring<Self, Msg>) {
+    /// #         w.on(|_: &mut Self, _: &Changed, _: &mut Out<Msg, Self>| {});
+    /// #     }
+    /// # }
     ///
-    /// let app = App::<Here, Msg>::new().add_plugin(Indexer);
-    /// let report = app.preflight().expect_err("the Catalog is missing");
+    /// let app = App::<Here, Msg>::new().add_plugin(Monitor);
+    /// let report = app.preflight().expect_err("a Fact handler is missing");
     /// assert_eq!(report.to_string(), format!(
-    ///     "Preflight found 1 problem(s):\n  - `#0 indexer ({})`: add a Catalog plugin\n",
-    ///     std::any::type_name::<Indexer>(),
+    ///     "Preflight found 1 problem(s):\n  - `#0 monitor ({})`: add a plugin that handles a Fact\n",
+    ///     std::any::type_name::<Monitor>(),
     /// ));
-    /// assert!(app.add_plugin(Catalog).preflight().is_ok());
+    /// assert!(app.add_plugin(Reader).preflight().is_ok());
     /// ```
     // design-basis:plugin-preflight
     fn check(&self, _id: PluginId, _roster: &Roster) -> Vec<String> {
@@ -366,7 +353,7 @@ pub trait Logic<M: Messages>: LogicDefinition {
 
 /// What one plugin wired; collected for Preflight, routing and the driver's
 /// checks.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(verus_only, verus::trusted)]
 pub(crate) struct Decl {
     /// The plugin's name: its logic's [`LogicDefinition::name`], or the
@@ -375,9 +362,9 @@ pub(crate) struct Decl {
     /// Its logic's type path, which every [`PluginLabel`] carries beside
     /// the position and the name.
     pub(crate) type_path: &'static str,
-    pub(crate) logic_type: Option<TypeId>,
+    pub(crate) logic_type: TypeId,
     /// Types wired as Message inputs, including a Response for each answer handler.
-    pub(crate) handled: Vec<TypeId>,
+    pub(crate) handled: Vec<DeclaredInput>,
     pub(crate) ordering: OrderingLevel,
     /// Message indices of `&T` inputs: Facts and Outcomes, and anything
     /// Preflight rejects as a `&T` input (Requests without their Reply,
@@ -397,6 +384,21 @@ pub(crate) struct Decl {
 }
 
 impl Decl {
+    pub(crate) fn new(logic_type: TypeId) -> Self {
+        Self {
+            name: Cow::default(),
+            type_path: "",
+            logic_type,
+            handled: Vec::new(),
+            ordering: OrderingLevel::default(),
+            inputs: Vec::new(),
+            requests: Vec::new(),
+            responses: Vec::new(),
+            cancels: Vec::new(),
+            adapter_outcome: None,
+        }
+    }
+
     /// The label of this plugin, at position `id`: what every kernel report
     /// and the roster print for it.
     #[cfg_attr(verus_only, verus_verify)]
@@ -561,7 +563,11 @@ impl<'a, L: LogicDefinition, M: Messages> Wiring<'a, L, M> {
                     _ => d.inputs.push(H::INPUT),
                 }
                 if H::SHAPE != SHAPE_CANCEL {
-                    d.handled.push(TypeId::of::<H::Input>());
+                    d.handled.push(DeclaredInput {
+                        type_id: TypeId::of::<H::Input>(),
+                        name: H::Input::NAME,
+                        kind: H::Input::KIND,
+                    });
                 }
             }
             Mode::Deliver {

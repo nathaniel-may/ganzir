@@ -9,10 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Plugins can check the finished application during Preflight using the Plugin roster. The roster exposes declared Message handlers by type, and logic can opt in to type matching. Preflight reports every plugin finding alongside wiring errors before a runtime can build a driver.
+- Plugins can check the finished application during Preflight using the Plugin roster. The roster matches logic and handlers by Rust type and lists declared Message inputs by name and kind. Preflight reports every plugin finding alongside wiring errors before a runtime can build a driver.
 
 ### Changed
 
+- **Breaking.** `LogicDefinition` now requires `'static` so Preflight can identify every logic by type. Move or clone borrowed application data into the logic, or give it a shared owner such as an `Arc` on targets that support it.
 - The Quickstart prints when the trial is canceled, when each regular item completes, and when pending work drains during Stopping.
 
 ## [0.2.0]

@@ -190,9 +190,6 @@ impl<M, L: ganzir::LogicDefinition> core::ops::deref::Deref for ganzir::Handled<
 pub type ganzir::Handled<M, L>::Target = ganzir::Out<M, L>
 pub fn ganzir::Handled<M, L>::deref(&self) -> &ganzir::Out<M, L>
 pub struct ganzir::HoldKey(_)
-pub struct ganzir::LogicType<L>
-impl<L: ganzir::LogicDefinition + 'static> ganzir::LogicType<L>
-pub fn ganzir::LogicType<L>::of() -> Self
 pub struct ganzir::Nil
 impl<E: ganzir::Ecosystem, M: ganzir::Messages> ganzir::Plugins<E, M> for ganzir::Nil
 pub struct ganzir::Out<M, L: ganzir::LogicDefinition>
@@ -269,12 +266,13 @@ impl<R> core::marker::Copy for ganzir::RequestId<R>
 pub struct ganzir::Roster
 impl ganzir::Roster
 pub fn ganzir::Roster::handles<T: ganzir::Message>(&self, ganzir::PluginId) -> bool
+pub fn ganzir::Roster::inputs(&self, ganzir::PluginId) -> impl core::iter::traits::iterator::Iterator<Item = (&'static str, ganzir::Kind)>
 pub fn ganzir::Roster::iter(&self) -> impl core::iter::traits::iterator::Iterator<Item = (ganzir::PluginId, &str)>
 pub fn ganzir::Roster::label(&self, ganzir::PluginId) -> core::option::Option<ganzir::PluginLabel>
 pub fn ganzir::Roster::labels(&self) -> impl core::iter::traits::iterator::Iterator<Item = &ganzir::PluginLabel>
 pub fn ganzir::Roster::name(&self, ganzir::PluginId) -> core::option::Option<&str>
 impl ganzir::Roster
-pub fn ganzir::Roster::is_logic<L: ganzir::LogicDefinition + 'static>(&self, ganzir::PluginId) -> bool
+pub fn ganzir::Roster::is_logic<L: ganzir::LogicDefinition>(&self, ganzir::PluginId) -> bool
 pub struct ganzir::ShutdownRequested
 impl ganzir::Fact for ganzir::ShutdownRequested
 impl ganzir::Message for ganzir::ShutdownRequested
@@ -329,13 +327,12 @@ impl<L, M, R, F> ganzir::Handler<L, M, (ganzir::Reply<R>)> for F where L: ganzir
 impl<L, M, T, F> ganzir::Handler<L, M, (T)> for F where L: ganzir::LogicDefinition, M: ganzir::Contains<T>, T: ganzir::Message, F: core::ops::function::Fn(&mut L, &T, &mut ganzir::Out<M, L>)
 pub trait ganzir::Logic<M: ganzir::Messages>: ganzir::LogicDefinition
 pub fn ganzir::Logic::wire(&mut ganzir::Wiring<'_, Self, M>)
-pub trait ganzir::LogicDefinition: core::marker::Sized
+pub trait ganzir::LogicDefinition: core::marker::Sized + 'static
 pub type ganzir::LogicDefinition::Command: core::fmt::Debug + 'static
 pub type ganzir::LogicDefinition::Outcome: ganzir::Outcome
 pub const ganzir::LogicDefinition::ORDERING: ganzir::OrderingLevel
 pub fn ganzir::LogicDefinition::check(&self, ganzir::PluginId, &ganzir::Roster) -> alloc::vec::Vec<alloc::string::String>
 pub fn ganzir::LogicDefinition::name() -> alloc::borrow::Cow<'static, str>
-pub fn ganzir::LogicDefinition::roster_type() -> core::option::Option<ganzir::LogicType<Self>>
 pub trait ganzir::Message: core::marker::Sized + 'static + core::fmt::Debug + core::clone::Clone + core::cmp::Eq
 pub type ganzir::Message::Paired: ganzir::Message
 pub const ganzir::Message::KIND: ganzir::Kind

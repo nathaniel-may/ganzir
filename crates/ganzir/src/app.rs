@@ -4,7 +4,7 @@ use alloc::borrow::Cow;
 use alloc::collections::VecDeque;
 use alloc::string::String;
 use alloc::vec::Vec;
-use core::any::type_name;
+use core::any::{TypeId, type_name};
 use core::convert::Infallible;
 use core::fmt::Debug;
 use core::marker::PhantomData;
@@ -424,7 +424,6 @@ pub trait Plugin<E: Ecosystem, M: Messages, K> {
 fn declare<M: Messages, L: Logic<M>>(d: &mut Decl) {
     d.name = L::name();
     d.type_path = type_name::<L>();
-    d.logic_type = L::roster_type().map(crate::LogicType::id);
     d.ordering = L::ORDERING;
     L::wire(&mut Wiring::declare(d));
 }
@@ -660,7 +659,7 @@ where
     )]
     fn declare(&self, out: &mut Vec<Decl>) {
         self.tail.declare(out);
-        let mut d = Decl::default();
+        let mut d = Decl::new(TypeId::of::<X::Logic>());
         X::declare(&mut d);
         if let Some(name) = &self.name {
             d.name.clone_from(name);

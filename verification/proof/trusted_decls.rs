@@ -26,7 +26,7 @@ verus! {
 // ---- Kernel types the proofs treat as opaque ------------------------------
 // Declared here, not on the types, so their derives stay unverified.
 
-// The proof carries roster metadata without inspecting Rust's private type identity.
+// The proof carries the roster's logic and Message type identities as opaque metadata.
 #[verifier::external_type_specification]
 #[verifier::external_body]
 pub struct ExTypeId(TypeId);

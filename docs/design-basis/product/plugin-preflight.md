@@ -6,7 +6,15 @@ evidence:
   - claim: full-roster
     tier: test
     at: crates/ganzir/tests/plugin_preflight.rs::preflight_and_witness_rosters_expose_the_declared_inputs
-    asserts: "The check sees the worker added after it and distinguishes it from a same-named plugin by type. The Witness sees the same declared Message inputs."
+    asserts: "The check sees the worker added after it and distinguishes it from a same-named plugin by type. The check and Witness can enumerate the same declared Message names and kinds."
+  - claim: exact-logic-type
+    tier: test
+    at: crates/ganzir/tests/plugin_preflight.rs::logic_matching_distinguishes_same_named_types_from_sibling_blocks
+    asserts: "The query distinguishes two logic types of the same name in sibling blocks."
+  - claim: owned-logic
+    tier: compiler
+    at: crates/ganzir/src/plugin.rs::LogicDefinition
+    asserts: "A logic that borrows application data fails where it implements LogicDefinition."
   - claim: every-check
     tier: test
     at: crates/ganzir/tests/plugin_preflight.rs::pure_and_adapted_findings_accompany_wiring_errors
@@ -31,19 +39,22 @@ Composition requirements that independently written plugins can check using thei
 
 Before the first delivery, Preflight calls every plugin's optional composition check with its own PluginId and the full Plugin roster. The check is pure and gives the same findings for the same configured plugins regardless of the order they were added. A logic can check its configuration and how it fits the other plugins. Several plugins can check one application, and each finding appears in the report alongside wiring errors with the reporting plugin's label and a description of what to change. A runtime cannot build a driver for a rejected application.
 
-The roster exposes each plugin's label and declared Message inputs, including Lifecycle Messages, Requests, Responses registered by answer handlers, and Outcomes. Checks ask by Rust type. A logic type that is `'static` can opt in to type matching. Witnesses receive the same roster when the instance starts.
+The roster exposes each plugin's label and declared Message inputs, including Lifecycle Messages, Requests, Responses registered by answer handlers, and Outcomes. A check can ask by Message type or enumerate declared inputs by name and kind, including Messages it did not know about. Every logic is `'static` so a check can identify its exact Rust type. A logic that borrows application data fails to compile where it implements the trait. It must own or share that data. Witnesses receive the same roster when the instance starts.
 
 [Kernel admission](../principles.md#admission) **(b), expressive power.** A plugin can enforce a requirement over the full composition, even if other independently written plugins need their own checks. The best downstream implementation is a check called by the application after the last plugin is added. Each application and each assembly entry point would have to remember to call every check, and the application would have to provide a complete list of plugin identities and wiring. The kernel already assembles that information and controls driver construction.
 
 ## Not promised
 
 - Declared Message inputs are only the logic's wiring. An adapter can act without a Message.
-- Logic type matching needs an opt-in. Every plugin is visible by label and declared inputs.
 - PluginId values and report line order follow composition order and may change when the application is reordered.
 
 ## Stability
 
 Every plugin can check the full roster before delivery, even when other checks find problems. A release may change the order in which Preflight lists the findings and add metadata to the roster.
+
+## Cost
+
+A logic that needs data from its application must take ownership or share ownership. The `'static` bound gives the kernel a Rust type identity for every logic, including types from crates written independently.
 
 ## Rejected
 
@@ -51,6 +62,8 @@ Every plugin can check the full roster before delivery, even when other checks f
 - Check as the checking plugin is added. Only the preceding plugins are visible, so the order of additions decides success.
 - Wrap the application and check every addition. Independent wrappers cannot both own the same application.
 - Have the application call a check on the finished application. A caller can omit the check or forget to call another plugin's check.
+- Require logic to opt in to being found. A check misses any plugin whose author omitted the opt-in, and the application cannot supply it for a logic from another crate.
+- Compare type paths. Distinct Rust types can have the same path, including same-named types declared in sibling blocks of one function.
 
 ## Test
 
@@ -63,7 +76,9 @@ Can independently written plugins check the finished application's declared wiri
 
 ## Evidence
 
-- **Full roster and Message inputs** (test). The check and Witness can ask by type for declared Message inputs and distinguish same-named plugins by their registered types. [Source](../../../crates/ganzir/tests/plugin_preflight.rs)
+- **Full roster and Message inputs** (test). The check and Witness can query declared Message inputs by type and enumerate their names and kinds. [Source](../../../crates/ganzir/tests/plugin_preflight.rs)
+- **Exact logic type** (test). A query distinguishes two logic types of the same name declared in sibling blocks. [Source](../../../crates/ganzir/tests/plugin_preflight.rs)
+- **Owned logic** (compiler). A logic that borrows application data fails where it implements the trait. [Source](../../../crates/ganzir/src/plugin.rs)
 - **Every check** (test). Pure and adapted findings accompany wiring errors and use the reporting plugins' labels. [Source](../../../crates/ganzir/tests/plugin_preflight.rs)
 - **Order independence** (test). The finding stays the same as its plugin moves through the application. [Source](../../../crates/ganzir/tests/plugin_preflight.rs)
 - **Before delivery** (test). Driver construction refuses a rejected application. [Source](../../../crates/ganzir/tests/plugin_preflight.rs)

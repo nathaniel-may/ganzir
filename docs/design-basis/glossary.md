@@ -70,7 +70,7 @@ The name a plugin declares, which an application may override when it adds the p
 _Avoid_: section name, plugin id, label
 
 **Plugin roster**:
-The finished application's plugin labels and declared Message inputs. Each composition check sees it at Preflight, and every Witness receives it at instance start.
+The finished application's plugin labels, logic type identities and declared Message inputs. Each composition check sees it at Preflight, and every Witness receives it at instance start.
 _Avoid_: registry, manifest
 
 **Adapter**:
