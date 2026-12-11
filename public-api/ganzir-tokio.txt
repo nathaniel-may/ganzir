@@ -8,4 +8,4 @@ pub ganzir_tokio::TokioRun::deadline: core::option::Option<core::time::Duration>
 pub ganzir_tokio::TokioRun::exit: ganzir::lifecycle::ExitReason
 impl core::fmt::Display for ganzir_tokio::TokioRun
 pub fn ganzir_tokio::TokioRun::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-pub fn ganzir_tokio::run<M, P, W, C>(tokio::runtime::runtime::Runtime, ganzir::app::App<ganzir_ecosystem_tokio::Tokio, M, P>, ganzir_tokio::TokioConfig, &C, ganzir_run::InstanceId, &mut W) -> core::result::Result<ganzir_tokio::TokioRun, ganzir::preflight::PreflightReport> where M: ganzir::message::Messages + core::marker::Send + 'static, P: ganzir::app::Plugins<ganzir_ecosystem_tokio::Tokio, M>, W: ganzir_run::RunWitness<M>, C: core::fmt::Debug + ?core::marker::Sized
+pub fn ganzir_tokio::run<M, P, W, C>(tokio::runtime::runtime::Runtime, ganzir::app::App<ganzir_ecosystem_tokio::Tokio, M, P>, ganzir_tokio::TokioConfig, &C, ganzir_run::InstanceId, &mut W) -> ganzir_tokio::TokioRun where M: ganzir::message::Messages + core::marker::Send + 'static, P: ganzir::app::Plugins<ganzir_ecosystem_tokio::Tokio, M>, W: ganzir_run::RunWitness<M>, C: core::fmt::Debug + ?core::marker::Sized

@@ -14,8 +14,8 @@ use alloc::collections::BTreeMap;
 use core::convert::Infallible;
 
 use ganzir::{
-    Answer, App, Canceled, ExitReason, HoldKey, Logic, LogicDefinition, Out, Plugins, Reply,
-    RequestId, Started, Stopping, Wiring,
+    Answer, App, AppBuilder, Canceled, ExitReason, HoldKey, Logic, LogicDefinition, Out, Plugins,
+    Reply, RequestId, Started, Stopping, Wiring,
 };
 use ganzir_ecosystem_sim::{Sim, VirtualTime};
 use ganzir_sim::SimConfig;
@@ -136,11 +136,13 @@ impl Client {
 /// keeps its Hold, and the application exits
 /// [`ExitReason::ShutdownDeadlineExceeded`]. Both answers are valid.
 // design-basis:order-independence
-pub fn application() -> App<Sim, Msg, impl Plugins<Sim, Msg>> {
-    App::new().add_plugin(Worker::default()).add_plugin(Client {
-        job: None,
-        hold: None,
-    })
+pub fn application() -> AppBuilder<Sim, Msg, impl Plugins<Sim, Msg>> {
+    App::builder()
+        .add_plugin(Worker::default())
+        .add_plugin(Client {
+            job: None,
+            hold: None,
+        })
 }
 
 /// The config every run of the example uses: shut down at one second, once

@@ -91,9 +91,8 @@ impl Adapter for Silent {
 }
 
 /// The one-plugin application.
-#[must_use]
-pub fn application() -> fk::App<Here, Msg, impl fk::Plugins<Here, Msg>> {
-    fk::App::new().add_plugin((Bell, Silent))
+pub fn application() -> fk::AppBuilder<Here, Msg, impl fk::Plugins<Here, Msg>> {
+    fk::App::builder().add_plugin((Bell, Silent))
 }
 
 #[cfg(test)]
@@ -104,7 +103,7 @@ mod tests {
 
     #[test]
     fn an_application_using_renamed_crates_passes_preflight() {
-        assert_eq!(application().preflight(), Ok(()));
+        assert_eq!(application().build().err(), None);
     }
 
     #[test]

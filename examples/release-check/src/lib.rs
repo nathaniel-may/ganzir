@@ -12,8 +12,8 @@ extern crate alloc;
 use alloc::borrow::Cow;
 
 use ganzir::{
-    Adapter, App, Logic, LogicDefinition, Out, Plugins, PreflightReport, ShutdownRequested,
-    Started, Wiring,
+    Adapter, App, AppBuilder, Logic, LogicDefinition, Out, Plugins, PreflightReport,
+    ShutdownRequested, Started, Wiring,
 };
 use ganzir_ecosystem_sim::{Sim, SimCx};
 use ganzir_sim::{Recorder, SimConfig, SimRun};
@@ -144,22 +144,25 @@ impl Adapter for SimCheckService {
     }
 }
 
-/// Build the sim App that decides on `candidate` from `report`.
-#[must_use]
-pub fn sim_app(candidate: Revision, report: CheckReport) -> App<Sim, Msg, impl Plugins<Sim, Msg>> {
-    App::new().add_plugin((ReleaseGate { candidate }, SimCheckService { report }))
+/// Compose the simulated application that decides on `candidate` from `report`.
+pub fn sim_app(
+    candidate: Revision,
+    report: CheckReport,
+) -> AppBuilder<Sim, Msg, impl Plugins<Sim, Msg>> {
+    App::builder().add_plugin((ReleaseGate { candidate }, SimCheckService { report }))
 }
 
 /// Run the release gate in virtual time and record what it did.
 ///
 /// # Errors
 ///
-/// Returns the App's Preflight report if its plugins fail Preflight.
+/// Returns the Preflight report if the plugins don't fit together.
 pub fn run_sim(
     candidate: Revision,
     report: CheckReport,
     cfg: SimConfig,
     recorder: &mut Recorder<Msg>,
 ) -> Result<SimRun, PreflightReport> {
-    ganzir_sim::run(sim_app(candidate, report), cfg, recorder)
+    let app = sim_app(candidate, report).build()?;
+    Ok(ganzir_sim::run(app, cfg, recorder))
 }

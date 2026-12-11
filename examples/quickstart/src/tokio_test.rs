@@ -94,7 +94,7 @@ impl ganzir_run::RunWitness<Msg> for Observe {
 #[test]
 fn tokio_answers_work_open_at_stopping() {
     let script = Arc::new(Script::default());
-    let app = App::new()
+    let app = App::builder()
         .add_plugin(batch())
         .add_plugin((
             TimedWork::default(),
@@ -103,7 +103,9 @@ fn tokio_answers_work_open_at_stopping() {
                 items: 0,
             },
         ))
-        .add_plugin(ganzir_signal::plugin(ScriptedSignal(Arc::clone(&script))));
+        .add_plugin(ganzir_signal::plugin(ScriptedSignal(Arc::clone(&script))))
+        .build()
+        .expect("quickstart passes Preflight");
     let mut witness = Observe {
         script,
         delivered: Vec::new(),
@@ -117,8 +119,7 @@ fn tokio_answers_work_open_at_stopping() {
         &(),
         instance,
         &mut witness,
-    )
-    .expect("quickstart passes Preflight");
+    );
 
     assert_eq!(run.exit, ExitReason::Clean);
     let trace: Vec<_> = witness

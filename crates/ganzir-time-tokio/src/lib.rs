@@ -58,13 +58,14 @@
 //! }
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
-//! let app = App::new()
+//! let app = App::builder()
 //!     .add_plugin(ganzir_time::plugin(TokioTime::default()))
-//!     .add_plugin(Alarm);
+//!     .add_plugin(Alarm)
+//!     .build()?;
 //! let runtime = tokio::runtime::Builder::new_multi_thread().enable_time().build()?;
 //! let run = ganzir_tokio::run(
 //!     runtime, app, TokioConfig::default(), &(), InstanceId::random()?, &mut NoWitness,
-//! )?;
+//! );
 //! assert_eq!(run.exit, ExitReason::Clean);
 //! # Ok(())
 //! # }
@@ -349,9 +350,11 @@ mod tests {
             .enable_time()
             .build()
             .expect("runtime");
-        let app = App::new()
+        let app = App::builder()
             .add_plugin(ganzir_time::plugin(TokioTime::default()))
-            .add_plugin(Alarms);
+            .add_plugin(Alarms)
+            .build()
+            .expect("preflight");
         let run = ganzir_tokio::run(
             rt,
             app,
@@ -359,8 +362,7 @@ mod tests {
             &(),
             InstanceId::from_seed(0),
             &mut outcomes,
-        )
-        .expect("preflight");
+        );
         assert_eq!(run.exit, ExitReason::Clean);
         let [
             TimeOutcome::ClockRead { .. },

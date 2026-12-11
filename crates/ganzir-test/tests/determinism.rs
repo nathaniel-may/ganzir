@@ -13,7 +13,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 mod stopping;
 
 use ganzir::{
-    App, ExitReason, Logic, LogicDefinition, Out, Plugins, ShutdownRequested, Started, Wiring,
+    App, AppBuilder, ExitReason, Logic, LogicDefinition, Out, Plugins, ShutdownRequested, Started,
+    Wiring,
 };
 use ganzir_ecosystem_sim::Sim;
 use ganzir_sim::{SimConfig, SimExit};
@@ -82,8 +83,8 @@ impl Speaker {
     }
 }
 
-fn speaker(says: Says) -> App<Sim, Msg, impl Plugins<Sim, Msg>> {
-    App::new().add_plugin(Speaker(says))
+fn speaker(says: Says) -> AppBuilder<Sim, Msg, impl Plugins<Sim, Msg>> {
+    App::builder().add_plugin(Speaker(says))
 }
 
 fn check(says: Says) -> Result<(), DeterminismReport> {
@@ -156,7 +157,7 @@ fn an_application_that_never_exits_is_reported_as_such() {
         seed: 7,
         ..SimConfig::default()
     };
-    let report = check_determinism(|| App::<Sim, Msg>::new().add_plugin(Idle), cfg, 2)
+    let report = check_determinism(|| App::<Sim, Msg>::builder().add_plugin(Idle), cfg, 2)
         .expect_err("nothing shuts it down");
     let DeterminismReport::NotExited {
         seed: 7, ref run, ..
@@ -178,7 +179,7 @@ fn a_step_limit_report_names_the_limit_and_seed() {
         max_steps: 1,
         ..SimConfig::default()
     };
-    let report = check_determinism(|| App::<Sim, Msg>::new().add_plugin(Idle), cfg, 2)
+    let report = check_determinism(|| App::<Sim, Msg>::builder().add_plugin(Idle), cfg, 2)
         .expect_err("the step limit prevents an exit");
     assert!(matches!(
         report,
@@ -254,9 +255,44 @@ fn the_message_leads_with_how_to_recreate_it() {
     );
     assert!(
         header.contains(
-            "    run(speaker(Says::Clock), SimConfig { seed: 4, ..SimConfig::default() }, &mut Recorder::new())\n"
+            "    run(speaker(Says::Clock).build().unwrap(), SimConfig { seed: 4, ..SimConfig::default() }, &mut Recorder::new())\n"
         ),
         "{header}"
+    );
+}
+
+/// Wires one input twice, so an application with it fails Preflight.
+struct Twice;
+impl LogicDefinition for Twice {
+    type Command = Infallible;
+    type Outcome = Infallible;
+    fn name() -> alloc::borrow::Cow<'static, str> {
+        "twice".into()
+    }
+}
+impl Logic<Msg> for Twice {
+    fn wire(w: &mut Wiring<Self, Msg>) {
+        w.on(|_: &mut Self, _: &Started, _: &mut Out<Msg, Self>| {})
+            .on(|_: &mut Self, _: &Started, _: &mut Out<Msg, Self>| {});
+    }
+}
+
+#[test]
+#[allow(
+    unnameable_test_items,
+    reason = "the generated test must fail, so this one calls it"
+)]
+fn the_macro_prints_only_the_problems_when_the_application_fails_preflight() {
+    ganzir_test::determinism_test!(
+        rejected,
+        App::<Sim, Msg>::builder().add_plugin(Twice),
+        SimConfig::default()
+    );
+    let panic = std::panic::catch_unwind(rejected).expect_err("`Started` is wired twice");
+    let message = panic.downcast_ref::<String>().expect("a formatted panic");
+    assert!(
+        message.starts_with("Preflight found 1 problem(s):\n  - `#0 twice"),
+        "{message}"
     );
 }
 

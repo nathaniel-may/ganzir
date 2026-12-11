@@ -17,7 +17,7 @@
 //! # use std::borrow::Cow;
 //! # use std::convert::Infallible;
 //! # use ganzir_ecosystem_sim::{Sim, SimCx};
-//! # use ganzir::{Adapted, Adapter, App, Cons, Logic, LogicDefinition, Nil, Out, Plugins, Wiring};
+//! # use ganzir::{Adapted, Adapter, App, AppBuilder, Cons, Logic, LogicDefinition, Nil, Out, Plugins, Wiring};
 //! # #[diagnostic::on_unimplemented(message = "a plugin's Command in `{Self}` is not `serde::Serialize`, so the registry Witness cannot render it")]
 //! # pub trait AllCommandsSerialize {}
 //! # impl AllCommandsSerialize for Nil {}
@@ -57,14 +57,15 @@
 //! }
 //!
 //! // A pure plugin (`Command = Infallible`) and an adapted one.
-//! let app = App::<Sim, Msg>::new().add_plugin(Quiet).add_plugin((Clock, SimClock));
+//! let app = App::<Sim, Msg>::builder().add_plugin(Quiet).add_plugin((Clock, SimClock)).build()?;
 //! log(&app);
 //!
 //! // An opaque application passes when it names the trait.
-//! fn base() -> App<Sim, Msg, impl Plugins<Sim, Msg> + AllCommandsSerialize> {
-//!     App::new().add_plugin((Clock, SimClock))
+//! fn base() -> AppBuilder<Sim, Msg, impl Plugins<Sim, Msg> + AllCommandsSerialize> {
+//!     App::builder().add_plugin((Clock, SimClock))
 //! }
-//! log(&base());
+//! log(&base().build()?);
+//! # Ok::<(), ganzir::PreflightReport>(())
 //! ```
 //!
 //! # An adapted plugin whose Command isn't `Serialize` fails the trait
@@ -103,8 +104,9 @@
 //! #[derive(Debug)]
 //! pub struct Opaque;
 //!
-//! let app = App::<Sim, Msg>::new().add_plugin((Secretive, SimSecretive));
+//! let app = App::<Sim, Msg>::builder().add_plugin((Secretive, SimSecretive)).build()?;
 //! log(&app);
+//! # Ok::<(), ganzir::PreflightReport>(())
 //! ```
 //!
 //! # An opaque application missing the bound fails with the trait's message
@@ -112,7 +114,7 @@
 //! ```compile_fail,E0277
 //! # use std::borrow::Cow;
 //! # use ganzir_ecosystem_sim::{Sim, SimCx};
-//! # use ganzir::{Adapted, Adapter, App, Cons, Logic, LogicDefinition, Nil, Out, Plugins, Wiring};
+//! # use ganzir::{Adapted, Adapter, App, AppBuilder, Cons, Logic, LogicDefinition, Nil, Out, Plugins, Wiring};
 //! # #[diagnostic::on_unimplemented(message = "a plugin's Command in `{Self}` is not `serde::Serialize`, so the registry Witness cannot render it")]
 //! # pub trait AllCommandsSerialize {}
 //! # impl AllCommandsSerialize for Nil {}
@@ -145,10 +147,11 @@
 //! }
 //!
 //! // Every Command is `Serialize`, but the return type hides it.
-//! fn base() -> App<Sim, Msg, impl Plugins<Sim, Msg>> {
-//!     App::new().add_plugin((Clock, SimClock))
+//! fn base() -> AppBuilder<Sim, Msg, impl Plugins<Sim, Msg>> {
+//!     App::builder().add_plugin((Clock, SimClock))
 //! }
-//! log(&base());
+//! log(&base().build()?);
+//! # Ok::<(), ganzir::PreflightReport>(())
 //! ```
 //!
 //! # A Command that borrows fails where it's declared

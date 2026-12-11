@@ -1,4 +1,4 @@
-//! `App`: an application under construction.
+//! `AppBuilder`, an application under construction, and `App`, a checked one.
 
 use alloc::borrow::Cow;
 use alloc::collections::VecDeque;
@@ -6,7 +6,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::any::{TypeId, type_name};
 use core::convert::Infallible;
-use core::fmt::Debug;
+use core::fmt::{self, Debug};
 use core::marker::PhantomData;
 
 use crate::adapter::{AdapterFor, Ecosystem};
@@ -21,38 +21,201 @@ use crate::roster::{PluginLabel, Roster};
 /// An application under construction: its Ecosystem `E`, message enum `M`, and
 /// plugin list `P`.
 ///
-/// Add plugins with [`add_plugin`](Self::add_plugin), check the wiring with
-/// [`preflight`](Self::preflight), and hand it to a runtime for `E`, which
-/// calls [`into_driver`](Self::into_driver). To run one application in several
-/// Ecosystems, write it as a function generic over `E` and over each
-/// adapter, `application<E, T, S>(time: T, signal: S) -> App<E, Msg, impl Plugins<E, Msg>>`,
-/// with bounds such as `T: AdapterFor<TimeLogic, Ecosystem = E>`. A test
-/// can build the application from such a function, and
-/// `ganzir_test::preflight_test!` turns it into a test.
-pub struct App<E, M, P = Nil> {
+/// [`App::builder`] starts one. Add plugins with
+/// [`add_plugin`](Self::add_plugin), then call [`build`](Self::build), which
+/// checks how they fit together and gives the [`App`] a runtime for `E` runs.
+///
+/// To run one application in several Ecosystems, write it as a function
+/// generic over `E` and over each adapter,
+/// `application<E, T, S>(time: T, signal: S) -> AppBuilder<E, Msg, impl Plugins<E, Msg>>`,
+/// with bounds such as `T: AdapterFor<TimeLogic, Ecosystem = E>`.
+///
+/// # Examples
+///
+/// A function that shares setup between tests returns an `AppBuilder`, so a
+/// test can add a plugin of its own before it calls `build`:
+///
+/// ```
+/// # use std::borrow::Cow;
+/// # use core::convert::Infallible;
+/// # use ganzir::{Adapter, Contains, Ecosystem, PluginId};
+/// # pub enum AnyEco {}
+/// # impl Ecosystem for AnyEco {
+/// #     type Cx<O> = ();
+/// #     type Hub<M> = ();
+/// #     type Instant = u64; type Duration = u64;
+/// #     fn after(at: u64, d: u64) -> u64 { at.saturating_add(d) }
+/// #     fn execute<A: Adapter<Ecosystem = Self>, M: Contains<A::Outcome> + Send + 'static>(_: &mut (), _: PluginId, _: &mut A, _: A::Command) {}
+/// # }
+/// # use ganzir::{Logic, LogicDefinition, Wiring};
+/// # ganzir_macros::messages! { pub enum Msg {} }
+/// # pub struct Backup;
+/// # impl LogicDefinition for Backup {
+/// #     type Command = Infallible;
+/// #     type Outcome = Infallible;
+/// #     fn name() -> Cow<'static, str> { "backup".into() }
+/// # }
+/// # impl Logic<Msg> for Backup { fn wire(_: &mut Wiring<Self, Msg>) {} }
+/// # pub struct Probe;
+/// # impl LogicDefinition for Probe {
+/// #     type Command = Infallible;
+/// #     type Outcome = Infallible;
+/// #     fn name() -> Cow<'static, str> { "probe".into() }
+/// # }
+/// # impl Logic<Msg> for Probe { fn wire(_: &mut Wiring<Self, Msg>) {} }
+/// use ganzir::{App, AppBuilder, Plugins, PreflightReport};
+///
+/// fn application() -> AppBuilder<AnyEco, Msg, impl Plugins<AnyEco, Msg>> {
+///     App::builder().add_plugin(Backup)
+/// }
+///
+/// # /*
+/// #[test]
+/// # */
+/// fn the_application_fits_together() -> Result<(), PreflightReport> {
+///     let _ = application().build()?;
+///     Ok(())
+/// }
+///
+/// # /*
+/// #[test]
+/// # */
+/// fn it_fits_together_with_a_probe() -> Result<(), PreflightReport> {
+///     let app = application().add_plugin(Probe).build()?;
+///     // Run `app` in simulation here.
+/// #   let _ = app;
+///     Ok(())
+/// }
+/// # the_application_fits_together()?;
+/// # it_fits_together_with_a_probe()?;
+/// # Ok::<(), PreflightReport>(())
+/// ```
+///
+/// Any test that runs the application in simulation shows that it fits
+/// together too, since a runtime takes only an [`App`].
+#[must_use = "an `AppBuilder` runs nothing: call `build()` to get the `App` a runtime takes"]
+pub struct AppBuilder<E, M, P = Nil> {
     plugins: P,
     ordering: OrderingLevel,
     _p: PhantomData<fn() -> (E, M)>,
 }
 
+/// A checked application, ready for a runtime: its Ecosystem `E`, message
+/// enum `M`, and plugin list `P`.
+///
+/// Only [`AppBuilder::build`] makes one, and only when Preflight passes, so a
+/// runtime that takes an `App` can't meet one whose plugins don't fit
+/// together. Nothing can be added to it.
+///
+/// Its [`Debug`] lists its plugins and its ordering level.
+///
+/// # Examples
+///
+/// Add every plugin before [`build`](AppBuilder::build). An `App` has no
+/// `add_plugin`:
+///
+/// ```compile_fail,E0599
+/// # use std::borrow::Cow;
+/// # use core::convert::Infallible;
+/// # use ganzir::{Adapter, App, Contains, Ecosystem, Logic, LogicDefinition, PluginId, Wiring};
+/// # pub enum AnyEco {}
+/// # impl Ecosystem for AnyEco {
+/// #     type Cx<O> = ();
+/// #     type Hub<M> = ();
+/// #     type Instant = u64; type Duration = u64;
+/// #     fn after(at: u64, d: u64) -> u64 { at.saturating_add(d) }
+/// #     fn execute<A: Adapter<Ecosystem = Self>, M: Contains<A::Outcome> + Send + 'static>(_: &mut (), _: PluginId, _: &mut A, _: A::Command) {}
+/// # }
+/// # ganzir_macros::messages! { pub enum Msg {} }
+/// # pub struct Quiet;
+/// # impl LogicDefinition for Quiet {
+/// #     type Command = Infallible;
+/// #     type Outcome = Infallible;
+/// #     fn name() -> Cow<'static, str> { "quiet".into() }
+/// # }
+/// # impl Logic<Msg> for Quiet { fn wire(_: &mut Wiring<Self, Msg>) {} }
+/// let app = App::<AnyEco, Msg>::builder().build()?;
+/// let app = app.add_plugin(Quiet);
+/// # Ok::<(), ganzir::PreflightReport>(())
+/// ```
+///
+/// Adding the plugin to the builder compiles:
+///
+/// ```
+/// # use std::borrow::Cow;
+/// # use core::convert::Infallible;
+/// # use ganzir::{Adapter, App, Contains, Ecosystem, Logic, LogicDefinition, PluginId, Wiring};
+/// # pub enum AnyEco {}
+/// # impl Ecosystem for AnyEco {
+/// #     type Cx<O> = ();
+/// #     type Hub<M> = ();
+/// #     type Instant = u64; type Duration = u64;
+/// #     fn after(at: u64, d: u64) -> u64 { at.saturating_add(d) }
+/// #     fn execute<A: Adapter<Ecosystem = Self>, M: Contains<A::Outcome> + Send + 'static>(_: &mut (), _: PluginId, _: &mut A, _: A::Command) {}
+/// # }
+/// # ganzir_macros::messages! { pub enum Msg {} }
+/// # pub struct Quiet;
+/// # impl LogicDefinition for Quiet {
+/// #     type Command = Infallible;
+/// #     type Outcome = Infallible;
+/// #     fn name() -> Cow<'static, str> { "quiet".into() }
+/// # }
+/// # impl Logic<Msg> for Quiet { fn wire(_: &mut Wiring<Self, Msg>) {} }
+/// let app = App::<AnyEco, Msg>::builder().add_plugin(Quiet).build()?;
+/// assert!(format!("{app:?}").contains("quiet"));
+/// # Ok::<(), ganzir::PreflightReport>(())
+/// ```
+// design-basis:parse-once
+#[must_use = "an `App` does nothing until a runtime runs it"]
+pub struct App<E, M, P = Nil> {
+    plugins: P,
+    ordering: OrderingLevel,
+    // What Preflight read and what it made of it, kept so a Driver is built
+    // from exactly what was checked.
+    decls: Vec<Decl>,
+    routes: Routes,
+    _p: PhantomData<fn() -> (E, M)>,
+}
+
 impl<E: Ecosystem, M: Messages> App<E, M, Nil> {
-    /// An application with no plugins, at the default ordering level.
-    #[must_use]
-    pub fn new() -> Self {
-        Self {
+    /// Starts an application with no plugins, at the default ordering level.
+    ///
+    /// See [`AppBuilder`] for how to finish one.
+    pub fn builder() -> AppBuilder<E, M, Nil> {
+        AppBuilder {
             plugins: Nil,
             ordering: OrderingLevel::default(),
             _p: PhantomData,
         }
     }
 }
-impl<E: Ecosystem, M: Messages> Default for App<E, M, Nil> {
-    fn default() -> Self {
-        Self::new()
+
+impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> App<E, M, P> {
+    /// Builds the [`Driver`] a runtime steps.
+    ///
+    /// It can't fail: the wiring was checked when the application was built.
+    #[must_use]
+    pub fn into_driver(self) -> Driver<E, M, P> {
+        Driver::new(self.plugins, self.decls, self.routes, self.ordering)
     }
 }
 
-impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> App<E, M, P> {
+impl<E, M, P> Debug for App<E, M, P> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let plugins: Vec<PluginLabel> = self
+            .decls
+            .iter()
+            .enumerate()
+            .map(|(i, d)| d.label(PluginId(i)))
+            .collect();
+        f.debug_struct("App")
+            .field("plugins", &plugins)
+            .field("ordering", &self.ordering)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> AppBuilder<E, M, P> {
     /// Adds a plugin: a pure logic, or `(logic, adapter)`.
     ///
     /// The adapter must belong to `E`, be an [`AdapterFor`] the logic, and
@@ -60,7 +223,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> App<E, M, P> {
     /// [`Plugin`]). Plugins are numbered in the order they are added. The
     /// plugin's name is its logic's [`LogicDefinition::name`]; use
     /// [`add_plugin_as`](Self::add_plugin_as) to give it another.
-    pub fn add_plugin<X, K>(self, plugin: X) -> App<E, M, Cons<X, K, X::Command, P>>
+    pub fn add_plugin<X, K>(self, plugin: X) -> AppBuilder<E, M, Cons<X, K, X::Command, P>>
     where
         X: Plugin<E, M, K>,
     {
@@ -109,17 +272,17 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> App<E, M, P> {
     /// }
     ///
     /// // Two instances of one plugin, told apart by name.
-    /// let app = App::<AnyEco, Msg>::new()
+    /// let app = App::<AnyEco, Msg>::builder()
     ///     .add_plugin(Mirror)
     ///     .add_plugin_as("mirror-fork", Mirror);
-    /// assert_eq!(app.preflight(), Ok(()));
+    /// assert!(app.build().is_ok());
     /// ```
     // design-basis:plugin-names
     pub fn add_plugin_as<X, K>(
         self,
         name: impl Into<Cow<'static, str>>,
         plugin: X,
-    ) -> App<E, M, Cons<X, K, X::Command, P>>
+    ) -> AppBuilder<E, M, Cons<X, K, X::Command, P>>
     where
         X: Plugin<E, M, K>,
     {
@@ -130,7 +293,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> App<E, M, P> {
         self,
         name: Option<Cow<'static, str>>,
         plugin: X,
-    ) -> App<E, M, Cons<X, K, X::Command, P>>
+    ) -> AppBuilder<E, M, Cons<X, K, X::Command, P>>
     where
         X: Plugin<E, M, K>,
     {
@@ -141,7 +304,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> App<E, M, P> {
             tail: self.plugins,
             _k: PhantomData,
         };
-        App {
+        AppBuilder {
             plugins,
             ordering: self.ordering,
             _p: PhantomData,
@@ -150,36 +313,32 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> App<E, M, P> {
 
     /// Sets the application's ordering level, strict serializable by default.
     ///
-    /// Preflight rejects a level weaker than any plugin requires.
-    #[must_use]
+    /// [`build`](Self::build) rejects a level weaker than any plugin requires.
     pub fn with_ordering(mut self, level: OrderingLevel) -> Self {
         self.ordering = level;
         self
     }
 
-    /// Checks the wiring and runs every plugin's composition check before delivery.
+    /// Runs Preflight and gives the checked [`App`].
     ///
-    /// Pure and IO-free, so it works in a plain `#[test]`; see
-    /// `ganzir_test::preflight_test!`.
+    /// It checks the wiring and runs every plugin's composition check. Pure
+    /// and IO-free, so it works in a plain `#[test]`; see [`AppBuilder`].
     ///
     /// # Errors
     ///
-    /// Returns a [`PreflightReport`] listing every [`PreflightError`](crate::PreflightError)
+    /// Returns a [`PreflightReport`] listing every [`PreflightError`]
     /// found, including problems reported by [`LogicDefinition::check`].
-    pub fn preflight(&self) -> Result<(), PreflightReport> {
-        self.checked_routes(&self.decls()).map(|_| ())
-    }
-
-    /// Runs Preflight, then builds the [`Driver`] a runtime steps.
-    ///
-    /// # Errors
-    ///
-    /// Returns the same [`PreflightReport`] as [`preflight`](Self::preflight)
-    /// if any wiring or plugin check fails. Driver construction requires a passing Preflight.
-    pub fn into_driver(self) -> Result<Driver<E, M, P>, PreflightReport> {
+    // design-basis:parse-once, design-basis:plugin-preflight
+    pub fn build(self) -> Result<App<E, M, P>, PreflightReport> {
         let decls = self.decls();
         let routes = self.checked_routes(&decls)?;
-        Ok(Driver::new(self.plugins, decls, routes, self.ordering))
+        Ok(App {
+            plugins: self.plugins,
+            ordering: self.ordering,
+            decls,
+            routes,
+            _p: PhantomData,
+        })
     }
 
     fn checked_routes(&self, decls: &[Decl]) -> Result<Routes, PreflightReport> {
@@ -206,7 +365,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> App<E, M, P> {
     }
 }
 
-/// A plugin, as [`App::add_plugin`] accepts it: a pure logic, or a
+/// A plugin, as [`AppBuilder::add_plugin`] accepts it: a pure logic, or a
 /// `(logic, adapter)` pair.
 ///
 /// `K` is inferred and only keeps the two apart: `()` for a pure logic, and
@@ -259,15 +418,15 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> App<E, M, P> {
 /// # impl<M: ganzir::Messages> Logic<M> for Quiet {
 /// #     fn wire(_: &mut Wiring<Self, M>) {}
 /// # }
-/// use ganzir::{App, Logic, Plugin, Plugins};
+/// use ganzir::{App, AppBuilder, Logic, Plugin, Plugins};
 ///
 /// ganzir_macros::messages! { pub enum Msg { Done(Done) } }
 ///
-/// fn with_extra<X, K>(extra: X) -> App<Here, Msg, impl Plugins<Here, Msg>>
+/// fn with_extra<X, K>(extra: X) -> AppBuilder<Here, Msg, impl Plugins<Here, Msg>>
 /// where
 ///     X: Plugin<Here, Msg, K>,
 /// {
-///     App::new().add_plugin((Pure, HereAdapter)).add_plugin(extra)
+///     App::builder().add_plugin((Pure, HereAdapter)).add_plugin(extra)
 /// }
 ///
 /// let _ = with_extra(Quiet);
@@ -315,7 +474,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> App<E, M, P> {
 /// #     fn execute(&mut self, _: (), _: &mut ()) {}
 /// # }
 /// ganzir_macros::messages! { pub enum Msg { Done(Done) } }
-/// let _ = App::<Here, Msg>::new().add_plugin((Pure, HereAdapter));
+/// let _ = App::<Here, Msg>::builder().add_plugin((Pure, HereAdapter));
 /// ```
 ///
 /// An adapter from another Ecosystem:
@@ -358,7 +517,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> App<E, M, P> {
 /// #     fn execute(&mut self, _: (), _: &mut ()) {}
 /// # }
 /// ganzir_macros::messages! { pub enum Msg { Done(Done) } }
-/// let _ = App::<There, Msg>::new().add_plugin((Pure, HereAdapter));
+/// let _ = App::<There, Msg>::builder().add_plugin((Pure, HereAdapter));
 /// ```
 ///
 /// A message enum without the adapter's Outcome:
@@ -393,7 +552,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> App<E, M, P> {
 /// #     fn execute(&mut self, _: (), _: &mut ()) {}
 /// # }
 /// ganzir_macros::messages! { pub enum Small {} }
-/// let _ = App::<Here, Small>::new().add_plugin((Pure, HereAdapter));
+/// let _ = App::<Here, Small>::builder().add_plugin((Pure, HereAdapter));
 /// ```
 // design-basis:adapters-keyed-on-ecosystem
 #[diagnostic::on_unimplemented(
@@ -505,11 +664,11 @@ where
 // design-basis:witness-command-type
 pub struct Adapted<A>(PhantomData<fn() -> A>);
 
-/// The list of plugins an [`App`] holds.
+/// The list of plugins an [`AppBuilder`] or [`App`] holds.
 ///
-/// Name it as `impl Plugins<E, Msg>` to return an `App` from a function
-/// without spelling out its type; every runtime for `E` accepts it. Only
-/// the kernel implements it.
+/// Name it as `impl Plugins<E, Msg>` to return an `AppBuilder` from a
+/// function without spelling out its type; every runtime for `E` accepts the
+/// `App` it builds. Only the kernel implements it.
 #[cfg_attr(verus_only, verus::trusted)]
 pub trait Plugins<E: Ecosystem, M: Messages> {
     #[doc(hidden)]
@@ -547,7 +706,7 @@ pub trait Plugins<E: Ecosystem, M: Messages> {
     fn has_pending(&self) -> bool;
 }
 
-/// The empty plugin list: the `P` of [`App::new`].
+/// The empty plugin list: the `P` of [`App::builder`].
 ///
 /// Public so code outside the kernel can name the list's type and write a
 /// trait over it, with one impl for `Nil` and one for [`Cons`].
@@ -556,8 +715,8 @@ pub trait Plugins<E: Ecosystem, M: Messages> {
 // design-basis:witness-command-type
 pub struct Nil;
 
-/// A plugin list of at least one plugin: the `P` an [`App`] has after
-/// [`App::add_plugin`].
+/// A plugin list of at least one plugin: the `P` an application has
+/// after [`AppBuilder::add_plugin`].
 ///
 /// Public, with private fields, so code outside the kernel can name the
 /// list's type and write a trait over it, such as "every adapted plugin's

@@ -7,7 +7,7 @@ evidence: []
 
 # Write and test a plugin
 
-A plugin author works on a plugin for their own application or for other applications to import. They write its logic against the kernel's promises alone and test it without a running application: Preflight and determinism in one line each, and single handlers driven directly. When their plugin needs other plugins to be present or wired in a particular way, they want the first test to point to the missing composition requirement.
+A plugin author works on a plugin for their own application or for other applications to import. They write its logic against the kernel's promises alone and test it without deploying an application: building one checks that its plugins fit together, one line checks determinism, and single handlers are driven directly. When their plugin needs other plugins to be present or wired in a particular way, they want the first test to point to the missing composition requirement.
 
 ## Scope
 

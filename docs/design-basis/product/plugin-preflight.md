@@ -25,8 +25,16 @@ evidence:
     asserts: "The check reports the same problem when its plugin is added first, in the middle, and last, with the correct label on each report."
   - claim: before-delivery
     tier: test
-    at: crates/ganzir/tests/plugin_preflight.rs::driver_construction_refuses_a_rejected_application_without_delivery
-    asserts: "A rejected application produces the same report on either entry point, builds no driver, and makes no delivery."
+    at: crates/ganzir/tests/plugin_preflight.rs::building_refuses_a_rejected_application_without_delivery
+    asserts: "Building a rejected application gives the report instead of an App, and makes no delivery."
+  - claim: only-checked-applications-run
+    tier: compiler
+    at: crates/ganzir-sim/src/lib.rs::run
+    asserts: "Passing an AppBuilder to a runtime does not compile."
+  - claim: nothing-added-after-the-check
+    tier: compiler
+    at: crates/ganzir/src/app.rs::App
+    asserts: "Adding a plugin to an App does not compile."
 ---
 
 # Plugins check the finished application at Preflight
@@ -37,11 +45,11 @@ Composition requirements that independently written plugins can check using thei
 
 ## Decision
 
-Before the first delivery, Preflight calls every plugin's optional composition check with its own PluginId and the full Plugin roster. The check is pure and gives the same findings for the same configured plugins regardless of the order they were added. A logic can check its configuration and how it fits the other plugins. Several plugins can check one application, and each finding appears in the report alongside wiring errors with the reporting plugin's label and a description of what to change. A runtime cannot build a driver for a rejected application.
+Building an application runs Preflight, which calls every plugin's optional composition check with its own PluginId and the full Plugin roster. The check is pure and gives the same findings for the same configured plugins regardless of the order they were added. A logic can check its configuration and how it fits the other plugins. Several plugins can check one application, and each finding appears in the report alongside wiring errors with the reporting plugin's label and a description of what to change. A rejected application is never built. A runtime takes only a built one, and nothing can be added to it afterwards, so starting an instance cannot fail Preflight.
 
 The roster exposes each plugin's label and declared Message inputs, including Lifecycle Messages, Requests, Responses registered by answer handlers, and Outcomes. A check can ask by Message type or enumerate declared inputs by name and kind, including Messages it did not know about. Every logic is `'static` so a check can identify its exact Rust type. A logic that borrows application data fails to compile where it implements the trait. It must own or share that data. Witnesses receive the same roster when the instance starts.
 
-[Kernel admission](../principles.md#admission) **(b), expressive power.** A plugin can enforce a requirement over the full composition, even if other independently written plugins need their own checks. The best downstream implementation is a check called by the application after the last plugin is added. Each application and each assembly entry point would have to remember to call every check, and the application would have to provide a complete list of plugin identities and wiring. The kernel already assembles that information and controls driver construction.
+[Kernel admission](../principles.md#admission) **(b), expressive power.** A plugin can enforce a requirement over the full composition, even if other independently written plugins need their own checks. The best downstream implementation is a check called by the application after the last plugin is added. Each application and each assembly entry point would have to remember to call every check, and the application would have to provide a complete list of plugin identities and wiring. The kernel already assembles that information and controls how an application is built.
 
 ## Not promised
 
@@ -67,7 +75,7 @@ A logic that needs data from its application must take ownership or share owners
 
 ## Test
 
-Can independently written plugins check the finished application's declared wiring before any delivery, regardless of where each plugin was added? A hidden finding, a check that sees only part of the roster, or a driver built after rejection fails.
+Can independently written plugins check the finished application's declared wiring before any delivery, regardless of where each plugin was added? A hidden finding, a check that sees only part of the roster, or a runtime that accepts a rejected application fails.
 
 ## Cases
 
@@ -81,4 +89,6 @@ Can independently written plugins check the finished application's declared wiri
 - **Owned logic** (compiler). A logic that borrows application data fails where it implements the trait. [Source](../../../crates/ganzir/src/plugin.rs)
 - **Every check** (test). Pure and adapted findings accompany wiring errors and use the reporting plugins' labels. [Source](../../../crates/ganzir/tests/plugin_preflight.rs)
 - **Order independence** (test). The finding stays the same as its plugin moves through the application. [Source](../../../crates/ganzir/tests/plugin_preflight.rs)
-- **Before delivery** (test). Driver construction refuses a rejected application. [Source](../../../crates/ganzir/tests/plugin_preflight.rs)
+- **Before delivery** (test). Building refuses a rejected application. [Source](../../../crates/ganzir/tests/plugin_preflight.rs)
+- **Only checked applications run** (compiler). Passing an `AppBuilder` to a runtime does not compile. [Source](../../../crates/ganzir-sim/src/lib.rs)
+- **Nothing added after the check** (compiler). Adding a plugin to an `App` does not compile. [Source](../../../crates/ganzir/src/app.rs)

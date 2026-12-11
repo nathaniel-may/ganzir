@@ -1,9 +1,6 @@
-//! The test kit: one-line tests that check an application's component
-//! contracts through its public API, and the helpers that unit-test a
-//! plugin's private handlers.
+//! The test kit: a one-line test that an application's logic is deterministic,
+//! and the helpers that unit-test a plugin's private handlers.
 //!
-//! - [`preflight_test!`](crate::preflight_test): the application's wiring
-//!   passes the kernel's [Preflight](ganzir::App::preflight).
 //! - [`determinism_test!`](crate::determinism_test), and
 //!   [`check_determinism`] under it: the application's logic gives the same run
 //!   every time under `ganzir-sim`, so replay and a Witness's
@@ -17,22 +14,58 @@
 //!   [`Outside`](ganzir::Outside), which mints every id under a
 //!   plugin no application has, so only the kernel ever mints one.
 //!
-//! A plugin's integration tests should use both macros, so every
-//! application built from it is checked for sound wiring and a deterministic
-//! run, and its unit tests use `deliver` or `Seed`. Depend on this crate as
-//! a dev-dependency:
+//! A plugin's integration tests should use [`determinism_test!`](crate::determinism_test),
+//! so every application built from it is checked for a deterministic run, and
+//! its unit tests use `deliver` or `Seed`.
+//!
+//! That an application fits together needs no macro: an ordinary test builds
+//! it. Share the setup in a function that returns an
+//! [`AppBuilder`](ganzir::AppBuilder), so each test can add a plugin before it
+//! calls [`build`](ganzir::AppBuilder::build):
+//!
+//! ```
+//! use ganzir::{App, AppBuilder, Plugins, PreflightReport};
+//! use ganzir_ecosystem_sim::{Sim, VirtualTime};
+//! use ganzir_signal::SignalOutcome;
+//! use ganzir_signal_sim::SimSignal;
+//! use ganzir_sim::SimConfig;
+//!
+//! ganzir_macros::messages! {
+//!     pub enum Msg { SignalOutcome(SignalOutcome) }
+//! }
+//!
+//! fn application() -> AppBuilder<Sim, Msg, impl Plugins<Sim, Msg>> {
+//!     App::builder().add_plugin(ganzir_signal::plugin(SimSignal::at(VirtualTime(1_000))))
+//! }
+//!
+//! # /*
+//! #[test]
+//! # */
+//! fn the_application_fits_together() -> Result<(), PreflightReport> {
+//!     let _ = application().build()?;
+//!     Ok(())
+//! }
+//!
+//! ganzir_test::determinism_test!(the_application_is_deterministic, application(), SimConfig::default());
+//! # fn main() -> Result<(), PreflightReport> { the_application_fits_together() }
+//! ```
+//!
+//! Any test that runs the application in simulation shows the same, since a
+//! runtime takes only a built [`App`](ganzir::App). `determinism_test!` is one.
+//!
+//! Depend on this crate as a dev-dependency:
 //!
 //! ```toml
 //! [dev-dependencies]
 //! ganzir-test = "0.1"
 //! ```
 //!
-//! Neither the kernel nor the simulation runtime depends on it. Its macros
-//! expand only to items of this crate, through `$crate`, and to whatever
-//! the caller passes in, so they work under any name the caller gives the
+//! Neither the kernel nor the simulation runtime depends on it. Its macro
+//! expands only to items of this crate, through `$crate`, and to whatever
+//! the caller passes in, so it works under any name the caller gives the
 //! kernel.
 //!
-//! The panics in its macros are test assertions: they expand in the
+//! The panics in its macro are test assertions: they expand in the
 //! caller's test crate, never in this one, whose own code never panics.
 // design-basis:pure-logic, design-basis:request-lifecycle#request-correlation
 #![no_std]
@@ -49,69 +82,3 @@ pub use determinism::{
     check_determinism,
 };
 pub use seed::{Seed, deliver};
-
-/// Generates a `#[test]` named `$name` that runs Preflight on `$app`.
-///
-/// `$app` is an expression evaluating to an [`App`](ganzir::App); it is
-/// evaluated inside the test.
-///
-/// # Panics
-///
-/// The generated test panics with the [`PreflightReport`](ganzir::PreflightReport) when Preflight
-/// fails, so `cargo test` prints every mistake. The `panic!` expands in the
-/// caller's test crate, never in this one.
-///
-/// # Examples
-///
-/// ```
-/// use core::convert::Infallible;
-/// use ganzir::{App, Ecosystem, Logic, LogicDefinition, Out, Plugins, Wiring};
-///
-/// #[derive(Debug, Clone, PartialEq, Eq)]
-/// pub struct Ping;
-/// ganzir_macros::fact!(Ping);
-/// ganzir_macros::messages! { pub enum Msg { Ping(Ping) } }
-///
-/// pub struct PingReader;
-/// impl LogicDefinition for PingReader {
-///     type Command = Infallible;
-///     type Outcome = Infallible;
-///     fn name() -> std::borrow::Cow<'static, str> {
-///         "ping-reader".into()
-///     }
-/// }
-/// impl Logic<Msg> for PingReader {
-///     fn wire(w: &mut Wiring<Self, Msg>) {
-///         w.on(|_: &mut Self, _: &Ping, _: &mut Out<Msg, Self>| {});
-///     }
-/// }
-///
-/// fn application<E: Ecosystem>() -> App<E, Msg, impl Plugins<E, Msg>> {
-///     App::new().add_plugin(PingReader)
-/// }
-///
-/// # pub enum AnyEco {}
-/// # impl Ecosystem for AnyEco {
-/// #     type Cx<O> = ();
-/// #     type Hub<M> = ();
-/// #     type Instant = u64; type Duration = u64;
-/// #     fn after(at: u64, d: u64) -> u64 { at.saturating_add(d) }
-/// #     fn execute<A: ganzir::Adapter<Ecosystem = Self>, M: ganzir::Contains<A::Outcome> + Send + 'static>(_: &mut (), _: ganzir::PluginId, _: &mut A, _: A::Command) {}
-/// # }
-/// ganzir_test::preflight_test!(application_passes_preflight, application::<AnyEco>());
-/// # fn main() {
-/// // The generated test passes exactly when this does.
-/// assert_eq!(application::<AnyEco>().preflight(), Ok(()));
-/// # }
-/// ```
-#[macro_export]
-macro_rules! preflight_test {
-    ($name:ident, $app:expr) => {
-        #[test]
-        fn $name() {
-            if let Err(report) = $app.preflight() {
-                panic!("{report}");
-            }
-        }
-    };
-}

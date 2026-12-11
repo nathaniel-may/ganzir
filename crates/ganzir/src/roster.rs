@@ -36,7 +36,7 @@ pub struct PluginLabel {
     pub id: PluginId,
     /// The plugin's name, as declared by
     /// [`LogicDefinition::name`](crate::LogicDefinition::name) or given by
-    /// [`App::add_plugin_as`](crate::App::add_plugin_as).
+    /// [`AppBuilder::add_plugin_as`](crate::AppBuilder::add_plugin_as).
     pub name: Cow<'static, str>,
     /// The type path of the plugin's logic, from
     /// [`core::any::type_name`]: for people reading a report, never parsed.
@@ -55,7 +55,7 @@ impl fmt::Display for PluginLabel {
 /// receives it when an instance starts ([`Witness::started`](crate::Witness::started)).
 ///
 /// Each name is as declared ([`LogicDefinition::name`](crate::LogicDefinition::name),
-/// or the one [`App::add_plugin_as`](crate::App::add_plugin_as) gave it),
+/// or the one [`AppBuilder::add_plugin_as`](crate::AppBuilder::add_plugin_as) gave it),
 /// and guarantees nothing: two plugins may share one, and any string is a
 /// name. A Witness that sees only a [`PluginId`], in a
 /// [`Route`](crate::Route) or a Command, looks the plugin up here, and

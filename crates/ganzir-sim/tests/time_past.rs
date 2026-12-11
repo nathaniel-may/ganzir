@@ -71,15 +71,17 @@ impl AsksForThePast {
 #[test]
 fn a_timer_already_past_fires_now_and_says_so() {
     for seed in 0..8 {
-        let app = App::new()
+        let app = App::builder()
             .add_plugin(ganzir_time::plugin(SimTime))
-            .add_plugin(AsksForThePast::default());
+            .add_plugin(AsksForThePast::default())
+            .build()
+            .expect("preflight");
         let cfg = SimConfig {
             seed,
             ..SimConfig::default()
         };
         let mut rec = Recorder::new();
-        let out = run(app, cfg, &mut rec).expect("preflight");
+        let out = run(app, cfg, &mut rec);
         match &out.exit {
             SimExit::Exited(reason) => assert_eq!(*reason, ExitReason::Clean, "seed {seed}"),
             other => panic!("seed {seed}: expected an exit, got {other:?}"),

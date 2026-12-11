@@ -81,7 +81,7 @@ pub trait Publish<M: Messages>: Clone + Debug + Eq + 'static {
 
 /// Builds a plugin that publishes config Facts for every registration in the Adapter's bound file.
 ///
-/// Pass the pair to [`App::add_plugin`](ganzir::App::add_plugin). The
+/// Pass the pair to [`AppBuilder::add_plugin`](ganzir::AppBuilder::add_plugin). The
 /// Adapter handles [`ConfigCommand`] and reports [`FileOutcome<U>`]
 /// while the logic sends the registered Facts.
 pub fn file_plugin<U, A>(adapter: A) -> (FileLogic<U>, A)

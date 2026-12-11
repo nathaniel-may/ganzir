@@ -45,8 +45,13 @@ fn assert_progress_lines(signal: SimSignal, expected: &[&str]) {
             ..SimConfig::default()
         };
         let mut recorder = Recorder::new();
-        let run = ganzir_sim::run(sim_app_with_signal(signal), cfg, &mut recorder)
-            .expect("quickstart passes Preflight");
+        let run = ganzir_sim::run(
+            sim_app_with_signal(signal)
+                .build()
+                .expect("quickstart passes Preflight"),
+            cfg,
+            &mut recorder,
+        );
         assert_eq!(run.exit, SimExit::Exited(ExitReason::Clean), "seed {seed}");
 
         let lines: Vec<_> = recorder

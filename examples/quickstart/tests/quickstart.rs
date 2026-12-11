@@ -1,10 +1,15 @@
-use ganzir::{Canceled, ExitReason, Route};
+use ganzir::{Canceled, ExitReason, PreflightReport, Route};
 use ganzir_ecosystem_sim::VirtualTime;
 use ganzir_signal::SignalOutcome;
 use ganzir_sim::{Recorder, SimConfig, SimExit};
 use quickstart::{Msg, Progress, run_sim, sim_app};
 
-ganzir_test::preflight_test!(quickstart_passes_preflight, sim_app());
+#[test]
+fn quickstart_passes_preflight() -> Result<(), PreflightReport> {
+    let _ = sim_app().build()?;
+    Ok(())
+}
+
 ganzir_test::determinism_test!(quickstart_is_deterministic, sim_app(), SimConfig::default());
 
 #[test]

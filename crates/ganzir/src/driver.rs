@@ -360,9 +360,10 @@ enum CancelState {
 ///     }
 /// }
 ///
-/// let mut driver = App::<Immediate, Msg>::new()
+/// let mut driver = App::<Immediate, Msg>::builder()
 ///     .add_plugin((Ringer, Bell))
-///     .into_driver()?;
+///     .build()?
+///     .into_driver();
 /// let mut hub = VecDeque::new();
 /// let mut now = 0;
 /// // No Witness. The kernel has no default settings: the runtime states

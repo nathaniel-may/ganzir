@@ -57,9 +57,11 @@ impl Adapter for Kill {
 
 #[test]
 fn sigterm_stops_the_application_cleanly() {
-    let app = App::<Tokio, Msg>::new()
+    let app = App::<Tokio, Msg>::builder()
         .add_plugin(ganzir_signal::plugin(TokioSignal))
-        .add_plugin((Terminator, Kill));
+        .add_plugin((Terminator, Kill))
+        .build()
+        .expect("preflight");
     let rt = tokio::runtime::Runtime::new().expect("build the tokio runtime");
     let result = run(
         rt,
@@ -68,7 +70,6 @@ fn sigterm_stops_the_application_cleanly() {
         &(),
         InstanceId::from_seed(0),
         &mut NoWitness,
-    )
-    .expect("preflight");
+    );
     assert_eq!(result.exit, ExitReason::Clean, "{result}");
 }

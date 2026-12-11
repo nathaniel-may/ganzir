@@ -1,6 +1,5 @@
 pub mod ganzir_test
 pub macro ganzir_test::determinism_test!
-pub macro ganzir_test::preflight_test!
 #[non_exhaustive] pub enum ganzir_test::DeterminismReport
 pub ganzir_test::DeterminismReport::ExitDiffers
 pub ganzir_test::DeterminismReport::ExitDiffers::actual: alloc::boxed::Box<ganzir_sim::SimExit>
@@ -62,5 +61,5 @@ impl<M: ganzir::message::Messages> core::default::Default for ganzir_test::Seed<
 pub fn ganzir_test::Seed<M>::default() -> Self
 pub const ganzir_test::DEFAULT_RUNS_PER_SEED: u32
 pub const ganzir_test::DETERMINISM_SEEDS: u64
-pub fn ganzir_test::check_determinism<M, P>(impl core::ops::function::Fn() -> ganzir::app::App<ganzir_ecosystem_sim::Sim, M, P>, ganzir_sim::SimConfig, u32) -> core::result::Result<(), ganzir_test::DeterminismReport> where M: ganzir::message::Messages + core::fmt::Debug + core::cmp::PartialEq, P: ganzir::app::Plugins<ganzir_ecosystem_sim::Sim, M>
+pub fn ganzir_test::check_determinism<M, P>(impl core::ops::function::Fn() -> ganzir::app::AppBuilder<ganzir_ecosystem_sim::Sim, M, P>, ganzir_sim::SimConfig, u32) -> core::result::Result<(), ganzir_test::DeterminismReport> where M: ganzir::message::Messages + core::fmt::Debug + core::cmp::PartialEq, P: ganzir::app::Plugins<ganzir_ecosystem_sim::Sim, M>
 pub fn ganzir_test::deliver<M: ganzir::message::Messages, L: ganzir::plugin::Logic<M>>(&mut L, M) -> core::option::Option<ganzir::plugin::Handled<M, L>>

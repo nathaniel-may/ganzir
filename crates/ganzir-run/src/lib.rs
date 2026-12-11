@@ -1,6 +1,7 @@
 //! Shared startup, deadline reporting and Witness hooks for Ganzir runtimes.
 //!
-//! - [`start_run`] runs Preflight and reports what the runtime started with.
+//! - [`start_run`] starts an application's driver and reports what the runtime
+//!   started with.
 //! - [`passed_deadline`] reports the duration of the deadline that ended a run.
 //! - [`InstanceId`], the label of one application instance. An application's `main`
 //!   makes it once, hands it to any plugin that wants it, and passes it to
@@ -38,7 +39,7 @@ use core::num::NonZeroU32;
 
 use ganzir::{
     App, ChoicePoint, Driver, DriverSettings, Ecosystem, Envelope, ExitReason, Messages, PluginId,
-    Plugins, PreflightReport, Start, Witness,
+    Plugins, Start, Witness,
 };
 use uuid::{Builder, Uuid};
 
@@ -241,7 +242,7 @@ impl<'a> RunStart<'a> {
 ///
 /// The order a runtime follows is:
 ///
-/// 1. Preflight passes (`App::into_driver`).
+/// 1. The runtime turns its [`App`] into a [`Driver`] (`App::into_driver`).
 /// 2. [`Driver::start`](ganzir::Driver::start) calls
 ///    [`Witness::started`] with the roster.
 /// 3. The runtime calls [`run_started`](Self::run_started) once.
@@ -287,7 +288,7 @@ pub trait RunWitness<M>: Witness<M> {
     fn run_started(&mut self, run: &RunStart<'_>);
 }
 
-/// Checks Preflight, starts the driver and reports the run to its Witness.
+/// Starts the application's driver and reports the run to its Witness.
 ///
 /// The Witness receives the roster and then [`RunWitness::run_started`]
 /// with the same settings given to the driver. Pass the runtime's own
@@ -324,23 +325,18 @@ pub trait RunWitness<M>: Witness<M> {
 /// use ganzir::{App, DriverSettings};
 /// use ganzir_run::{InstanceId, start_run};
 ///
-/// let app = App::<Here, Msg>::new();
+/// let app = App::<Here, Msg>::builder().build()?;
 /// let settings = DriverSettings {
 ///     starting_deadline: None,
 ///     stopping_deadline: Some(250),
 ///     quantum: NonZeroU32::MIN,
 /// };
 /// let mut witness = Log::default();
-/// let mut driver = start_run(app, settings, InstanceId::from_seed(0), &(), &(), &mut witness)?;
+/// let mut driver = start_run(app, settings, InstanceId::from_seed(0), &(), &(), &mut witness);
 /// assert_eq!(witness.0, ["roster", "run_started"]);
 /// let _ = driver.step(0, [], &mut witness, &mut ganzir::PluginOrder);
 /// # Ok::<(), ganzir::PreflightReport>(())
 /// ```
-///
-/// # Errors
-///
-/// Returns the [`PreflightReport`] if `app` fails Preflight, before any
-/// Witness records.
 pub fn start_run<E, M, P, W, R, C>(
     app: App<E, M, P>,
     settings: DriverSettings<E>,
@@ -348,7 +344,7 @@ pub fn start_run<E, M, P, W, R, C>(
     runtime: &R,
     config: &C,
     witness: &mut W,
-) -> Result<Driver<E, M, P>, PreflightReport>
+) -> Driver<E, M, P>
 where
     E: Ecosystem,
     M: Messages,
@@ -357,10 +353,10 @@ where
     R: RuntimeConfig,
     C: Debug + ?Sized,
 {
-    let mut driver = app.into_driver()?;
+    let mut driver = app.into_driver();
     driver.start(witness, settings);
     witness.run_started(&RunStart::new(instance, &settings, runtime, &config));
-    Ok(driver)
+    driver
 }
 
 /// Returns the duration of the deadline that ended the run, if any.
@@ -562,8 +558,11 @@ mod tests {
             stopping_deadline: Some(250),
             quantum: NonZeroU32::MIN,
         };
-        let app = App::<Here, Msg>::new().add_plugin(Empty);
-        let mut driver = app.into_driver().expect("preflight");
+        let app = App::<Here, Msg>::builder()
+            .add_plugin(Empty)
+            .build()
+            .expect("preflight");
+        let mut driver = app.into_driver();
         let mut witness = FirstLabel(None);
         driver.start(&mut witness, settings);
         let exit = ExitReason::Miswired(Miswired::HoldKeyNotIssued {

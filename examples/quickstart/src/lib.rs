@@ -13,8 +13,8 @@
 use std::{borrow::Cow, convert::Infallible, time::Duration};
 
 use ganzir::{
-    Adapter, Answer, App, HoldKey, Logic, LogicDefinition, Out, Plugins, PreflightReport, Reply,
-    RequestId, ShutdownRequested, Started, Stopping, Wiring,
+    Adapter, Answer, App, AppBuilder, HoldKey, Logic, LogicDefinition, Out, Plugins,
+    PreflightReport, Reply, RequestId, ShutdownRequested, Started, Stopping, Wiring,
 };
 use ganzir_ecosystem_sim::{Sim, SimCx, VirtualTime};
 use ganzir_ecosystem_tokio::{Tokio, TokioCx};
@@ -312,7 +312,7 @@ fn batch() -> Batch {
 ///
 /// # Errors
 ///
-/// Returns an error if Tokio cannot start or the App fails Preflight.
+/// Returns an error if Tokio cannot start or the application fails Preflight.
 ///
 /// # Panics
 ///
@@ -322,11 +322,12 @@ pub fn run_tokio(
     instance: InstanceId,
     delay: Duration,
 ) -> Result<TokioRun, Box<dyn std::error::Error>> {
-    let app = App::new()
+    let app = App::builder()
         .add_plugin(batch())
         .add_plugin((TimedWork::default(), TokioWork(delay)))
         .add_plugin((ReportProgress, PrintProgress))
-        .add_plugin(ganzir_signal::plugin(TokioSignal));
+        .add_plugin(ganzir_signal::plugin(TokioSignal))
+        .build()?;
     let runtime = tokio::runtime::Runtime::new()?;
     Ok(ganzir_tokio::run(
         runtime,
@@ -335,17 +336,16 @@ pub fn run_tokio(
         &(),
         instance,
         &mut NoWitness,
-    )?)
+    ))
 }
 
-/// Build the simulation App with a signal during the second regular item.
-#[must_use]
-pub fn sim_app() -> App<Sim, Msg, impl Plugins<Sim, Msg>> {
+/// Compose the simulated application with a signal during the second regular item.
+pub fn sim_app() -> AppBuilder<Sim, Msg, impl Plugins<Sim, Msg>> {
     sim_app_with_signal(SimSignal::at(VirtualTime(2_750)))
 }
 
-fn sim_app_with_signal(signal: SimSignal) -> App<Sim, Msg, impl Plugins<Sim, Msg>> {
-    App::new()
+fn sim_app_with_signal(signal: SimSignal) -> AppBuilder<Sim, Msg, impl Plugins<Sim, Msg>> {
+    App::builder()
         .add_plugin(batch())
         .add_plugin((TimedWork::default(), SimWork))
         .add_plugin((ReportProgress, SimProgress))
@@ -356,9 +356,9 @@ fn sim_app_with_signal(signal: SimSignal) -> App<Sim, Msg, impl Plugins<Sim, Msg
 ///
 /// # Errors
 ///
-/// Returns the App's Preflight report if its plugins fail Preflight.
+/// Returns the Preflight report if the plugins don't fit together.
 pub fn run_sim(cfg: SimConfig, recorder: &mut Recorder<Msg>) -> Result<SimRun, PreflightReport> {
-    ganzir_sim::run(sim_app(), cfg, recorder)
+    Ok(ganzir_sim::run(sim_app().build()?, cfg, recorder))
 }
 
 #[cfg(test)]

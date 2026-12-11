@@ -33,7 +33,7 @@ Covers one run and its record. A persistent deployment name belongs in an applic
 
 ## Decision
 
-`main` owns one `InstanceId` per instance. It makes the id before building the App, passes it to any constructor that needs it and gives the same id to the runtime. `ganzir-run` makes one from entropy behind its `random` feature, which is off by default, from a caller-supplied UUID, or deterministically from a seed for simulation. The id means nothing except as a label.
+`main` owns one `InstanceId` per instance. It makes the id before building the application, passes it to any constructor that needs it and gives the same id to the runtime. `ganzir-run` makes one from entropy behind its `random` feature, which is off by default, from a caller-supplied UUID, or deterministically from a seed for simulation. The id means nothing except as a label.
 
 The kernel requires complete driver settings when an instance starts and supplies no defaults. Each Ecosystem states its own defaults through `ganzir-run`'s `DriverDefaults`, and the runtime resolves them with any overrides.
 

@@ -17,7 +17,11 @@ use stopping::{Msg, application, config, detached};
 
 /// How the application exits under the sim's [`Seeded`](ganzir_sim::Seeded) scheduler from `seed`.
 fn exit(seed: u64) -> ExitReason {
-    let out = run(application(), config(seed), &mut NoWitness).expect("preflight");
+    let out = run(
+        application().build().expect("preflight"),
+        config(seed),
+        &mut NoWitness,
+    );
     match out.exit {
         SimExit::Exited(reason) => reason,
         other => panic!("seed {seed}: expected an exit, got {other:?}"),
@@ -33,7 +37,7 @@ fn exit_in_plugin_order() -> ExitReason {
 
     let cfg = config(0);
     let settings = Sim::default_settings();
-    let mut driver = application().into_driver().expect("preflight");
+    let mut driver = application().build().expect("preflight").into_driver();
     let mut hub = SimHub::new(cfg.start);
     let mut shutdown_at = cfg.shutdown_at;
     driver.start(&mut NoWitness, settings);
@@ -87,7 +91,11 @@ fn across_seeds_the_client_hears_both_answers() {
 /// answers went to `Route::Late`.
 fn answer(seed: u64) -> (Canceled, usize) {
     let mut rec = Recorder::new();
-    run(application(), config(seed), &mut rec).expect("preflight");
+    run(
+        application().build().expect("preflight"),
+        config(seed),
+        &mut rec,
+    );
     let answers: Vec<_> = rec
         .delivered()
         .filter_map(|e| match (&e.msg, e.route) {

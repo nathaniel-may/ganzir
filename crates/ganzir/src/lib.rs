@@ -1,8 +1,10 @@
 //! Compose an application from plugins at compile time, and drive it as
 //! a pure, replayable state machine.
 //!
-//! An application is an [`App`]: a message enum declared with
-//! `ganzir_macros::messages!`, and plugins added with [`App::add_plugin`].
+//! An application is a message enum declared with
+//! `ganzir_macros::messages!`, and plugins added to an [`AppBuilder`] with
+//! [`AppBuilder::add_plugin`]. [`AppBuilder::build`] checks that they fit
+//! together and gives an [`App`].
 //! A plugin is a pure [`Logic`], optionally paired with an [`Adapter`] that
 //! does its IO. They talk only
 //! through the single queue: handlers emit Facts, Requests and Responses
@@ -19,7 +21,7 @@
 //!
 //! # Example
 //!
-//! A plugin that answers every `Ping`, checked by Preflight without running:
+//! A plugin that answers every `Ping`, checked when the application is built, without running:
 //!
 //! ```
 //! use core::convert::Infallible;
@@ -60,7 +62,8 @@
 //!     }
 //! }
 //!
-//! App::<AnyEco, Msg>::new().add_plugin(PongLogic).preflight()?;
+//! let app = App::<AnyEco, Msg>::builder().add_plugin(PongLogic).build()?;
+//! # let _ = app;
 //! # Ok::<(), ganzir::PreflightReport>(())
 //! ```
 //!
@@ -69,7 +72,7 @@
 //! The type system checks only the application's message enum, the Ecosystem
 //! match, and that each adapter takes its logic's Command and reports its
 //! Outcome. Everything else about wiring is checked by
-//! [Preflight](App::preflight) before anything runs, or stops the instance
+//! [Preflight](AppBuilder::build) before anything runs, or stops the instance
 //! with [`ExitReason::Miswired`] the first time it happens.
 //!
 //! # Macros and the test kit
@@ -77,10 +80,9 @@
 //! The kernel has the traits and no exported macros. The macros
 //! that implement the [`Message`] traits and declare the application's enum
 //! (`fact!`, `request!`, `outcome!`, `uses!` and `messages!`) are in the
-//! first-party crate `ganzir-macros`. The one-line tests that check an
-//! application against its contracts (`preflight_test!` and
-//! `determinism_test!`) are in `ganzir-test`, and so are `Seed` and
-//! `deliver`, which unit-test a plugin's private handlers. They are built
+//! first-party crate `ganzir-macros`. The one-line test that checks an
+//! application's logic is deterministic (`determinism_test!`) is in
+//! `ganzir-test`, and so are `Seed` and `deliver`, which unit-test a plugin's private handlers. They are built
 //! on [`Outside`], the one test item the kernel keeps, because only the
 //! kernel mints `RequestId`s and `Reply`s.
 //!
@@ -127,7 +129,7 @@ mod roster;
 mod schedule;
 
 pub use adapter::{Adapter, AdapterFor, Ecosystem};
-pub use app::{Adapted, App, Cons, Nil, Plugin, Plugins};
+pub use app::{Adapted, App, AppBuilder, Cons, Nil, Plugin, Plugins};
 pub use cancel::{Answer, Cancel, Canceled, Cancellation};
 pub use driver::{Driver, DriverSettings, Progress, Witness};
 pub use envelope::{Envelope, PluginId, Reply, RequestId, Route};

@@ -15,9 +15,9 @@ use core::marker::PhantomData;
 use core::num::NonZeroU32;
 
 use ganzir::{
-    Adapter, Answer, App, Cancel, Cancellation, ChoicePoint, Contains, DriverSettings, Ecosystem,
-    Envelope, Kind, Logic, LogicDefinition, Out, PluginId, Plugins, PreflightError, Reply,
-    RequestId, Roster, Start, Started, Starting, Stopping, Wiring, Witness,
+    Adapter, Answer, App, AppBuilder, Cancel, Cancellation, ChoicePoint, Contains, DriverSettings,
+    Ecosystem, Envelope, Kind, Logic, LogicDefinition, Out, PluginId, Plugins, PreflightError,
+    Reply, RequestId, Roster, Start, Started, Starting, Stopping, Wiring, Witness,
 };
 
 enum Here {}
@@ -223,8 +223,8 @@ fn the_check_finds_the_same_problem_at_every_plugin_position() {
         deliveries: Rc::clone(&deliveries),
     };
 
-    fn assert_rejection(app: App<Here, Msg, impl Plugins<Here, Msg>>, index: usize) {
-        let report = app.preflight().expect_err("the index is missing");
+    fn assert_rejection(app: AppBuilder<Here, Msg, impl Plugins<Here, Msg>>, index: usize) {
+        let report = app.build().expect_err("the index is missing");
         let [PreflightError::Rejected { plugin, reason }] = report.errors.as_slice() else {
             panic!("{report}");
         };
@@ -234,21 +234,21 @@ fn the_check_finds_the_same_problem_at_every_plugin_position() {
     }
 
     assert_rejection(
-        App::new()
+        App::builder()
             .add_plugin(check())
             .add_plugin(Quiet)
             .add_plugin(Quiet),
         0,
     );
     assert_rejection(
-        App::new()
+        App::builder()
             .add_plugin(Quiet)
             .add_plugin(check())
             .add_plugin(Quiet),
         1,
     );
     assert_rejection(
-        App::new()
+        App::builder()
             .add_plugin(Quiet)
             .add_plugin(Quiet)
             .add_plugin(check()),
@@ -259,7 +259,7 @@ fn the_check_finds_the_same_problem_at_every_plugin_position() {
 #[test]
 fn pure_and_adapted_findings_accompany_wiring_errors() {
     let deliveries = Rc::new(Cell::new(0));
-    let app = App::<Here, Msg>::new()
+    let app = App::<Here, Msg>::builder()
         .add_plugin_as(
             "renamed",
             Check {
@@ -269,9 +269,7 @@ fn pure_and_adapted_findings_accompany_wiring_errors() {
         )
         .add_plugin(Broken)
         .add_plugin((Work { reject: true }, Worker));
-    let report = app
-        .preflight()
-        .expect_err("all three plugins have problems");
+    let report = app.build().expect_err("all three plugins have problems");
     let [
         PreflightError::WiredTwice {
             plugin: broken,
@@ -307,24 +305,25 @@ fn pure_and_adapted_findings_accompany_wiring_errors() {
 }
 
 #[test]
-fn driver_construction_refuses_a_rejected_application_without_delivery() {
+fn building_refuses_a_rejected_application_without_delivery() {
     let deliveries = Rc::new(Cell::new(0));
-    let app = App::<Here, Msg>::new().add_plugin(Check {
+    let app = App::<Here, Msg>::builder().add_plugin(Check {
         reason: Some("choose an index".into()),
         deliveries: Rc::clone(&deliveries),
     });
-    let report = app.preflight().expect_err("the index is missing");
-    let Err(startup_report) = app.into_driver() else {
-        panic!("a rejected app built a driver");
+    let report = app.build().expect_err("the index is missing");
+    let [PreflightError::Rejected { plugin, reason }] = report.errors.as_slice() else {
+        panic!("{report}");
     };
-    assert_eq!(startup_report, report);
+    assert_eq!(plugin.name, "check");
+    assert_eq!(reason, "choose an index");
     assert_eq!(deliveries.get(), 0);
 }
 
 #[test]
 fn same_type_and_name_checks_use_their_own_config_and_position() {
     let deliveries = Rc::new(Cell::new(0));
-    let app = App::<Here, Msg>::new()
+    let app = App::<Here, Msg>::builder()
         .add_plugin(Check {
             reason: None,
             deliveries: Rc::clone(&deliveries),
@@ -333,9 +332,7 @@ fn same_type_and_name_checks_use_their_own_config_and_position() {
             reason: Some("choose an index".into()),
             deliveries: Rc::clone(&deliveries),
         });
-    let report = app
-        .preflight()
-        .expect_err("the second instance lacks an index");
+    let report = app.build().expect_err("the second instance lacks an index");
     let [PreflightError::Rejected { plugin, reason }] = report.errors.as_slice() else {
         panic!("{report}");
     };
@@ -357,8 +354,11 @@ impl Witness<Msg> for Keep {
     fn chose(&mut self, _: &ChoicePoint<'_>, _: usize) {}
 }
 
-fn witness_roster(app: App<Here, Msg, impl Plugins<Here, Msg>>) -> Roster {
-    let mut driver = app.into_driver().expect("the worker is fully wired");
+fn witness_roster(app: AppBuilder<Here, Msg, impl Plugins<Here, Msg>>) -> Roster {
+    let mut driver = app
+        .build()
+        .expect("the worker is fully wired")
+        .into_driver();
     let mut keep = Keep::default();
     driver.start(
         &mut keep,
@@ -373,11 +373,10 @@ fn witness_roster(app: App<Here, Msg, impl Plugins<Here, Msg>>) -> Roster {
 
 #[test]
 fn preflight_and_witness_rosters_expose_the_declared_inputs() {
-    let app = App::<Here, Msg>::new()
+    let app = App::<Here, Msg>::builder()
         .add_plugin(Client)
         .add_plugin_as("work", Quiet)
         .add_plugin((Work { reject: false }, Worker));
-    assert_eq!(app.preflight(), Ok(()));
     let roster = witness_roster(app);
     let [client, quiet, worker]: [&_; 3] = roster
         .labels()
@@ -397,7 +396,7 @@ fn preflight_and_witness_rosters_expose_the_declared_inputs() {
     );
     assert_work_inputs(&roster, worker.id);
     assert!(
-        witness_roster(App::new())
+        witness_roster(App::builder())
             .inputs(worker.id)
             .next()
             .is_none()
@@ -409,7 +408,7 @@ where
     A: Logic<Msg, Command = Infallible, Outcome = Infallible>,
     B: Logic<Msg, Command = Infallible, Outcome = Infallible>,
 {
-    let roster = witness_roster(App::new().add_plugin(first).add_plugin(second));
+    let roster = witness_roster(App::builder().add_plugin(first).add_plugin(second));
     let [first, second]: [&_; 2] = roster
         .labels()
         .collect::<Vec<_>>()

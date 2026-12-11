@@ -68,16 +68,17 @@
 //! }
 //!
 //! fn main() -> Result<(), Box<dyn core::error::Error>> {
-//!     let app = App::new()
+//!     let app = App::builder()
 //!         .add_plugin(ganzir_time::plugin(TokioTime::default()))
 //!         .add_plugin(ganzir_signal::plugin(TokioSignal))
-//!         .add_plugin(Brief);
+//!         .add_plugin(Brief)
+//!         .build()?;
 //!     // `main` makes the id once, and would pass it to any plugin that
 //!     // wants it too.
 //!     let instance = InstanceId::random()?;
 //!     let rt = tokio::runtime::Runtime::new()?;
 //!     // No config loaded (`&()`), and no Witness.
-//!     let result = run(rt, app, TokioConfig::default(), &(), instance, &mut NoWitness)?;
+//!     let result = run(rt, app, TokioConfig::default(), &(), instance, &mut NoWitness);
 //!     assert_eq!(result.exit, ExitReason::Clean, "{result}");
 //!     Ok(())
 //! }
@@ -104,7 +105,7 @@
 //!   type; a copy that declared its own Ecosystem would lose
 //!   them all.
 //!
-//! Use [`start_run`] to run Preflight and report startup to the Witness.
+//! Use [`start_run`] to start the driver and report startup to the Witness.
 //!
 //! The loop has two duties left, and the driver's API makes both hard to
 //! miss. It passes each step the current time and every Outcome that had
@@ -119,9 +120,7 @@ use std::fmt;
 use std::iter;
 use std::time::Duration;
 
-use ganzir::{
-    App, DriverSettings, ExitReason, Messages, PluginOrder, Plugins, PreflightReport, Progress,
-};
+use ganzir::{App, DriverSettings, ExitReason, Messages, PluginOrder, Plugins, Progress};
 use ganzir_ecosystem_tokio::{Tokio, TokioHub};
 use ganzir_run::{DriverDefaults, InstanceId, RunWitness, passed_deadline, start_run};
 use tokio::runtime::Runtime;
@@ -231,11 +230,8 @@ impl fmt::Display for TokioRun {
 /// busy without yielding may run on until it yields, and blocking work is
 /// left to finish on its own thread.
 ///
-/// # Errors
-///
-/// Returns the [`PreflightReport`] if `app` fails Preflight; nothing runs,
-/// and `rt` is dropped. A run that does not exit cleanly is still `Ok`:
-/// check [`TokioRun::exit`].
+/// Starting can't fail, since an [`App`] is already checked. Check
+/// [`TokioRun::exit`] for how the run ended.
 ///
 /// # Panics
 ///
@@ -250,7 +246,7 @@ pub fn run<M, P, W, C>(
     config: &C,
     instance: InstanceId,
     witness: &mut W,
-) -> Result<TokioRun, PreflightReport>
+) -> TokioRun
 where
     M: Messages + Send + 'static,
     P: Plugins<Tokio, M>,
@@ -259,7 +255,7 @@ where
 {
     let span = tracing::trace_span!(target: "ganzir::runtime", "instance", instance = %instance);
     let _entered = span.enter();
-    let mut driver = start_run(app, cfg.driver, instance, &cfg, config, witness)?;
+    let mut driver = start_run(app, cfg.driver, instance, &cfg, config, witness);
     let (mut hub, mut outcomes) = TokioHub::new(rt.handle().clone());
 
     let result = rt.block_on(async move {
@@ -308,7 +304,7 @@ where
     // drop it without waiting, so blocking work that never returns cannot
     // keep `run` from returning.
     rt.shutdown_background();
-    Ok(result)
+    result
 }
 
 #[cfg(test)]

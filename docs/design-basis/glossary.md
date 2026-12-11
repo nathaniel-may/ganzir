@@ -50,8 +50,8 @@ An application or plugin in Ganzir that exists to be read and copied, not depend
 _Avoid_: template (when meaning a dependency), sample
 
 **Application**:
-A user's own program built on Ganzir, made by composing plugins at compile time. The kernel's `App` is the builder an application is composed with, not the program.
-_Avoid_: App (when meaning the program itself), instance (when meaning the program itself), factory
+A user's own program built on Ganzir, made by composing plugins at compile time. In the kernel, an `AppBuilder` is what plugins are added to, and the `App` it builds is the checked application a runtime takes. Neither is the program.
+_Avoid_: App or AppBuilder (when meaning the program itself), instance (when meaning the program itself), factory
 
 **Instance**:
 One run of an application, from start to exit. A restart is a new instance, and a single application can run as many instances at once across many machines.
@@ -172,7 +172,7 @@ A receiver that sees every Message in delivery order, every Command, and every c
 _Avoid_: Observer (Bevy's observers can act), tap, sink, listener
 
 **Preflight**:
-The check run when an application is built, before it runs, that its plugins fit together: every Request type has exactly one handler, every Outcome is handled, and the application's ordering level satisfies every plugin. Each plugin can also check the finished composition and report problems.
+The check made by building an application, before it runs, that its plugins fit together: every Request type has exactly one handler, every Outcome is handled, and the application's ordering level satisfies every plugin. Each plugin can also check the finished composition and report problems.
 _Avoid_: Validation, health check
 
 **Ordering level**:

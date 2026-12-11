@@ -15,9 +15,9 @@ use core::fmt::Debug;
 use core::num::NonZeroU32;
 
 use ganzir::{
-    Adapter, App, ChoicePoint, Contains, DriverSettings, Ecosystem, Envelope, ExitReason, Logic,
-    LogicDefinition, Miswired, Out, PluginId, PluginLabel, PluginOrder, PreflightError, Progress,
-    Roster, Start, Starting, Wiring, Witness,
+    Adapter, App, AppBuilder, ChoicePoint, Contains, DriverSettings, Ecosystem, Envelope,
+    ExitReason, Logic, LogicDefinition, Miswired, Out, PluginId, PluginLabel, PluginOrder,
+    PreflightError, Progress, Roster, Start, Starting, Wiring, Witness,
 };
 
 /// An Ecosystem with no adapters, for driving an application by hand.
@@ -150,10 +150,10 @@ impl<M> Witness<M> for Keep {
 /// Starts `app` and steps it until it exits, returning the exit and the
 /// roster its Witness was given.
 fn run<P: ganzir::Plugins<Here, Msg>>(
-    app: App<Here, Msg, P>,
+    app: AppBuilder<Here, Msg, P>,
     settings: DriverSettings<Here>,
 ) -> (ExitReason, Roster) {
-    let mut driver = app.into_driver().expect("preflight");
+    let mut driver = app.build().expect("preflight").into_driver();
     let mut keep = Keep::default();
     driver.start(&mut keep, settings);
     let roster = keep.0.take().expect("started was called");
@@ -180,12 +180,12 @@ fn labels(roster: &Roster) -> Vec<PluginLabel> {
 #[test]
 fn two_plugins_with_one_name_pass_preflight_and_run() {
     let app = || {
-        App::<Here, Msg>::new()
+        App::<Here, Msg>::builder()
             .add_plugin(WorkOrders)
             .add_plugin(OtherWorkOrders)
             .add_plugin_as("work-orders", Quiet)
     };
-    assert_eq!(app().preflight(), Ok(()));
+    assert_eq!(app().build().err(), None);
     let (exit, roster) = run(app(), settings());
     assert_eq!(exit, ExitReason::Clean, "{exit}");
     let names: Vec<_> = roster.iter().map(|(_, n)| n).collect();
@@ -196,21 +196,23 @@ fn two_plugins_with_one_name_pass_preflight_and_run() {
 fn any_string_is_a_name() {
     let long = "a".repeat(100);
     for name in ["core", "", "Work_Orders", long.as_str()] {
-        let app = App::<Here, Msg>::new().add_plugin_as(name.to_owned(), Quiet);
-        assert_eq!(app.preflight(), Ok(()), "{name:?}");
+        let app = App::<Here, Msg>::builder().add_plugin_as(name.to_owned(), Quiet);
+        assert_eq!(app.build().err(), None, "{name:?}");
     }
     // A declared name passes the same way.
-    let app = App::<Here, Msg>::new()
+    let app = App::<Here, Msg>::builder()
         .add_plugin(Core)
         .add_plugin(Empty)
         .add_plugin(Snake);
-    assert_eq!(app.preflight(), Ok(()));
+    assert_eq!(app.build().err(), None);
 }
 
 #[test]
 fn a_label_prints_the_position_the_name_and_the_type_path() {
     let (_, roster) = run(
-        App::new().add_plugin(Quiet).add_plugin_as("", WorkOrders),
+        App::builder()
+            .add_plugin(Quiet)
+            .add_plugin_as("", WorkOrders),
         settings(),
     );
     let printed: Vec<_> = labels(&roster).iter().map(ToString::to_string).collect();
@@ -226,10 +228,10 @@ fn a_label_prints_the_position_the_name_and_the_type_path() {
 #[test]
 fn a_preflight_error_tells_two_same_named_plugins_apart() {
     // Two plugins named `twin` both send `Ping`, which nobody handles.
-    let report = App::<Here, Msg>::new()
+    let report = App::<Here, Msg>::builder()
         .add_plugin_as("twin", Asker)
         .add_plugin_as("twin", Asker)
-        .preflight()
+        .build()
         .expect_err("Ping has no handler");
     let [PreflightError::MissingRequestHandler { request, senders }] = report.errors.as_slice()
     else {
@@ -261,7 +263,7 @@ fn a_miswired_exit_tells_two_same_named_plugins_apart() {
     // Both are named `twin`; only the second sends a Ping it cannot take
     // the Pong for.
     let (exit, roster) = run(
-        App::new()
+        App::builder()
             .add_plugin_as("twin", Quiet)
             .add_plugin_as("twin", Deaf),
         settings(),
@@ -288,7 +290,7 @@ fn the_roster_label_is_the_label_in_the_kernels_reports() {
         ..settings()
     };
     let (exit, roster) = run(
-        App::new()
+        App::builder()
             .add_plugin_as("setup", Quiet)
             .add_plugin_as("setup", Holder),
         settings,
@@ -325,12 +327,13 @@ impl<M> Witness<M> for StartLog {
 
 #[test]
 fn the_roster_is_given_once_with_overrides_in_plugin_order() {
-    let mut driver = App::<Here, Msg>::new()
+    let mut driver = App::<Here, Msg>::builder()
         .add_plugin(WorkOrders)
         .add_plugin_as("work-orders-mirror", OtherWorkOrders)
         .add_plugin(Quiet)
-        .into_driver()
-        .expect("preflight");
+        .build()
+        .expect("preflight")
+        .into_driver();
     let mut log = StartLog::default();
     assert!(driver.start(&mut log, settings()));
     // A second start changes nothing, and gives no roster.
@@ -344,7 +347,9 @@ fn the_roster_is_given_once_with_overrides_in_plugin_order() {
 #[test]
 fn the_roster_looks_up_names_by_id() {
     let (_, roster) = run(
-        App::new().add_plugin(Quiet).add_plugin_as("loud", Snake),
+        App::builder()
+            .add_plugin(Quiet)
+            .add_plugin_as("loud", Snake),
         settings(),
     );
     let ids: Vec<_> = roster.iter().map(|(id, _)| id).collect();

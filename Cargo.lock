@@ -165,7 +165,7 @@ checksum = "3f9eec918d3f24069decb9af1554cad7c880e2da24a9afd88aca000531ab82c1"
 
 [[package]]
 name = "ganzir"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ganzir-macros",
  "proptest",
@@ -175,7 +175,7 @@ dependencies = [
 
 [[package]]
 name = "ganzir-config"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ganzir",
  "ganzir-config-live",
@@ -193,7 +193,7 @@ dependencies = [
 
 [[package]]
 name = "ganzir-config-live"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ganzir",
  "ganzir-config",
@@ -206,7 +206,7 @@ dependencies = [
 
 [[package]]
 name = "ganzir-config-live-sim"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ganzir",
  "ganzir-config",
@@ -219,7 +219,7 @@ dependencies = [
 
 [[package]]
 name = "ganzir-config-live-tokio"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ganzir",
  "ganzir-config",
@@ -239,7 +239,7 @@ dependencies = [
 
 [[package]]
 name = "ganzir-configurable"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "proptest",
  "serde",
@@ -248,7 +248,7 @@ dependencies = [
 
 [[package]]
 name = "ganzir-ecosystem-sim"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ganzir",
  "ganzir-macros",
@@ -259,7 +259,7 @@ dependencies = [
 
 [[package]]
 name = "ganzir-ecosystem-tokio"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ganzir",
  "ganzir-macros",
@@ -271,7 +271,7 @@ dependencies = [
 
 [[package]]
 name = "ganzir-log"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ganzir",
  "ganzir-config",
@@ -304,7 +304,7 @@ dependencies = [
 
 [[package]]
 name = "ganzir-log-sim"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ganzir",
  "ganzir-config",
@@ -327,7 +327,7 @@ dependencies = [
 
 [[package]]
 name = "ganzir-log-tokio"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ganzir",
  "ganzir-config",
@@ -347,7 +347,7 @@ dependencies = [
 
 [[package]]
 name = "ganzir-macros"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ganzir",
  "serde",
@@ -355,7 +355,7 @@ dependencies = [
 
 [[package]]
 name = "ganzir-macros-renamed"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ganzir",
  "ganzir-macros",
@@ -363,7 +363,7 @@ dependencies = [
 
 [[package]]
 name = "ganzir-requests"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ganzir",
  "ganzir-ecosystem-sim",
@@ -374,7 +374,7 @@ dependencies = [
 
 [[package]]
 name = "ganzir-run"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ganzir",
  "ganzir-macros",
@@ -384,7 +384,7 @@ dependencies = [
 
 [[package]]
 name = "ganzir-signal"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ganzir",
  "ganzir-ecosystem-sim",
@@ -397,7 +397,7 @@ dependencies = [
 
 [[package]]
 name = "ganzir-signal-sim"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ganzir",
  "ganzir-ecosystem-sim",
@@ -409,7 +409,7 @@ dependencies = [
 
 [[package]]
 name = "ganzir-signal-tokio"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ganzir",
  "ganzir-ecosystem-tokio",
@@ -423,7 +423,7 @@ dependencies = [
 
 [[package]]
 name = "ganzir-sim"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ganzir",
  "ganzir-ecosystem-sim",
@@ -439,7 +439,7 @@ dependencies = [
 
 [[package]]
 name = "ganzir-test"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ganzir",
  "ganzir-ecosystem-sim",
@@ -453,7 +453,7 @@ dependencies = [
 
 [[package]]
 name = "ganzir-time"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ganzir",
  "ganzir-ecosystem-sim",
@@ -467,7 +467,7 @@ dependencies = [
 
 [[package]]
 name = "ganzir-time-sim"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ganzir",
  "ganzir-ecosystem-sim",
@@ -479,7 +479,7 @@ dependencies = [
 
 [[package]]
 name = "ganzir-time-tokio"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ganzir",
  "ganzir-ecosystem-tokio",
@@ -492,7 +492,7 @@ dependencies = [
 
 [[package]]
 name = "ganzir-tokio"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ganzir",
  "ganzir-ecosystem-tokio",
@@ -509,7 +509,7 @@ dependencies = [
 
 [[package]]
 name = "ganzir-witness-registry-tests"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ganzir",
  "ganzir-ecosystem-sim",

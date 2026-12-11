@@ -79,8 +79,8 @@
 //! # fn main() -> Result<(), ganzir::PreflightReport> {
 //! #     use ganzir_sim::{SimConfig, SimExit};
 //! #     for (at, expected) in [(None, VirtualTime(0)), (Some(VirtualTime(25)), VirtualTime(25))] {
-//! #         let app = App::new().add_plugin((Work(at), SimWork));
-//! #         let run = ganzir_sim::run(app, SimConfig::default(), &mut NoWitness)?;
+//! #         let app = App::builder().add_plugin((Work(at), SimWork)).build()?;
+//! #         let run = ganzir_sim::run(app, SimConfig::default(), &mut NoWitness);
 //! #         assert_eq!(run.now, expected);
 //! #         assert_eq!(run.exit, SimExit::Exited(ExitReason::Clean));
 //! #     }
@@ -297,10 +297,11 @@ mod tests {
 
     #[test]
     fn the_clock_never_moves_backwards() {
-        let mut driver = App::<Sim, Msg>::new()
+        let mut driver = App::<Sim, Msg>::builder()
             .add_plugin((Bell, RingAtFive))
-            .into_driver()
-            .expect("Bell passes Preflight");
+            .build()
+            .expect("Bell passes Preflight")
+            .into_driver();
         let mut hub = SimHub::new(VirtualTime(0));
         driver.start(&mut NoWitness, Sim::default_settings());
         assert!(matches!(

@@ -12,7 +12,7 @@ use crate::ordering::OrderingLevel;
 use crate::plugin::Decl;
 use crate::roster::PluginLabel;
 
-/// One wiring or composition problem [`App::preflight`](crate::App::preflight) found.
+/// One wiring or composition problem [`AppBuilder::build`](crate::AppBuilder::build) found.
 ///
 /// `#[non_exhaustive]`: a later release may add a variant, so a `match` on it
 /// needs a `_` arm.
@@ -68,9 +68,9 @@ use crate::roster::PluginLabel;
 ///     }
 /// }
 ///
-/// let report = App::<AnyEco, Msg>::new()
+/// let report = App::<AnyEco, Msg>::builder()
 ///     .add_plugin(Ticker)
-///     .preflight()
+///     .build()
 ///     .expect_err("Tick is wired twice");
 /// let e = report.errors.first().expect("one error");
 /// assert_eq!(
@@ -107,7 +107,7 @@ pub enum PreflightError {
         /// The plugin's [`LogicDefinition::ORDERING`](crate::LogicDefinition::ORDERING).
         requires: OrderingLevel,
         /// The application's level, set by
-        /// [`App::with_ordering`](crate::App::with_ordering).
+        /// [`AppBuilder::with_ordering`](crate::AppBuilder::with_ordering).
         application: OrderingLevel,
     },
 
@@ -198,17 +198,17 @@ pub enum PreflightError {
 /// `#[non_exhaustive]`: only the kernel builds one, so a later release may add
 /// a field.
 ///
-/// Its [`Display`](fmt::Display) lists one problem per line, so a failing
-/// test prints what to fix.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Its [`Display`](fmt::Display) lists one problem per line. Its
+/// [`Debug`](fmt::Debug) prints the same list, because that is what `?` in
+/// `main` or a test, `unwrap` and `expect` print.
+#[derive(Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct PreflightReport {
     /// The problems found.
     pub errors: Vec<PreflightError>,
 }
 
-/// So an application's `main` can propagate it with `?`. A runtime that fails
-/// Preflight, such as `ganzir_sim::run`, returns this same type.
+/// So an application's `main` can propagate it with `?`.
 ///
 /// ```
 /// use core::convert::Infallible;
@@ -247,12 +247,19 @@ pub struct PreflightReport {
 /// }
 ///
 /// fn main() -> Result<(), Box<dyn core::error::Error>> {
-///     let app = App::<AnyEco, Msg>::new().add_plugin(PongLogic);
-///     app.preflight()?;
+///     let app = App::<AnyEco, Msg>::builder().add_plugin(PongLogic).build()?;
+///     // Pass `app` to a runtime here.
+/// #   let _ = app;
 ///     Ok(())
 /// }
 /// ```
 impl core::error::Error for PreflightReport {}
+
+impl fmt::Debug for PreflightReport {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, f)
+    }
+}
 
 impl fmt::Display for PreflightReport {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

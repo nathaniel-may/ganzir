@@ -6,7 +6,7 @@ evidence:
   - claim: ecosystem-mismatch
     tier: compiler
     at: crates/ganzir/src/app.rs::add_plugin
-    asserts: "The App documentation’s compile-fail example applies an incompatible adapter to the App, whose add_plugin bound requires a plugin for the same Ecosystem and Message enum."
+    asserts: "The Plugin documentation’s compile-fail example adds an incompatible adapter to the AppBuilder, whose add_plugin bound requires a plugin for the same Ecosystem and Message enum."
 ---
 
 # Adapters are keyed on an open Ecosystem
@@ -32,4 +32,4 @@ Supplying adapters separately permits missing or duplicate adapters. First-party
 
 ## Evidence
 
-- **Ecosystem mismatch** (compiler). The App documentation’s compile-fail example applies an incompatible adapter to the App, whose add_plugin bound requires a plugin for the same Ecosystem and Message enum. [Source](../../../crates/ganzir/src/app.rs)
+- **Ecosystem mismatch** (compiler). The Plugin documentation’s compile-fail example adds an incompatible adapter to the AppBuilder, whose add_plugin bound requires a plugin for the same Ecosystem and Message enum. [Source](../../../crates/ganzir/src/app.rs)

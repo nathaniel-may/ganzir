@@ -27,9 +27,9 @@
 //!
 //! # fn main() -> Result<(), ganzir::PreflightReport> {
 //! let signal = SimSignal::at(VirtualTime(50));
-//! let app = App::new().add_plugin(ganzir_signal::plugin(signal));
+//! let app = App::builder().add_plugin(ganzir_signal::plugin(signal)).build()?;
 //! let mut trace = Recorder::new();
-//! let run = ganzir_sim::run(app, SimConfig::default(), &mut trace)?;
+//! let run = ganzir_sim::run(app, SimConfig::default(), &mut trace);
 //!
 //! assert!(trace.delivered().any(|e| matches!(e.msg, Msg::ShutdownRequested(_))));
 //! assert_eq!(run.exit, SimExit::Exited(ExitReason::Clean));
@@ -79,7 +79,7 @@ ganzir_macros::uses!(
     pub trait SignalMessages: SignalOutcome
 );
 
-/// Pairs the signal logic with `adapter` for [`App::add_plugin`](ganzir::App::add_plugin).
+/// Pairs the signal logic with `adapter` for [`AppBuilder::add_plugin`](ganzir::AppBuilder::add_plugin).
 ///
 /// # Examples
 ///

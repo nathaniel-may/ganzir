@@ -81,11 +81,11 @@
 //! #     use ganzir_run::InstanceId;
 //! #     use ganzir_tokio::TokioConfig;
 //! #     for delay in [None, Some(Duration::from_millis(5))] {
-//! #         let app = App::new().add_plugin((Work(delay), TokioWork));
+//! #         let app = App::builder().add_plugin((Work(delay), TokioWork)).build()?;
 //! #         let rt = tokio::runtime::Builder::new_multi_thread().enable_time().build()?;
 //! #         let run = ganzir_tokio::run(
 //! #             rt, app, TokioConfig::default(), &(), InstanceId::from_seed(0), &mut NoWitness,
-//! #         )?;
+//! #         );
 //! #         assert_eq!(run.exit, ExitReason::Clean);
 //! #     }
 //! #     Ok(())

@@ -18,7 +18,7 @@ Dependency snippets pin the latest release tag. In-repo examples, including the 
 
 The exact stable toolchain in `rust-toolchain.toml` supplies rustfmt, Clippy and the `thumbv7em-none-eabi` target. Use it locally and in CI. A toolchain bump is a separate change.
 
-Keep handlers private and use `#![deny(dead_code)]`. Every plugin's integration tests include `ganzir_test::preflight_test!` and `ganzir_test::determinism_test!`. The [logic rules](docs/design-basis/principles.md#pure-logic) and [Message wiring](docs/design-basis/architecture/one-queue.md) give the design contracts.
+Keep handlers private and use `#![deny(dead_code)]`. Every plugin's integration tests include `ganzir_test::determinism_test!`. A function that shares an application's setup between tests returns an `AppBuilder`. The [logic rules](docs/design-basis/principles.md#pure-logic) and [Message wiring](docs/design-basis/architecture/one-queue.md) give the design contracts.
 
 Read [verification/AGENTS.md](verification/AGENTS.md) when changing or adding a function marked `verus_verify`, or when the Verus CI check fails.
 

@@ -59,10 +59,11 @@
 //! }
 //!
 //! # fn main() -> Result<(), ganzir::PreflightReport> {
-//! let app = App::new()
+//! let app = App::builder()
 //!     .add_plugin(ganzir_time::plugin(SimTime))
-//!     .add_plugin(Alarm);
-//! let run = ganzir_sim::run(app, SimConfig::default(), &mut NoWitness)?;
+//!     .add_plugin(Alarm)
+//!     .build()?;
+//! let run = ganzir_sim::run(app, SimConfig::default(), &mut NoWitness);
 //!
 //! assert_eq!(run.now, VirtualTime(250));
 //! assert_eq!(run.exit, SimExit::Exited(ExitReason::Clean));

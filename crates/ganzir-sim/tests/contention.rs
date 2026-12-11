@@ -13,8 +13,8 @@ use alloc::vec::Vec;
 use core::cell::RefCell;
 
 use ganzir::{
-    Adapter, App, ChoicePoint, ExitReason, Logic, LogicDefinition, Out, Pick, Plugins, Scheduler,
-    Starting, Wiring,
+    Adapter, App, AppBuilder, ChoicePoint, ExitReason, Logic, LogicDefinition, Out, Pick, Plugins,
+    Scheduler, Starting, Wiring,
 };
 use ganzir_ecosystem_sim::{Sim, SimCx, VirtualTime};
 use ganzir_sim::{
@@ -65,8 +65,8 @@ impl Adapter for StoreWriter {
     }
 }
 
-fn application(store: &Store) -> App<Sim, Msg, impl Plugins<Sim, Msg>> {
-    App::new()
+fn application(store: &Store) -> AppBuilder<Sim, Msg, impl Plugins<Sim, Msg>> {
+    App::builder()
         .add_plugin_as(
             "a",
             (
@@ -115,19 +115,22 @@ fn the_seed_decides_which_adapter_writes_first() {
     let mut first_old = BTreeSet::new();
     for seed in 0..32 {
         let store = Store::default();
-        let out = run(application(&store), cfg(seed), &mut Recorder::new()).expect("preflight");
+        let out = run(
+            application(&store).build().expect("preflight"),
+            cfg(seed),
+            &mut Recorder::new(),
+        );
         assert_eq!(out.exit, SimExit::Exited(ExitReason::Clean), "{out}");
         first_new.insert(*store.borrow().first().expect("a write"));
 
         let store = Store::default();
         let out = run_scheduled(
-            application(&store),
+            application(&store).build().expect("preflight"),
             cfg(seed),
             &(),
             &mut Recorder::new(),
             &mut OldSim(Seeded::new(seed)),
-        )
-        .expect("preflight");
+        );
         assert_eq!(out.exit, SimExit::Exited(ExitReason::Clean), "{out}");
         first_old.insert(*store.borrow().first().expect("a write"));
     }
@@ -141,18 +144,21 @@ fn a_recorded_runs_choices_replay_its_writes_exactly() {
     for seed in 0..16 {
         let store = Store::default();
         let mut rec = Recorder::new();
-        run(application(&store), cfg(seed), &mut rec).expect("preflight");
+        run(
+            application(&store).build().expect("preflight"),
+            cfg(seed),
+            &mut rec,
+        );
         let writes = store.borrow().clone();
 
         let replayed = Store::default();
         let mut again = Recorder::new();
         let out = run_replay(
-            application(&replayed),
+            application(&replayed).build().expect("preflight"),
             &mut Replay::from(rec.runs().expect("a sim recording").first().expect("a run")),
             &(),
             &mut again,
-        )
-        .expect("preflight");
+        );
         assert_eq!(out.exit, SimExit::Exited(ExitReason::Clean), "{out}");
         assert_eq!(again.records, rec.records, "seed {seed}");
         assert_eq!(writes, *replayed.borrow(), "seed {seed}");
@@ -179,7 +185,7 @@ fn assert_replay_stops_before_adapter_calls(
 ) -> Result<(), Box<dyn core::error::Error>> {
     let store = Store::default();
     let mut recorded = Recorder::new();
-    run(application(&store), config, &mut recorded)?;
+    run(application(&store).build()?, config, &mut recorded);
     let first_command_choice = recorded
         .records
         .iter()
@@ -209,7 +215,12 @@ fn assert_replay_stops_before_adapter_calls(
     let mut replay = Replay::new(config, recorded_run.choices().take(choices_before_command));
     let replayed = Store::default();
     let mut witness = Recorder::new();
-    let out = run_replay(application(&replayed), &mut replay, &(), &mut witness)?;
+    let out = run_replay(
+        application(&replayed).build()?,
+        &mut replay,
+        &(),
+        &mut witness,
+    );
     let SimExit::Diverged(divergence) = out.exit else {
         return Err("expected replay divergence".into());
     };
@@ -246,12 +257,12 @@ fn scheduled_command_halt_is_reported_at_the_step_limit() -> Result<(), Box<dyn 
     };
     let store = Store::default();
     let out = run_scheduled(
-        application(&store),
+        application(&store).build()?,
         config,
         &(),
         &mut Recorder::new(),
         &mut StopAtCommand,
-    )?;
+    );
     assert_eq!(out.exit, SimExit::Exited(ExitReason::Halted));
     assert!(store.borrow().is_empty());
     Ok(())

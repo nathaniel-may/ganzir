@@ -194,10 +194,12 @@ fn edits_to_the_file_become_facts() {
     let (cfg, bound) = startup
         .assemble(|snapshot| Ok::<_, Infallible>(snapshot.clone()))
         .expect("assemble");
-    let app = App::<Tokio, Msg, _>::new()
+    let app = App::<Tokio, Msg, _>::builder()
         .add_plugin(ganzir_time::plugin(TokioTime::default()))
         .add_plugin(file_plugin(FileWatcher::new(&path, bound)))
-        .add_plugin(StopOnLive);
+        .add_plugin(StopOnLive)
+        .build()
+        .expect("preflight");
 
     // A bad edit once the watch is in place, then a good one once the bad
     // one has been reported. Each write waits for what the application saw,
@@ -231,8 +233,7 @@ fn edits_to_the_file_become_facts() {
         &cfg,
         InstanceId::from_seed(0),
         &mut seen,
-    )
-    .expect("preflight");
+    );
     let facts = seen.facts;
     // Dropping the sender ends the editor if it is still waiting.
     drop(seen.steps);
