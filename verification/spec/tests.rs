@@ -694,4 +694,108 @@ proof fn admits_a_scheduler_halt_with_work_waiting()
 {
 }
 
+// ---- (C2) entries_enqueued ----------------------------------------------------
+
+/// A Request and a Cancel from plugin 0, one Fact, and one Response.
+spec fn outbox() -> Seq<crate::plugin::Sent<u8>> {
+    seq![
+        crate::plugin::Sent::Request { id: 1, msg: 9u8 },
+        crate::plugin::Sent::Fact(0u8),
+        crate::plugin::Sent::Cancel { id: 1, from: PluginId(0), index: 3, request: "" },
+        crate::plugin::Sent::Response { id: 2, from: PluginId(1), request: "", msg: 0u8 },
+    ]
+}
+
+/// The Request's Envelope, then the Cancel's: what the outbox's Requests
+/// and Cancels enqueue, in order.
+spec fn asks() -> Seq<(crate::envelope::Route, u8)> {
+    seq![
+        (crate::envelope::Route::Request { from: PluginId(0), id: 1 }, 9u8),
+        (
+            crate::envelope::Route::Cancel { from: PluginId(0), id: 1 },
+            super::injected::<u8, crate::cancel::Cancel>(crate::cancel::Cancel { request: 3 }),
+        ),
+    ]
+}
+
+/// An outbox's Requests and Cancels are listed in order, each with its own
+/// route, id and Message, and its Facts are counted apart from them
+/// (design-basis:fact-confirmation).
+proof fn admits_each_request_and_cancel_in_order()
+    ensures
+        super::asks_sent(PluginId(0), outbox(), 4) == asks(),
+        super::facts_sent(outbox(), 4) == 1,
+{
+    reveal_with_fuel(Seq::filter, 5);
+    let s = outbox();
+    assert(s.subrange(0, 4) =~= s);
+    assert(s.drop_last() =~= seq![s[0], s[1], s[2]]);
+    assert(seq![s[0], s[1], s[2]].drop_last() =~= seq![s[0], s[1]]);
+    assert(seq![s[0], s[1]].drop_last() =~= seq![s[0]]);
+    assert(seq![s[0]].drop_last() =~= Seq::<crate::plugin::Sent<u8>>::empty());
+    assert(s.filter(super::ask_sent()) =~= seq![s[0], s[2]]);
+    assert(s.filter(super::fact_sent()) =~= seq![s[1]]);
+    assert(s.filter(super::ask_sent()).map_values(super::ask_of(PluginId(0))) =~= asks());
+}
+
+/// A flow that enqueued the Request as a Cancel, or dropped it, does not
+/// match the outbox.
+proof fn rejects_a_request_enqueued_as_a_cancel_or_dropped()
+    ensures
+        seq![
+            (crate::envelope::Route::Cancel { from: PluginId(0), id: 1 }, 9u8),
+            (
+                crate::envelope::Route::Cancel { from: PluginId(0), id: 1 },
+                super::injected::<u8, crate::cancel::Cancel>(crate::cancel::Cancel { request: 3 }),
+            ),
+        ] != super::asks_sent(PluginId(0), outbox(), 4),
+        seq![
+            (
+                crate::envelope::Route::Cancel { from: PluginId(0), id: 1 },
+                super::injected::<u8, crate::cancel::Cancel>(crate::cancel::Cancel { request: 3 }),
+            ),
+        ] != super::asks_sent(PluginId(0), outbox(), 4),
+{
+    admits_each_request_and_cancel_in_order();
+    assert(asks()[0].0 is Request);
+    assert(asks().len() == 2);
+}
+
+/// Another plugin's Request, or a Response routed back, is not counted as
+/// one this plugin sent.
+proof fn rejects_counting_another_plugins_request_or_an_answer()
+    ensures
+        !super::ask_from(PluginId(0))(crate::envelope::Envelope {
+            seq: 5,
+            cause: Some(4),
+            route: crate::envelope::Route::Request { from: PluginId(1), id: 1 },
+            msg: 0u8,
+        }),
+        !super::ask_from(PluginId(0))(crate::envelope::Envelope {
+            seq: 5,
+            cause: Some(4),
+            route: crate::envelope::Route::Response { to: PluginId(0), id: 1 },
+            msg: 0u8,
+        }),
+{
+}
+
+/// The plugin's own Request and Cancel are counted.
+proof fn admits_counting_its_own_request_and_cancel()
+    ensures
+        super::ask_from(PluginId(0))(crate::envelope::Envelope {
+            seq: 5,
+            cause: Some(4),
+            route: crate::envelope::Route::Request { from: PluginId(0), id: 1 },
+            msg: 0u8,
+        }),
+        super::ask_from(PluginId(0))(crate::envelope::Envelope {
+            seq: 6,
+            cause: Some(4),
+            route: crate::envelope::Route::Cancel { from: PluginId(0), id: 1 },
+            msg: 0u8,
+        }),
+{
+}
+
 } // verus!

@@ -1559,7 +1559,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
             verification::holds_checked(issued_from, &e, &r),
             #[verifier::proof_note("design-basis:holds-gate-phases: a successful gated delivery applies its Hold operations in order")]
             r is Ok ==> verification::hold_effect(old(self), final(self), plugin, e.holds@),
-            #[verifier::proof_note("design-basis:fact-confirmation: a delivery adds tracking only for the Messages it enqueued, and tracks every one of them when it delivered a broadcast waiting to be confirmed")]
+            #[verifier::proof_note("design-basis:fact-confirmation: a delivery enqueues every Fact, Request and Cancel it sent, adds tracking only for the Messages it enqueued, and tracks every one of them when it delivered a broadcast waiting to be confirmed")]
             r is Ok ==> verification::tracked(old(self), final(self), cause, plugin, e.sent@),
     ))]
     #[allow(
@@ -1737,6 +1737,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
                 it.seq() == sent,
                 verification::absorbing(old(self), self, cause, plugin, sent, it.index()),
                 verification::counted(old(self), self, plugin, sent, it.index()),
+                verification::asked(old(self), self, plugin, sent, it.index()),
         ))]
         for s in e.sent {
             #[cfg(verus_only)]
@@ -1745,6 +1746,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
                 let ghost head: Self = *self;
                 assert(s == sent[n]);
                 verification::lemma_facts_sent_step(sent, n);
+                verification::lemma_asks_sent_step(plugin, sent, n);
             }
             match s {
                 Sent::Fact(m) => {
@@ -1763,6 +1765,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
                     #[cfg(verus_only)]
                     proof! {
                         verification::lemma_emitted(old(self), &pre, self, cause, plugin, tracking, sent, n, pre.next_seq);
+                        verification::lemma_asks_pushed(old(self), &pre, self, plugin, self.flows@[plugin.0 as int]@.last());
                         verification::lemma_skipped(old(self), self, cause, plugin, sent, n);
                     }
                 }
@@ -1782,6 +1785,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
                     #[cfg(verus_only)]
                     proof_decl! {
                         verification::lemma_emitted(old(self), &pre, self, cause, plugin, tracking, sent, n, seq);
+                        verification::lemma_asks_pushed(old(self), &pre, self, plugin, self.flows@[plugin.0 as int]@.last());
                         let ghost mid: Self = *self;
                     }
                     // A seq is only taken again after 2^64 Envelopes; a
@@ -1829,6 +1833,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
                     #[cfg(verus_only)]
                     proof! {
                         verification::lemma_emitted(old(self), &pre, self, cause, plugin, tracking, sent, n, pre.next_seq);
+                        verification::lemma_asks_pushed(old(self), &pre, self, plugin, self.flows@[plugin.0 as int]@.last());
                         verification::lemma_skipped(old(self), self, cause, plugin, sent, n);
                     }
                 }
@@ -1842,7 +1847,10 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
                         }
                         let _ = self.emit(plugin, Some(cause), route, msg, tracking, cause);
                         #[cfg(verus_only)]
-                        proof! { verification::lemma_emitted(old(self), &pre, self, cause, plugin, tracking, sent, n, pre.next_seq); }
+                        proof! {
+                            verification::lemma_emitted(old(self), &pre, self, cause, plugin, tracking, sent, n, pre.next_seq);
+                            verification::lemma_asks_pushed(old(self), &pre, self, plugin, self.flows@[plugin.0 as int]@.last());
+                        }
                     }
                     #[cfg(verus_only)]
                     proof! {
@@ -1866,7 +1874,10 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
                         }
                         let _ = self.emit(plugin, Some(cause), route, msg, tracking, cause);
                         #[cfg(verus_only)]
-                        proof! { verification::lemma_emitted(old(self), &pre, self, cause, plugin, tracking, sent, n, pre.next_seq); }
+                        proof! {
+                            verification::lemma_emitted(old(self), &pre, self, cause, plugin, tracking, sent, n, pre.next_seq);
+                            verification::lemma_asks_pushed(old(self), &pre, self, plugin, self.flows@[plugin.0 as int]@.last());
+                        }
                     }
                     #[cfg(verus_only)]
                     proof! {
@@ -1895,6 +1906,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
                     #[cfg(verus_only)]
                     proof! {
                         verification::lemma_emitted(old(self), &pre, self, cause, plugin, tracking, sent, n, seq);
+                        verification::lemma_asks_pushed(old(self), &pre, self, plugin, self.flows@[plugin.0 as int]@.last());
                         verification::lemma_skipped(old(self), self, cause, plugin, sent, n);
                     }
                     #[cfg(verus_only)]
@@ -1939,12 +1951,18 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
                         cause,
                     );
                     #[cfg(verus_only)]
-                    proof! { verification::lemma_emitted(old(self), &pre2, self, cause, plugin, tracking, sent, n + 1, pre2.next_seq); }
+                    proof! {
+                        verification::lemma_emitted(old(self), &pre2, self, cause, plugin, tracking, sent, n + 1, pre2.next_seq);
+                        verification::lemma_asks_pushed(old(self), &pre2, self, plugin, self.flows@[plugin.0 as int]@.last());
+                    }
                 }
             }
         }
         #[cfg(verus_only)]
-        proof! { verification::lemma_distinct(old(self), self, plugin); }
+        proof! {
+            verification::lemma_distinct(old(self), self, plugin);
+            assert(sent.subrange(0, sent.len() as int) =~= sent);
+        }
         Ok(())
     }
 

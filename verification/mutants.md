@@ -58,6 +58,11 @@ The confirmation tracking's adversarial review found these. Each edit's own proo
 | Two equal `send_then`s share one tracked Fact | allowed by the spec (found by reading it) | rejected: `roots_for`, which pairs each entry with its own place among the Facts sent |
 | `advance` pushes a delivered confirmation back unchanged | allowed by the spec (found by reading it) | rejected: `confirmations_fresh`, which tells what a step enqueued by position |
 | A step enqueues a confirmation of the delivered `seq` that nothing tracked | allowed by the spec (found by reading it) | rejected: `confirms_step` |
+| `absorb` skips enqueuing a Request while it delivers a broadcast waiting to be confirmed | verified | rejected: `entries_enqueued`, which lists the Requests and Cancels sent against those enqueued |
+| `absorb` enqueues a Request as a Cancel while it delivers a broadcast waiting to be confirmed | verified | rejected: `entries_enqueued`, which compares each one's route, id and Message, in order |
+| `absorb` gives a Cancel the wrong Request index while it delivers a broadcast waiting to be confirmed | allowed by the count alone (found by reading it) | rejected: `entries_enqueued` |
+
+Still open: an `absorb` that skips enqueuing an answer (a Response, or a stop), or the automatic `Detached` answer to a Cancel, while it delivers a broadcast waiting to be confirmed verifies, since `entries_enqueued` does not list answers. An answer is enqueued only while its Request is in the right state, which `absorb`'s checks ensure, but the proof does not carry that from the checks to the enqueuing. That belongs with the terminal-answer tranche ([request-lifecycle](../docs/design-basis/product/request-lifecycle.md)).
 
 The full mutation job was skipped. Two manual halt mutations were checked:
 

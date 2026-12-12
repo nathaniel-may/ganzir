@@ -12,6 +12,7 @@ use vstd::prelude::*;
 use super::super::{Driver, DriverSettings, Progress};
 use crate::adapter::Ecosystem;
 use crate::app::{Delivery, Emitted};
+use crate::cancel::Cancel;
 use crate::envelope::{Envelope, PluginId, Route};
 use crate::lifecycle::{ExitReason, HoldKey, Miswired, Phase, ShutdownRequested};
 use crate::plugin::{HoldOp, Sent};
@@ -429,6 +430,83 @@ pub open(in crate::driver) spec fn facts_before<E: Ecosystem, M, P>(
     ).len() as int
 }
 
+/// An entry that sends a Request or a Cancel.
+pub open spec fn ask_sent<M>() -> spec_fn(Sent<M>) -> bool {
+    |x: Sent<M>| x is Request || x is Cancel
+}
+
+/// An Envelope carrying a Request or a Cancel from `plugin`.
+pub open spec fn ask_from<M>(plugin: PluginId) -> spec_fn(Envelope<M>) -> bool {
+    |e: Envelope<M>|
+        match e.route {
+            Route::Request { from, .. } => from == plugin,
+            Route::Cancel { from, .. } => from == plugin,
+            _ => false,
+        }
+}
+
+/// The route and Message of the Envelope that a Request or Cancel entry
+/// of `plugin`'s outbox enqueues: the Request as sent, or the `Cancel` of
+/// the Request it withdraws.
+pub open(in crate::driver) spec fn ask_of<M>(plugin: PluginId) -> spec_fn(Sent<M>) -> (Route, M) {
+    |x: Sent<M>|
+        match x {
+            Sent::Request { id, msg } => (Route::Request { from: plugin, id }, msg),
+            Sent::Cancel { id, index, .. } => (
+                Route::Cancel { from: plugin, id },
+                injected::<M, Cancel>(Cancel { request: index }),
+            ),
+            _ => arbitrary(),
+        }
+}
+
+/// An Envelope's route and Message.
+pub open spec fn shape<M>() -> spec_fn(Envelope<M>) -> (Route, M) {
+    |e: Envelope<M>| (e.route, e.msg)
+}
+
+/// The routes and Messages that the Requests and Cancels among the first
+/// `k` entries of `plugin`'s outbox `sent` enqueue, in order.
+pub open(in crate::driver) spec fn asks_sent<M>(plugin: PluginId, sent: Seq<Sent<M>>, k: int) -> Seq<(Route, M)> {
+    sent.subrange(0, k).filter(ask_sent()).map_values(ask_of(plugin))
+}
+
+/// The routes and Messages of the Requests and Cancels from `plugin`
+/// added to its flow since `old`, in order.
+pub open(in crate::driver) spec fn asks_added<E: Ecosystem, M, P>(
+    old: &Driver<E, M, P>,
+    new: &Driver<E, M, P>,
+    plugin: PluginId,
+) -> Seq<(Route, M)> {
+    new.flows@[plugin.0 as int]@.subrange(
+        old.flows@[plugin.0 as int]@.len() as int,
+        new.flows@[plugin.0 as int]@.len() as int,
+    ).filter(ask_from(plugin)).map_values(shape())
+}
+
+/// Every Fact, Request and Cancel among `sent` was enqueued on `plugin`'s
+/// flow: as many Facts from `plugin` were added to it as `sent` has, and
+/// the Requests and Cancels from `plugin` added to it are those `sent`
+/// has, in order, each with its own route, id and Message. With
+/// `tracked_by`, a delivery of a broadcast waiting to be confirmed tracks
+/// each of them. Answers, and the automatic `Detached` answer to a
+/// Cancel, are not covered: that they are enqueued is not proved yet
+/// (`verification/mutants.md`).
+pub open(in crate::driver) spec fn entries_enqueued<E: Ecosystem, M, P>(
+    old: &Driver<E, M, P>,
+    new: &Driver<E, M, P>,
+    plugin: PluginId,
+    sent: Seq<Sent<M>>,
+) -> bool {
+    (plugin.0 as int) < old.flows@.len() ==> {
+        &&& facts_before(old, new, plugin, new.flows@[plugin.0 as int]@.len() as int) == facts_sent(
+            sent,
+            sent.len() as int,
+        )
+        &&& asks_added(old, new, plugin) == asks_sent(plugin, sent, sent.len() as int)
+    }
+}
+
 /// Every Fact `plugin` sent with `send_then` among `sent` was enqueued on
 /// its flow, as a Fact from it, in its own place among the Facts the
 /// entries sent (`facts_before`, `facts_sent`), and is tracked as a broadcast with the
@@ -492,8 +570,9 @@ pub open(in crate::driver) spec fn distinct_seqs<E: Ecosystem, M, P>(
 /// delivery of `cause` does: the flows only grow, with Envelopes of
 /// distinct `seq`s (`distinct_seqs`), the tracking changes as
 /// `confirmation::tracked_by` says for the `seq`s of the Envelopes
-/// enqueued, and each Fact sent with `send_then` is tracked with the
-/// confirmation it named (`roots_for`).
+/// enqueued, each Fact sent with `send_then` is tracked with the
+/// confirmation it named (`roots_for`), and every Fact, Request and Cancel
+/// sent is enqueued (`entries_enqueued`).
 pub open(in crate::driver) spec fn tracked<E: Ecosystem, M, P>(
     old: &Driver<E, M, P>,
     new: &Driver<E, M, P>,
@@ -506,6 +585,7 @@ pub open(in crate::driver) spec fn tracked<E: Ecosystem, M, P>(
     &&& no_confirmations(old, new)
     &&& confirmation::tracked_by(cf(old), cf(new), cause, plugin, added(old, new))
     &&& roots_for(old, new, plugin, sent)
+    &&& entries_enqueued(old, new, plugin, sent)
 }
 
 /// No Envelope added to a flow since `old` is a confirmation: only

@@ -1653,6 +1653,7 @@ pub(in crate::driver) proof fn lemma_absorbing_start<E: Ecosystem, M, P>(
     ensures
         absorbing(old, d, cause, plugin, sent, 0),
         counted(old, d, plugin, sent, 0),
+        asked(old, d, plugin, sent, 0),
 {
     assert(cf(d) == cf(old));
     assert forall|i: int| 0 <= i < old.flows@.len() implies #[trigger] d.flows@[i]@.len()
@@ -1667,6 +1668,8 @@ pub(in crate::driver) proof fn lemma_absorbing_start<E: Ecosystem, M, P>(
     if (plugin.0 as int) < old.flows@.len() {
         let l = old.flows@[plugin.0 as int]@.len() as int;
         assert(d.flows@[plugin.0 as int]@.subrange(l, l) =~= Seq::<Envelope<M>>::empty());
+        assert(Seq::<Envelope<M>>::empty().filter(ask_from(plugin)).map_values(shape()) =~= Seq::<(Route, M)>::empty());
+        assert(Seq::<Sent<M>>::empty().filter(ask_sent()).map_values(ask_of(plugin)) =~= Seq::<(Route, M)>::empty());
     }
 }
 
@@ -2524,6 +2527,87 @@ pub open(in crate::driver) spec fn counted_step<E: Ecosystem, M, P>(
     } else {
         0int
     })
+}
+
+/// `absorb`'s record of the Requests and Cancels it has enqueued: those
+/// the first `n` entries of `sent` send, in order.
+pub open(in crate::driver) spec fn asked<E: Ecosystem, M, P>(
+    old: &Driver<E, M, P>,
+    new: &Driver<E, M, P>,
+    plugin: PluginId,
+    sent: Seq<Sent<M>>,
+    n: int,
+) -> bool {
+    (plugin.0 as int) < old.flows@.len() ==> asks_added(old, new, plugin) == asks_sent(plugin, sent, n)
+}
+
+/// A filter of a sequence with one more element at its back.
+pub(in crate::driver) proof fn lemma_filter_push<A>(s: Seq<A>, x: A, pred: spec_fn(A) -> bool)
+    ensures
+        s.push(x).filter(pred) == if pred(x) {
+            s.filter(pred).push(x)
+        } else {
+            s.filter(pred)
+        },
+{
+    reveal(Seq::filter);
+    assert(s.push(x).drop_last() =~= s);
+}
+
+/// Entry `n` adds its route and Message to `asks_sent` if it sends a
+/// Request or a Cancel.
+pub(in crate::driver) proof fn lemma_asks_sent_step<M>(plugin: PluginId, sent: Seq<Sent<M>>, n: int)
+    requires
+        0 <= n < sent.len(),
+    ensures
+        asks_sent(plugin, sent, n + 1) == if ask_sent()(sent[n]) {
+            asks_sent(plugin, sent, n).push(ask_of(plugin)(sent[n]))
+        } else {
+            asks_sent(plugin, sent, n)
+        },
+        asks_sent(plugin, sent, 0) == Seq::<(Route, M)>::empty(),
+        sent.subrange(0, sent.len() as int) == sent,
+{
+    assert(sent.subrange(0, n + 1) =~= sent.subrange(0, n).push(sent[n]));
+    lemma_filter_push(sent.subrange(0, n), sent[n], ask_sent());
+    let f = sent.subrange(0, n).filter(ask_sent());
+    assert(f.push(sent[n]).map_values(ask_of(plugin)) =~= f.map_values(ask_of(plugin)).push(ask_of(plugin)(sent[n])));
+    assert(sent.subrange(0, 0) =~= Seq::<Sent<M>>::empty());
+    assert(sent.subrange(0, sent.len() as int) =~= sent);
+    reveal(Seq::filter);
+    assert(Seq::<Sent<M>>::empty().filter(ask_sent()).map_values(ask_of(plugin)) =~= Seq::<(Route, M)>::empty());
+}
+
+/// One Envelope put at the back of `plugin`'s flow, from `pre` to `post`,
+/// adds its route and Message to `asks_added` if it is a Request or Cancel
+/// from `plugin`.
+pub(in crate::driver) proof fn lemma_asks_pushed<E: Ecosystem, M, P>(
+    old: &Driver<E, M, P>,
+    pre: &Driver<E, M, P>,
+    post: &Driver<E, M, P>,
+    plugin: PluginId,
+    env: Envelope<M>,
+)
+    requires
+        flows_extended(old, pre),
+        (plugin.0 as int) < pre.flows@.len() ==> post.flows@[plugin.0 as int]@ == pre.flows@[plugin.0 as int]@.push(env),
+    ensures
+        (plugin.0 as int) < old.flows@.len() ==> asks_added(old, post, plugin) == if ask_from(plugin)(env) {
+            asks_added(old, pre, plugin).push(shape()(env))
+        } else {
+            asks_added(old, pre, plugin)
+        },
+{
+    let p = plugin.0 as int;
+    if 0 <= p < old.flows@.len() {
+        let l = old.flows@[p]@.len() as int;
+        assert(pre.flows@[p]@.len() >= l);
+        let a = pre.flows@[p]@.subrange(l, pre.flows@[p]@.len() as int);
+        assert(post.flows@[p]@.subrange(l, post.flows@[p]@.len() as int) =~= a.push(env));
+        lemma_filter_push(a, env, ask_from(plugin));
+        let f = a.filter(ask_from(plugin));
+        assert(f.push(env).map_values(shape()) =~= f.map_values(shape()).push(shape()(env)));
+    }
 }
 
 /// Entry `n` counts toward `facts_sent` if it sends a Fact.
