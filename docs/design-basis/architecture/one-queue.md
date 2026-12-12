@@ -29,6 +29,8 @@ Every Message travels on one route, which a Witness sees on its Envelope:
 | `Outcome` | the plugin whose adapter reported it | that plugin alone |
 | `Confirmation` | the plugin that sent the confirmed Fact | that plugin alone, once the Fact and everything its handlers sent while handling it are [delivered](../product/fact-confirmation.md) |
 
+Rust requires Request and Response implementations to agree with their `Message::Paired` types. Preflight checks the static Message tables for equal lengths and reciprocal Request/Response pairs. The runtime still obtains each value’s index from the application’s `Messages` implementation.
+
 Preflight checks handler counts, duplicate inputs, Outcome wiring and whether an App meets its plugins' declared ordering levels. [Plugin checks](../product/plugin-preflight.md) also run during Preflight. The driver reports mistakes that require delivery to detect as `ExitReason::Miswired`.
 
 ## Scope

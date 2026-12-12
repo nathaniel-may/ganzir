@@ -111,7 +111,29 @@ impl Outcome for Infallible {}
 /// Response goes back only to the requester.
 ///
 /// Implement it with `ganzir_macros::request!`.
-pub trait Request: Message {
+///
+/// A handwritten Request must name its Response in both associated types.
+///
+/// ```compile_fail,E0271
+/// use ganzir::{Kind, Message, Request, Response, Starting};
+/// #[derive(Debug, Clone, Eq, PartialEq)]
+/// struct Ping;
+/// #[derive(Debug, Clone, Eq, PartialEq)]
+/// struct Pong;
+/// impl Message for Ping {
+///     const NAME: &'static str = "Ping";
+///     const KIND: Kind = Kind::Request;
+///     type Paired = Starting; // Must be Pong.
+/// }
+/// impl Message for Pong {
+///     const NAME: &'static str = "Pong";
+///     const KIND: Kind = Kind::Response;
+///     type Paired = Ping;
+/// }
+/// impl Request for Ping { type Response = Pong; }
+/// impl Response for Pong { type Request = Ping; }
+/// ```
+pub trait Request: Message<Paired = <Self as Request>::Response> {
     /// The one Response type that answers this Request.
     type Response: Response<Request = Self>;
 }
@@ -121,7 +143,9 @@ pub trait Request: Message {
 ///
 /// Its handler receives the [`RequestId`](crate::RequestId) of the Request
 /// it answers. Implement it with `ganzir_macros::request!`.
-pub trait Response: Message {
+/// A handwritten Response must name the same Request in `Message::Paired`
+/// and `Response::Request`.
+pub trait Response: Message<Paired = <Self as Response>::Request> {
     /// The one Request type this answers.
     type Request: Request<Response = Self>;
 }

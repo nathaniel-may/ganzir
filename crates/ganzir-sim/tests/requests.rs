@@ -1294,6 +1294,26 @@ fn a_response_wired_as_a_plain_input_fails_preflight_naming_answer() {
 }
 
 #[test]
+fn preflight_rejects_a_request_table_with_a_one_way_pair() {
+    // The enum derives its table from Message::Paired. Pong points back to
+    // Ping, so the second entry pointing at Pong cannot be a Request pair.
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    struct Other;
+    impl ganzir::Message for Other {
+        const NAME: &'static str = "Other";
+        const KIND: ganzir::Kind = ganzir::Kind::Request;
+        type Paired = Pong;
+    }
+    ganzir_macros::messages! { enum Invalid { Ping(Ping), Pong(Pong), Other(Other) } }
+    let report = App::<Sim, Invalid>::builder()
+        .build()
+        .expect_err("one-way pair");
+    assert!(matches!(report.errors.as_slice(),
+        [PreflightError::InvalidMessageTable { reason }] if reason.contains("Other")
+    ));
+}
+
+#[test]
 fn an_answer_handler_registers_as_sending_its_request() {
     // A requester with an `Answer<'_, Job>` handler and no provider: Preflight
     // takes it to send Job, which nobody handles.

@@ -29,7 +29,7 @@ use crate::roster::PluginLabel;
 /// problems through [`LogicDefinition::check`](crate::LogicDefinition::check).
 ///
 /// Built-in checks accept any plugin name, including duplicates. Plugins can
-/// apply their own naming rules through their checks. Every error names its
+/// apply their own naming rules through their checks. Plugin wiring errors name their
 /// plugins by [`PluginLabel`], whose position tells same-named plugins apart.
 /// Built-in wiring diagnostics name Messages by [`Message::NAME`](crate::Message::NAME).
 ///
@@ -85,6 +85,11 @@ use crate::roster::PluginLabel;
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum PreflightError {
+    /// The static variant tables of the application's [`Messages`] enum disagree.
+    InvalidMessageTable {
+        /// Which table lengths or variant pairing need correction.
+        reason: String,
+    },
     /// A Request is sent but no plugin handles it. A plugin that wires a
     /// handler for a Response is taken to send its Request.
     MissingRequestHandler {
@@ -299,6 +304,7 @@ impl fmt::Display for PreflightError {
             ResponseWithoutId, UnhandledOutcome, WiredTwice,
         };
         match self {
+            Self::InvalidMessageTable { reason } => f.write_str(reason),
             Self::Rejected { plugin, reason } => write!(f, "`{plugin}`: {reason}"),
             Self::KernelConfirmation {
                 plugin,
@@ -388,6 +394,42 @@ pub(crate) struct Routes {
     pub(crate) cancels: alloc::collections::BTreeSet<usize>,
 }
 
+/// Validate the static tables even for variants that no plugin wires.
+fn check_message_table(
+    names: &[&str],
+    kinds: &[Kind],
+    paired: &[usize],
+    errors: &mut Vec<PreflightError>,
+) {
+    if names.len() != kinds.len() || paired.len() != kinds.len() {
+        errors.push(PreflightError::InvalidMessageTable {
+            reason: alloc::format!(
+                "Messages::NAMES, KINDS and PAIRED must have one entry per variant (found {}, {} and {})",
+                names.len(), kinds.len(), paired.len()
+            ),
+        });
+        return;
+    }
+    for (index, ((name, kind), &partner)) in names.iter().zip(kinds).zip(paired).enumerate() {
+        let valid = match kind {
+            Kind::Request => {
+                kinds.get(partner) == Some(&Kind::Response) && paired.get(partner) == Some(&index)
+            }
+            Kind::Response => {
+                kinds.get(partner) == Some(&Kind::Request) && paired.get(partner) == Some(&index)
+            }
+            Kind::Fact | Kind::Outcome => partner == index,
+        };
+        if !valid {
+            errors.push(PreflightError::InvalidMessageTable {
+                reason: alloc::format!(
+                    "invalid Messages::PAIRED entry for {kind:?} `{name}` at index {index} (points to {partner}). Requests and Responses must point to each other. Facts and Outcomes must point to themselves"
+                ),
+            });
+        }
+    }
+}
+
 #[allow(
     clippy::too_many_lines,
     reason = "Keep route construction and its ordered wiring diagnostics in one pass"
@@ -407,6 +449,7 @@ pub(crate) fn preflight<M: Messages>(
     let mut handlers: BTreeMap<usize, Vec<(PluginId, PluginLabel)>> = BTreeMap::new();
     let mut senders: BTreeMap<usize, Vec<PluginLabel>> = BTreeMap::new();
     let mut errors = Vec::new();
+    check_message_table(M::NAMES, M::KINDS, M::PAIRED, &mut errors);
 
     for (i, d) in decls.iter().enumerate() {
         let id = PluginId(i);
@@ -469,9 +512,7 @@ pub(crate) fn preflight<M: Messages>(
         for &r in &d.requests {
             handlers.entry(r).or_default().push((id, plugin()));
         }
-        // Handling a Response means sending its Request. A Response type
-        // implements `Message` once, so it is paired with exactly one Request
-        // (a second pairing is a conflicting impl), which is its `PAIRED`.
+        // Handling a Response means sending the Request paired with it in the table.
         for &resp in &d.responses {
             if let Some(&r) = M::PAIRED.get(resp) {
                 senders.entry(r).or_default().push(plugin());
@@ -531,5 +572,29 @@ pub(crate) fn preflight<M: Messages>(
         Ok(routes)
     } else {
         Err(PreflightReport { errors })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_malformed_message_tables() {
+        for (names, kinds, paired) in [
+            (&["A"][..], &[Kind::Fact][..], &[][..]),
+            (&[][..], &[Kind::Fact], &[0][..]),
+            (&["A"], &[Kind::Request], &[usize::MAX]),
+            (&["A", "B"], &[Kind::Request, Kind::Request], &[1, 0]),
+            (&["A", "B"], &[Kind::Response, Kind::Response], &[1, 0]),
+            (&["A", "B"], &[Kind::Fact, Kind::Outcome], &[1, 0]),
+        ] {
+            let mut errors = Vec::new();
+            check_message_table(names, kinds, paired, &mut errors);
+            assert!(matches!(
+                errors.first(),
+                Some(PreflightError::InvalidMessageTable { .. })
+            ));
+        }
     }
 }
