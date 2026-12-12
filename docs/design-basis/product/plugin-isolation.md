@@ -6,7 +6,7 @@ evidence:
   - claim: messages-only
     tier: compiler
     at: crates/ganzir/src/plugin.rs::Out
-    asserts: "A handler's only way to affect another plugin is what it puts in its Out: Messages, answers to the Requests it was sent, Holds, and Commands to its own adapter."
+    asserts: "A handler affects another plugin only through what it puts in its Out: Messages, and answers to the Requests it was sent. Its Holds go to the kernel and its Commands to its own adapter."
   - claim: tested-alone
     tier: test
     at: crates/ganzir-test/tests/seed.rs
@@ -17,7 +17,7 @@ evidence:
 
 ## Scope
 
-Covers how one plugin's logic can affect another's, inside one instance. What runs the instance, and services outside the application, are outside it.
+Covers how one plugin's logic can affect another's, inside one instance. Outside it: what runs the instance; services outside the application; and the kernel's own effects on every plugin, direct or indirect, such as a phase that a Hold keeps open ([holds-gate-phases](holds-gate-phases.md)).
 
 ## Decision
 
@@ -28,7 +28,6 @@ This is what makes local reasoning hold: a plugin's outcome depends only on the 
 ## Not promised
 
 - The consistency of state shared outside the application. That is between the plugins and the service holding it.
-- Anything about wall-clock timing.
 
 ## Stability
 
@@ -48,9 +47,10 @@ Can a plugin change what another plugin's logic receives, other than through Mes
 - Pass — A thread-pool provider queues or refuses a session's work when it's busy.
 - Pass — Two plugins keep shared state in a GitHub repository, each through its own adapter.
 - Pass — A plugin handles its own inbox in any order it likes.
+- Pass — A plugin holds `Stopping` until its last Command runs, so every plugin receives `Stopping` later. The kernel applies the Hold alike to every plugin.
 - Fail — A plugin restarts or pauses another, or asks the kernel to slow it.
 
 ## Evidence
 
-- **Messages only** (compiler). A handler's only way to affect another plugin is what it puts in its Out: Messages, answers to the Requests it was sent, Holds, and Commands to its own adapter. [Source](../../../crates/ganzir/src/plugin.rs)
+- **Messages only** (compiler). A handler affects another plugin only through what it puts in its Out: Messages, and answers to the Requests it was sent. Its Holds go to the kernel and its Commands to its own adapter. [Source](../../../crates/ganzir/src/plugin.rs)
 - **Tested alone** (test). A plugin's handlers are driven alone through the test kit, with no application around them. [Source](../../../crates/ganzir-test/tests/seed.rs)
