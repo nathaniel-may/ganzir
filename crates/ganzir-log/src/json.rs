@@ -8,7 +8,7 @@ use crate::digest::Digests;
 use crate::head::Head;
 use crate::scalar::{self, Float};
 use crate::time::write_time;
-use crate::value::{Key, Name, Payload, Value, rid_rule};
+use crate::value::{Name, Payload, Value, rid_rule};
 
 /// The object up to `msg`, left open: everything but `msg` and the closing
 /// brace.
@@ -140,25 +140,12 @@ impl Msg<'_, '_, '_> {
                         self.out.push(',');
                     }
                     first = false;
-                    json_key(self.out, key);
+                    scalar::json_str(self.out, key);
                     self.out.push(':');
                     self.value(value);
                 }
                 self.out.push('}');
             }
-        }
-    }
-}
-
-fn json_key(out: &mut String, key: &Key) {
-    match key {
-        Key::Str(s) => scalar::json_str(out, s),
-        Key::Bool(b) => out.push_str(if *b { "\"true\"" } else { "\"false\"" }),
-        Key::Int(n) => {
-            let _ = write!(out, "\"{n}\"");
-        }
-        Key::UInt(n) => {
-            let _ = write!(out, "\"{n}\"");
         }
     }
 }

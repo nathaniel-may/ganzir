@@ -64,8 +64,8 @@ pub(crate) fn text_str(out: &mut String, s: &str) {
 }
 
 /// Writes a string path segment: bare by rule 5 without `.`, which
-/// separates segments, unless it reads as another kind of key (an integer,
-/// `true` or `false`); JSON-quoted otherwise.
+/// separates segments, unless it reads as an integer, `true` or `false`,
+/// which a bare segment would be taken for; JSON-quoted otherwise.
 pub(crate) fn segment(out: &mut String, s: &str) {
     let reads_as_key =
         matches!(s, "true" | "false") || s.parse::<i128>().is_ok() || s.parse::<u128>().is_ok();

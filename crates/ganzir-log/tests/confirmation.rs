@@ -114,7 +114,7 @@ fn of_comes_before_took_when_a_head_sets_both() {
         took_ms: Some(5),
         ..Head::new(0, Level::Info, Kind::Log)
     };
-    let payload = Payload::adapter_line("both", Vec::new());
+    let payload = Payload::adapter_line("both", alloc::collections::BTreeMap::new());
     let line = render(Format::Text, &head, &payload, None).line;
     let of = line.find(" of=3").expect("of in the tail");
     let took = line.find(" took=5ms").expect("took in the tail");

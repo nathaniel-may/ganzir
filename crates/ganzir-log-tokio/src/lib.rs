@@ -29,7 +29,7 @@ mod layer;
 mod levels;
 mod output;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs::OpenOptions;
 use std::io::{self, Write};
 use std::sync::{Arc, Mutex};
@@ -88,7 +88,7 @@ pub fn install(config: &LogConfig) -> Result<Logging, InstallError> {
         let output = &logging.routing.default;
         if output.enabled(Level::Warn) {
             let head = Head::new(output.now_ms(), Level::Warn, Kind::Log);
-            output.write(&head, &Payload::adapter_line(MESSAGE, Vec::new()));
+            output.write(&head, &Payload::adapter_line(MESSAGE, BTreeMap::new()));
         } else {
             let _ = writeln!(io::stderr().lock(), "WARN {MESSAGE}");
         }

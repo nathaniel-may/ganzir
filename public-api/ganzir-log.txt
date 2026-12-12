@@ -1,5 +1,6 @@
 pub mod ganzir_log
 #[non_exhaustive] pub enum ganzir_log::Error
+pub ganzir_log::Error::DuplicateField(alloc::string::String)
 pub ganzir_log::Error::MapKey
 pub ganzir_log::Error::Reply
 pub ganzir_log::Error::Serialize(alloc::string::String)
@@ -11,13 +12,6 @@ pub fn ganzir_log::Error::custom<T: core::fmt::Display>(T) -> Self
 pub enum ganzir_log::Format
 pub ganzir_log::Format::Json
 pub ganzir_log::Format::Text
-pub enum ganzir_log::Key
-pub ganzir_log::Key::Bool(bool)
-pub ganzir_log::Key::Int(i128)
-pub ganzir_log::Key::Str(alloc::borrow::Cow<'static, str>)
-pub ganzir_log::Key::UInt(u128)
-impl core::convert::From<&'static str> for ganzir_log::Key
-pub fn ganzir_log::Key::from(&'static str) -> Self
 pub enum ganzir_log::Kind
 pub ganzir_log::Kind::Cancel
 pub ganzir_log::Kind::Command
@@ -59,7 +53,7 @@ pub ganzir_log::Value::F32(f32)
 pub ganzir_log::Value::F64(f64)
 pub ganzir_log::Value::Int(i128)
 pub ganzir_log::Value::List(alloc::vec::Vec<ganzir_log::Value>)
-pub ganzir_log::Value::Map(alloc::vec::Vec<(ganzir_log::Key, ganzir_log::Value)>)
+pub ganzir_log::Value::Map(alloc::collections::btree::map::BTreeMap<alloc::string::String, ganzir_log::Value>)
 pub ganzir_log::Value::None
 pub ganzir_log::Value::Quoted(alloc::string::String)
 pub ganzir_log::Value::Reply(u64)
@@ -141,7 +135,7 @@ impl<M: ganzir::message::Messages + serde_core::ser::Serialize, S: ganzir_log::S
 pub fn ganzir_log::LogWitness<M, S>::run_started(&mut self, &ganzir_run::RunStart<'_>)
 pub struct ganzir_log::Payload
 impl ganzir_log::Payload
-pub fn ganzir_log::Payload::adapter_line(impl core::convert::Into<alloc::string::String>, alloc::vec::Vec<(ganzir_log::Key, ganzir_log::Value)>) -> Self
+pub fn ganzir_log::Payload::adapter_line(impl core::convert::Into<alloc::string::String>, alloc::collections::btree::map::BTreeMap<alloc::string::String, ganzir_log::Value>) -> Self
 pub fn ganzir_log::Payload::body(&self) -> &ganzir_log::Value
 pub fn ganzir_log::Payload::from_serialize<T: serde_core::ser::Serialize + ?core::marker::Sized>(&T) -> core::result::Result<Self, ganzir_log::Error>
 pub fn ganzir_log::Payload::name(&self) -> &ganzir_log::Name

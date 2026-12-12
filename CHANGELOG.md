@@ -15,14 +15,20 @@ Released as the Git tag `v0.4.0` of <https://github.com/nathaniel-may/ganzir>. I
 
 - **`Route` has a `Confirmation { to, of }` variant.** `Route` is not `#[non_exhaustive]`, so a Witness that matches on it exhaustively no longer compiles until it handles the new variant.
 - **`SimRun`, `TokioRun` and `Driver` are `#[must_use]`.** Code that drops one without reading it now gets an `unused_must_use` warning, which fails a build that denies warnings.
-- **`ganzir-log` writes log format 2.** `Kind` has a `Confirmation` variant, `Head` has an `of` field, and the run line says `log-format=2`. A reader of format 1 sees the new glyph `✓`, the `of` key in JSON, and `of=<seq>` at the start of a confirmation's text tail.
+- **`ganzir-log` writes log format 2.** The run line reads `log-format=2`. Two changes make up the format:
+  - A payload object's field names are strings, and each name identifies one value. Payload fields render in their names' lexical order in both text and JSON, where 0.3.0 kept the order they were supplied in. The fixed head keeps its defined order. In text, every field name follows the string path-segment quoting rule, so a name that reads as an integer or a bool is quoted: the integer key `1` renders as `"1"`, where 0.3.0 wrote a bare `1`.
+  - A confirmation has its own kind, `confirmation`, and glyph, `✓`, and links the Fact it confirms: `Kind` has a `Confirmation` variant, `Head` has an `of` field, JSON has an `of` key, and the text tail starts with `of=<seq>`.
+- **`Value::Map` holds a `BTreeMap<String, Value>`.** The `Key` type is removed. A supported Serde map key becomes its string form when the payload is built, as `serde_json` writes it: integers, bools and chars become their text, so the integer `1` and the string `"1"` are the same name. `Payload::from_serialize` fails with the new `Error::DuplicateField(name)` when two keys of one map, or two fields of one struct after `rename` or `flatten`, share a name. `Error::MapKey` still means a map key of an unsupported type. `Payload::adapter_line` takes a `BTreeMap<String, Value>` instead of a `Vec`.
+- **`ganzir-log-tokio` writes a repeated tracing field once.** An event such as `info!(a = 1, a = 3)`, which 0.3.0 wrote as `a=1 a=3`, renders one `a` with the last value recorded. A repeated `message` follows the same rule.
 
 ### Upgrade from v0.3.0
 
 1. Update all Ganzir Git dependency pins to `v0.4.0`.
 2. In a Witness that matches `Route` exhaustively, add an arm for `Route::Confirmation { to, of }`. `to` is the plugin that sent the confirmed Fact, and `of` is that Fact's `seq`.
 3. Read or explicitly discard each `SimRun`, `TokioRun` and `Driver`. A test that checks only its recorder writes `let _ = run(app, config, &mut rec);`.
-4. If you build a `ganzir_log::Head` with a struct literal, end it with `..Head::new(time_ms, level, kind)`, or set `of: None`. Add a `Kind::Confirmation` arm to an exhaustive match on `Kind`. A tool that parses the log reads `log-format=2`.
+4. Update any log reader that checks `log-format` to accept `2`. A reader that matched payload fields by position must match them by name, since fields now come in lexical order. In text, read a quoted field name such as `"1"` as the name `1`. Expect the `confirmation` kind, the `✓` glyph and the `of` link.
+5. If you build a `ganzir_log::Head` with a struct literal, end it with `..Head::new(time_ms, level, kind)`, or set `of: None`. Add a `Kind::Confirmation` arm to an exhaustive match on `Kind`.
+6. Build a payload's fields as a `BTreeMap<String, Value>`: replace `vec![(Key::from("port"), value)]` with `BTreeMap::from([("port".into(), value)])`, and a `Key::Int`, `Key::UInt` or `Key::Bool` key with its string form, such as `"1".into()`. Pass the map to `Payload::adapter_line` or wrap it in `Value::Map`.
 
 ### Added
 
