@@ -43,6 +43,7 @@ fn glyphs_by_code_point() {
         (Kind::Command, 0x2193, "command"),
         (Kind::Outcome, 0x2191, "outcome"),
         (Kind::Fact, 0x2022, "fact"),
+        (Kind::Confirmation, 0x2713, "confirmation"),
         (Kind::Log, 0x00B6, "log"),
     ];
     for (kind, code_point, word) in glyphs {
@@ -790,11 +791,11 @@ fn run_line_in_both_outputs() {
     let instance = InstanceId::from_seed(7);
     assert_eq!(
         run_line(Format::Text, T, instance),
-        r#"2026-11-22T06:10:37.882Z I - - - ¶ "run" - instance=d6bcf3ad-e774-46a0-aef8-1cf1a3f73610 log-format=1"#
+        r#"2026-11-22T06:10:37.882Z I - - - ¶ "run" - instance=d6bcf3ad-e774-46a0-aef8-1cf1a3f73610 log-format=2"#
     );
     assert_eq!(
         run_line(Format::Json, T, instance),
-        r#"{"ts":"2026-11-22T06:10:37.882Z","level":"info","kind":"log","name":"run","instance":"d6bcf3ad-e774-46a0-aef8-1cf1a3f73610","msg":{"instance":"d6bcf3ad-e774-46a0-aef8-1cf1a3f73610","log-format":1}}"#
+        r#"{"ts":"2026-11-22T06:10:37.882Z","level":"info","kind":"log","name":"run","instance":"d6bcf3ad-e774-46a0-aef8-1cf1a3f73610","msg":{"instance":"d6bcf3ad-e774-46a0-aef8-1cf1a3f73610","log-format":2}}"#
     );
 }
 

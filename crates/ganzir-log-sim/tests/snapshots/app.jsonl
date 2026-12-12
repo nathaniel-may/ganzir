@@ -1,4 +1,4 @@
-{"ts":"1970-01-01T00:00:00.000Z","level":"info","kind":"log","name":"run","instance":"d6bcf3ad-e774-46a0-aef8-1cf1a3f73610","msg":{"instance":"d6bcf3ad-e774-46a0-aef8-1cf1a3f73610","log-format":1}}
+{"ts":"1970-01-01T00:00:00.000Z","level":"info","kind":"log","name":"run","instance":"d6bcf3ad-e774-46a0-aef8-1cf1a3f73610","msg":{"instance":"d6bcf3ad-e774-46a0-aef8-1cf1a3f73610","log-format":2}}
 {"ts":"1970-01-01T00:00:00.001Z","level":"info","kind":"log","name":"roster","instance":"d6bcf3ad-e774-46a0-aef8-1cf1a3f73610","msg":{"plugins":["0:time","1:signal","2:config","3:requester","4:probe","5:probe"]}}
 {"ts":"1970-01-01T00:00:00.002Z","level":"info","seq":0,"kind":"fact","name":"Starting","instance":"d6bcf3ad-e774-46a0-aef8-1cf1a3f73610"}
 {"ts":"1970-01-01T00:00:00.003Z","level":"debug","cause":0,"plugin":"0:time","kind":"command","name":"ReadClock","instance":"d6bcf3ad-e774-46a0-aef8-1cf1a3f73610"}

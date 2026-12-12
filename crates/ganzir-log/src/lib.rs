@@ -18,7 +18,7 @@
 //!
 //! A record is a [`Head`] plus a [`Payload`]. The head holds what the
 //! runtime knows about a delivery: the time, the level, `seq`, `cause`, the
-//! plugin, the [`Kind`], the RID, `took` and the instance id. The payload is
+//! plugin, the [`Kind`], the RID, `of`, `took` and the instance id. The payload is
 //! the Message, Command or adapter line itself, built from any
 //! [`serde::Serialize`] value with [`Payload::from_serialize`], or from an
 //! adapter line's text and fields with [`Payload::adapter_line`].

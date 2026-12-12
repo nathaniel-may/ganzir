@@ -66,7 +66,7 @@ TIME LEVEL SEQ CAUSE PLUGIN GLYPH NAME RID
 - `PLUGIN` is `<order>:<name>`, such as `3:demo`, or `-` for the kernel's flow. The order keeps duplicate names distinct ([plugin names](../../../../../docs/design-basis/product/plugin-names.md)). A name that isn't bare by the string rule below is JSON-quoted after the colon: `3:"my plugin"`.
 - `NAME` is the innermost variant reached through the wrappers (below), or `-`. An adapter line's NAME is its message text, JSON-quoted.
 - `RID` is the Request's number, `r22`.
-- `GLYPH` is one of eight:
+- `GLYPH` is one of nine:
 
   | Glyph | Kind |
   |---|---|
@@ -77,6 +77,7 @@ TIME LEVEL SEQ CAUSE PLUGIN GLYPH NAME RID
   | `↓` | Command (logic to its adapter) |
   | `↑` | Outcome (adapter back to its logic) |
   | `•` | Fact |
+  | `✓` (U+2713) | Confirmation ([fact-confirmation](../../../../../docs/design-basis/product/fact-confirmation.md)) |
   | `¶` | Adapter line, and the log's own lines |
 
 **Text identifies the instance in the run line.** JSON includes the instance id in each instance record. Give each instance its own text destination or use JSON to distinguish instances sharing a destination.
@@ -107,7 +108,7 @@ The tail represents the normalized payload as `key=value` pairs separated by sin
 3. `Ok` and `Some` are transparent. `None` and `()` are left out. `Err(e)` becomes the segment `err`: `<path>.err="…"`, or `<path>.err.<field>=…` when `e` has fields.
 4. A list of scalars is `[a,b]`, and `[]` when empty. Any other list or tuple takes index segments (`items.0.key=…`). An absent element in a list is `-`, so the other elements keep their indices.
 5. A string is bare if it matches `[A-Za-z0-9_.:/@+-]+`, and JSON-quoted otherwise, so every line stays one line. The empty string is `""`.
-6. Integers stay raw. The one computed field is `took=<n>ms` on a Response, a Cancellation included, and it comes first in the tail.
+6. Integers stay raw. The computed fields come first in the tail: `of=<seq>` on a confirmation, naming the Fact it confirms, and `took=<n>ms` on a Response, a Cancellation included.
 
 Beyond those:
 
@@ -129,17 +130,17 @@ A `Result` is recognised by serde's own shape: a newtype variant named `Ok` or `
 
 A destination whose threshold admits info receives two startup lines of kind `log`, in the following order.
 
-- The run line has NAME `"run"` and the tail `instance=<uuid> log-format=1`.
+- The run line has NAME `"run"` and the tail `instance=<uuid> log-format=2`.
 - The roster line has NAME `"roster"` and the tail `plugins=[0:time,1:demo,…]`. Plugins appear by order and name, never by type path.
 
 ### JSON
 
-The keys are `ts level seq cause plugin kind name rid took_ms instance msg`, in that order.
+The keys are `ts level seq cause plugin kind name rid of took_ms instance msg`, in that order.
 
 - `ts` is the same string as `TIME`.
 - `level` is a word (`debug`), and so is `kind` (`command`).
 - `plugin` is `<order>:<name>` with the raw name, such as `"3:my plugin"`. The name is quoted only in text, where the head is split on spaces. A JSON string is already delimited, and the order is the digits before the first `:`, so the raw name is unambiguous. The roster line's `plugins` list uses the same form.
-- `seq`, `cause`, `rid` and `took_ms` are numbers.
+- `seq`, `cause`, `rid`, `of` and `took_ms` are numbers. `of` is the `seq` of the Fact a confirmation confirms, and `cause` is the last delivery it waited for.
 - `instance` is the UUID in hyphenated form for records associated with an instance. Events outside an instance omit this key.
 - `msg` is a nested object built by the tail's rules: newtypes unwrap, data variants become keys (`{"when":{"After":60000}}`), `Ok` and `Some` are transparent, `None` and `()` are left out, and `Err` becomes `"err"`.
 - JSON follows the same NAME, RID and `digest-over` rules as text.
@@ -151,7 +152,7 @@ An adapter line's `name` holds its message text, and its `msg` holds its fields.
 
 ### Defaults and versioning
 
-The defaults are text on stdout and JSON in a file. `--json` on `main`'s command line switches stdout to JSON (`format_from_args`). `log-format=1` versions the format. Any change to the text head, the glyphs, the tail rules or the JSON shape bumps it.
+The defaults are text on stdout and JSON in a file. `--json` on `main`'s command line switches stdout to JSON (`format_from_args`). `log-format=2` versions the format. Format 2 added the confirmation glyph and `of`. Any change to the text head, the glyphs, the tail rules or the JSON shape bumps it.
 
 ### Cancel and Late lines
 
@@ -198,11 +199,11 @@ the lint reasons cite the tracing issues. The log ignores the value of
 
 ## Stability
 
-Format 1 fixes the text head, glyphs, tail rules and JSON shape described here. A change to those rules requires a new format version. The tracing implementation and sink internals may change.
+Format 2 fixes the text head, glyphs, tail rules and JSON shape described here. A change to those rules requires a new format version. The tracing implementation and sink internals may change.
 
 ## Test
 
-Do the full line snapshots and generated payload checks still match format 1? A shape change without a format bump, a Debug fallback, or ambiguous RID extraction fails.
+Do the full line snapshots and generated payload checks still match format 2? A shape change without a format bump, a Debug fallback, or ambiguous RID extraction fails.
 
 ## Cases
 

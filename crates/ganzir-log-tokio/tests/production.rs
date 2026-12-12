@@ -187,7 +187,7 @@ fn file_stdout_digests_and_spawned_events() {
     let stdout = String::from_utf8(output.stdout).expect("stdout");
     assert!(stdout.contains("0:probe ¶ \"spawned\""));
     assert!(stdout.contains("¶ \"digest\""));
-    assert!(stdout.lines().any(|line| line.contains("log-format=1")));
+    assert!(stdout.lines().any(|line| line.contains("log-format=2")));
     assert!(!stdout.contains(" ↓ "));
     assert!(!stdout.contains("adapter detail"));
 

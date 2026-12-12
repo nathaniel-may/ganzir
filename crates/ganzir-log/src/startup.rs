@@ -15,7 +15,7 @@ use crate::{json, scalar, text};
 ///
 /// Use this version to select the parser for the text head, glyphs, tail
 /// rules and JSON records.
-pub const LOG_FORMAT: u32 = 1;
+pub const LOG_FORMAT: u32 = 2;
 
 fn startup_head(time_ms: u64, instance: InstanceId) -> Head<'static> {
     Head {
@@ -38,7 +38,7 @@ fn startup_head(time_ms: u64, instance: InstanceId) -> Head<'static> {
 /// let instance = InstanceId::from_seed(7);
 /// assert_eq!(
 ///     run_line(Format::Text, 0, instance),
-///     format!("1970-01-01T00:00:00.000Z I - - - ¶ \"run\" - instance={instance} log-format=1"),
+///     format!("1970-01-01T00:00:00.000Z I - - - ¶ \"run\" - instance={instance} log-format=2"),
 /// );
 /// ```
 pub fn run_line(format: Format, time_ms: u64, instance: InstanceId) -> String {
