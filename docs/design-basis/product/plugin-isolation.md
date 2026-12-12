@@ -47,7 +47,7 @@ Can a plugin change what another plugin's logic receives, other than through Mes
 - Pass — A thread-pool provider queues or refuses a session's work when it's busy.
 - Pass — Two plugins keep shared state in a GitHub repository, each through its own adapter.
 - Pass — A plugin handles its own inbox in any order it likes.
-- Pass — A plugin holds `Stopping` until its last Command runs, so every plugin receives `Stopping` later. The kernel applies the Hold alike to every plugin.
+- Pass — A plugin holds `Stopping` until its last Command runs, so the instance exits later for every plugin. The kernel applies the Hold alike to every plugin.
 - Fail — A plugin restarts or pauses another, or asks the kernel to slow it.
 
 ## Evidence
