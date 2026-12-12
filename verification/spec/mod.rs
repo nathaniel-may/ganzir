@@ -167,6 +167,12 @@ pub uninterp spec fn projects<M: ?Sized, T>(m: &M) -> bool;
 #[verus::trusted]
 pub uninterp spec fn injected<M, T>(t: T) -> M;
 
+/// The index of the Message `m`'s type (`Messages::index`). Nothing is
+/// known about it but that it is a function of the message: assumption C9
+/// says `index` returns it.
+#[verus::trusted]
+pub uninterp spec fn message_index<M>(m: &M) -> usize;
+
 /// `m` is a ShutdownRequested.
 pub open(crate) spec fn projects_shutdown<M>(m: M) -> bool {
     projects::<M, ShutdownRequested>(&m)
@@ -430,6 +436,64 @@ pub open(in crate::driver) spec fn facts_before<E: Ecosystem, M, P>(
     ).len() as int
 }
 
+/// The Message of an outbox entry that sends a Fact: a plain send or a
+/// `send_then`.
+pub open(in crate::driver) spec fn fact_msg<M>() -> spec_fn(Sent<M>) -> M {
+    |x: Sent<M>|
+        match x {
+            Sent::Fact(m) => m,
+            Sent::Confirmed { msg, .. } => msg,
+            _ => arbitrary(),
+        }
+}
+
+/// The Messages of the Facts among the first `k` entries of `sent`, in
+/// order.
+pub open(in crate::driver) spec fn facts_said<M>(sent: Seq<Sent<M>>, k: int) -> Seq<M> {
+    sent.subrange(0, k).filter(fact_sent()).map_values(fact_msg())
+}
+
+/// An Envelope's Message.
+pub open spec fn msg_of<M>() -> spec_fn(Envelope<M>) -> M {
+    |e: Envelope<M>| e.msg
+}
+
+/// The Messages of the Facts from `plugin` added to its flow since `old`,
+/// in order.
+pub open(in crate::driver) spec fn facts_added<E: Ecosystem, M, P>(
+    old: &Driver<E, M, P>,
+    new: &Driver<E, M, P>,
+    plugin: PluginId,
+) -> Seq<M> {
+    new.flows@[plugin.0 as int]@.subrange(
+        old.flows@[plugin.0 as int]@.len() as int,
+        new.flows@[plugin.0 as int]@.len() as int,
+    ).filter(fact_from(plugin)).map_values(msg_of())
+}
+
+/// The plugin `env`, a Request, goes to in `d`: the provider wired for its
+/// type, if there is one.
+pub open(in crate::driver) spec fn provider_of<E: Ecosystem, M, P>(d: &Driver<E, M, P>, env: Envelope<M>) -> Seq<PluginId> {
+    if d.routes.requests@.contains_key(message_index(&env.msg)) {
+        seq![d.routes.requests@[message_index(&env.msg)]]
+    } else {
+        Seq::empty()
+    }
+}
+
+/// A delivery of `env` to the plugins `reached`, in order, sent a Request
+/// to its provider and to no other plugin. Stated for a routing table that
+/// keeps `BTreeMap`'s invariant, as every map the standard library builds
+/// does.
+pub open(in crate::driver) spec fn dispatched<E: Ecosystem, M, P>(
+    d: &Driver<E, M, P>,
+    env: Envelope<M>,
+    reached: Seq<PluginId>,
+) -> bool {
+    env.route is Request && vstd::std_specs::btree::btree_map_inv(&d.routes.requests) ==> reached
+        == provider_of(d, env)
+}
+
 /// An entry that sends a Request or a Cancel.
 pub open spec fn ask_sent<M>() -> spec_fn(Sent<M>) -> bool {
     |x: Sent<M>| x is Request || x is Cancel
@@ -485,9 +549,10 @@ pub open(in crate::driver) spec fn asks_added<E: Ecosystem, M, P>(
 }
 
 /// Every Fact, Request and Cancel among `sent` was enqueued on `plugin`'s
-/// flow: as many Facts from `plugin` were added to it as `sent` has, and
-/// the Requests and Cancels from `plugin` added to it are those `sent`
-/// has, in order, each with its own route, id and Message. With
+/// flow: the Facts from `plugin` added to it carry the Messages of the
+/// Facts `sent` has, in order, plain or sent with `send_then`, and the
+/// Requests and Cancels from `plugin` added to it are those `sent` has, in
+/// order, each with its own route, id and Message. With
 /// `tracked_by`, a delivery of a broadcast waiting to be confirmed tracks
 /// each of them. Answers, and the automatic `Detached` answer to a
 /// Cancel, are not covered: that they are enqueued is not proved yet
@@ -499,10 +564,7 @@ pub open(in crate::driver) spec fn entries_enqueued<E: Ecosystem, M, P>(
     sent: Seq<Sent<M>>,
 ) -> bool {
     (plugin.0 as int) < old.flows@.len() ==> {
-        &&& facts_before(old, new, plugin, new.flows@[plugin.0 as int]@.len() as int) == facts_sent(
-            sent,
-            sent.len() as int,
-        )
+        &&& facts_added(old, new, plugin) == facts_said(sent, sent.len() as int)
         &&& asks_added(old, new, plugin) == asks_sent(plugin, sent, sent.len() as int)
     }
 }

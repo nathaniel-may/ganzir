@@ -49,6 +49,7 @@ items = [
     { file = "verification/spec/mod.rs", item = "scheduler_explores" },
     { file = "verification/spec/mod.rs", item = "projects" },
     { file = "verification/spec/mod.rs", item = "injected" },
+    { file = "verification/spec/mod.rs", item = "message_index" },
     { file = "verification/proof/mod.rs", item = "trusted_decls" },
 ]
 # Verified code inside a trusted file, opted back out so it is checked in
@@ -70,6 +71,13 @@ kind = "trait_spec"
 item = "ExPlugins"
 class = "C"
 assumes = "C5: has_pending is deterministic: it returns plugins_pending(self), a function of the plugin list's state. deliver and clear_commands are declared only (absorb checks what deliver returns)"
+
+[[trusted]]
+file = "verification/spec/assumptions.rs"
+kind = "trait_spec"
+item = "ExMessages"
+class = "C"
+assumes = "C9: Messages::index is deterministic: it returns message_index(self), a function of the Message. Every enum ganzir_macros::messages! generates returns its variant's position"
 
 [[trusted]]
 file = "verification/spec/assumptions.rs"
@@ -124,13 +132,6 @@ class = "A"
 assumes = "TypeId is an opaque type carried for logic and Message identities in the roster. No operations or properties are assumed."
 
 # ---- B: declared, no contract -----------------------------------------------
-
-[[trusted]]
-file = "verification/spec/assumptions.rs"
-kind = "trait_spec"
-item = "ExMessages"
-class = "B"
-assumes = "Messages::index, declared without a contract"
 
 [[trusted]]
 file = "crates/ganzir/src/driver.rs"

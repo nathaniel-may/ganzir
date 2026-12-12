@@ -149,7 +149,8 @@ pub trait Messages:
     /// For each variant, the index of its [`Message::Paired`] type: a
     /// Request's Response, a Response's Request, and otherwise itself.
     const PAIRED: &'static [usize];
-    /// The index of this value's variant.
+    /// The index of this value's variant. It depends on the value alone:
+    /// the same value always gives the same index.
     fn index(&self) -> usize;
 }
 

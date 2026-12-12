@@ -798,4 +798,125 @@ proof fn admits_counting_its_own_request_and_cancel()
 {
 }
 
+/// The outbox's Facts are listed by their Messages, in order, plain or sent
+/// with `send_then`.
+proof fn admits_each_fact_with_its_message()
+    ensures
+        super::facts_said(outbox(), 4) == seq![0u8],
+        super::facts_said(said(), 3) == seq![4u8, 5u8],
+{
+    reveal_with_fuel(Seq::filter, 5);
+    let s = outbox();
+    assert(s.subrange(0, 4) =~= s);
+    assert(s.drop_last() =~= seq![s[0], s[1], s[2]]);
+    assert(seq![s[0], s[1], s[2]].drop_last() =~= seq![s[0], s[1]]);
+    assert(seq![s[0], s[1]].drop_last() =~= seq![s[0]]);
+    assert(seq![s[0]].drop_last() =~= Seq::<crate::plugin::Sent<u8>>::empty());
+    assert(s.filter(super::fact_sent()) =~= seq![s[1]]);
+    assert(s.filter(super::fact_sent()).map_values(super::fact_msg()) =~= seq![0u8]);
+    let t = said();
+    assert(t.subrange(0, 3) =~= t);
+    assert(t.drop_last() =~= seq![t[0], t[1]]);
+    assert(seq![t[0], t[1]].drop_last() =~= seq![t[0]]);
+    assert(seq![t[0]].drop_last() =~= Seq::<crate::plugin::Sent<u8>>::empty());
+    assert(t.filter(super::fact_sent()) =~= seq![t[0], t[2]]);
+    assert(t.filter(super::fact_sent()).map_values(super::fact_msg()) =~= seq![4u8, 5u8]);
+}
+
+/// A plain Fact, a Request, then a Fact sent with `send_then`.
+spec fn said() -> Seq<crate::plugin::Sent<u8>> {
+    seq![
+        crate::plugin::Sent::Fact(4u8),
+        crate::plugin::Sent::Request { id: 1, msg: 9u8 },
+        crate::plugin::Sent::Confirmed { msg: 5u8, then: alloc::boxed::Box::new(6u8) },
+    ]
+}
+
+/// A flow that enqueued the plain Fact with another value, or dropped it,
+/// does not match the outbox, though it holds as many Facts or keeps the
+/// `send_then` one (design-basis:fact-confirmation).
+proof fn rejects_a_plain_fact_with_another_value_or_dropped()
+    ensures
+        seq![7u8, 5u8] != super::facts_said(said(), 3),
+        seq![5u8] != super::facts_said(said(), 3),
+        seq![7u8] != super::facts_said(outbox(), 4),
+{
+    admits_each_fact_with_its_message();
+    assert(seq![7u8, 5u8][0] != seq![4u8, 5u8][0]);
+    assert(seq![7u8][0] != seq![0u8][0]);
+}
+
+// ---- deliver: dispatched --------------------------------------------------------
+
+/// A Request whose type has a provider, in a routing table that keeps
+/// `BTreeMap`'s invariant.
+spec fn provided<E: Ecosystem, M, P>(d: &crate::driver::Driver<E, M, P>, env: crate::envelope::Envelope<M>, to: PluginId) -> bool {
+    &&& env.route is Request
+    &&& vstd::std_specs::btree::btree_map_inv(&d.routes.requests)
+    &&& d.routes.requests@.contains_key(super::message_index(&env.msg))
+    &&& d.routes.requests@[super::message_index(&env.msg)] == to
+}
+
+/// Delivering a Request with a provider to no plugin, or to another plugin
+/// as well, does not count as dispatching it (design-basis:fact-confirmation).
+proof fn rejects_a_request_to_no_provider_or_another<E: Ecosystem, M, P>(
+    d: &crate::driver::Driver<E, M, P>,
+    env: crate::envelope::Envelope<M>,
+)
+    requires
+        provided(d, env, PluginId(1)),
+    ensures
+        !super::dispatched(d, env, Seq::empty()),
+        !super::dispatched(d, env, seq![PluginId(1), PluginId(2)]),
+        !super::dispatched(d, env, seq![PluginId(2)]),
+{
+    assert(super::provider_of(d, env).len() == 1);
+    assert(super::provider_of(d, env)[0] == PluginId(1));
+}
+
+/// Delivering it to its provider alone counts, and a Fact's delivery is
+/// not constrained.
+proof fn admits_a_request_to_its_provider<E: Ecosystem, M, P>(
+    d: &crate::driver::Driver<E, M, P>,
+    env: crate::envelope::Envelope<M>,
+    fact: crate::envelope::Envelope<M>,
+)
+    requires
+        provided(d, env, PluginId(1)),
+        fact.route is Fact,
+    ensures
+        super::dispatched(d, env, seq![PluginId(1)]),
+        super::dispatched(d, fact, seq![PluginId(2), PluginId(3)]),
+{
+    assert(super::provider_of(d, env) =~= seq![PluginId(1)]);
+}
+
+/// A Request whose type has no provider goes to no plugin.
+proof fn admits_a_request_with_no_provider_to_none<E: Ecosystem, M, P>(
+    d: &crate::driver::Driver<E, M, P>,
+    env: crate::envelope::Envelope<M>,
+)
+    requires
+        env.route is Request,
+        !d.routes.requests@.contains_key(super::message_index(&env.msg)),
+    ensures
+        super::dispatched(d, env, Seq::empty()),
+{
+}
+
+/// ... and to none other.
+proof fn rejects_a_request_with_no_provider_to_a_plugin<E: Ecosystem, M, P>(
+    d: &crate::driver::Driver<E, M, P>,
+    env: crate::envelope::Envelope<M>,
+)
+    requires
+        env.route is Request,
+        vstd::std_specs::btree::btree_map_inv(&d.routes.requests),
+        !d.routes.requests@.contains_key(super::message_index(&env.msg)),
+    ensures
+        !super::dispatched(d, env, seq![PluginId(1)]),
+{
+    assert(seq![PluginId(1)].len() == 1);
+}
+
 } // verus!

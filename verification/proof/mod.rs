@@ -1654,6 +1654,7 @@ pub(in crate::driver) proof fn lemma_absorbing_start<E: Ecosystem, M, P>(
         absorbing(old, d, cause, plugin, sent, 0),
         counted(old, d, plugin, sent, 0),
         asked(old, d, plugin, sent, 0),
+        told(old, d, plugin, sent, 0),
 {
     assert(cf(d) == cf(old));
     assert forall|i: int| 0 <= i < old.flows@.len() implies #[trigger] d.flows@[i]@.len()
@@ -1670,6 +1671,8 @@ pub(in crate::driver) proof fn lemma_absorbing_start<E: Ecosystem, M, P>(
         assert(d.flows@[plugin.0 as int]@.subrange(l, l) =~= Seq::<Envelope<M>>::empty());
         assert(Seq::<Envelope<M>>::empty().filter(ask_from(plugin)).map_values(shape()) =~= Seq::<(Route, M)>::empty());
         assert(Seq::<Sent<M>>::empty().filter(ask_sent()).map_values(ask_of(plugin)) =~= Seq::<(Route, M)>::empty());
+        assert(Seq::<Envelope<M>>::empty().filter(fact_from(plugin)).map_values(msg_of()) =~= Seq::<M>::empty());
+        assert(Seq::<Sent<M>>::empty().filter(fact_sent()).map_values(fact_msg()) =~= Seq::<M>::empty());
     }
 }
 
@@ -2541,6 +2544,18 @@ pub open(in crate::driver) spec fn asked<E: Ecosystem, M, P>(
     (plugin.0 as int) < old.flows@.len() ==> asks_added(old, new, plugin) == asks_sent(plugin, sent, n)
 }
 
+/// `absorb`'s record of the Facts it has enqueued: those the first `n`
+/// entries of `sent` send, with their Messages, in order.
+pub open(in crate::driver) spec fn told<E: Ecosystem, M, P>(
+    old: &Driver<E, M, P>,
+    new: &Driver<E, M, P>,
+    plugin: PluginId,
+    sent: Seq<Sent<M>>,
+    n: int,
+) -> bool {
+    (plugin.0 as int) < old.flows@.len() ==> facts_added(old, new, plugin) == facts_said(sent, n)
+}
+
 /// A filter of a sequence with one more element at its back.
 pub(in crate::driver) proof fn lemma_filter_push<A>(s: Seq<A>, x: A, pred: spec_fn(A) -> bool)
     ensures
@@ -2580,8 +2595,9 @@ pub(in crate::driver) proof fn lemma_asks_sent_step<M>(plugin: PluginId, sent: S
 
 /// One Envelope put at the back of `plugin`'s flow, from `pre` to `post`,
 /// adds its route and Message to `asks_added` if it is a Request or Cancel
-/// from `plugin`.
-pub(in crate::driver) proof fn lemma_asks_pushed<E: Ecosystem, M, P>(
+/// from `plugin`, and its Message to `facts_added` if it is a Fact from
+/// `plugin`.
+pub(in crate::driver) proof fn lemma_entries_pushed<E: Ecosystem, M, P>(
     old: &Driver<E, M, P>,
     pre: &Driver<E, M, P>,
     post: &Driver<E, M, P>,
@@ -2597,6 +2613,11 @@ pub(in crate::driver) proof fn lemma_asks_pushed<E: Ecosystem, M, P>(
         } else {
             asks_added(old, pre, plugin)
         },
+        (plugin.0 as int) < old.flows@.len() ==> facts_added(old, post, plugin) == if fact_from(plugin)(env) {
+            facts_added(old, pre, plugin).push(env.msg)
+        } else {
+            facts_added(old, pre, plugin)
+        },
 {
     let p = plugin.0 as int;
     if 0 <= p < old.flows@.len() {
@@ -2607,10 +2628,14 @@ pub(in crate::driver) proof fn lemma_asks_pushed<E: Ecosystem, M, P>(
         lemma_filter_push(a, env, ask_from(plugin));
         let f = a.filter(ask_from(plugin));
         assert(f.push(env).map_values(shape()) =~= f.map_values(shape()).push(shape()(env)));
+        lemma_filter_push(a, env, fact_from(plugin));
+        let g = a.filter(fact_from(plugin));
+        assert(g.push(env).map_values(msg_of()) =~= g.map_values(msg_of()).push(env.msg));
     }
 }
 
-/// Entry `n` counts toward `facts_sent` if it sends a Fact.
+/// Entry `n` counts toward `facts_sent`, and adds its Message to
+/// `facts_said`, if it sends a Fact.
 pub(in crate::driver) proof fn lemma_facts_sent_step<M>(sent: Seq<Sent<M>>, n: int)
     requires
         0 <= n < sent.len(),
@@ -2621,11 +2646,21 @@ pub(in crate::driver) proof fn lemma_facts_sent_step<M>(sent: Seq<Sent<M>>, n: i
             0int
         }),
         facts_sent(sent, 0) == 0,
+        facts_said(sent, n + 1) == if fact_sent()(sent[n]) {
+            facts_said(sent, n).push(fact_msg()(sent[n]))
+        } else {
+            facts_said(sent, n)
+        },
+        facts_said(sent, 0) == Seq::<M>::empty(),
 {
     assert(sent.subrange(0, n + 1) =~= sent.subrange(0, n).push(sent[n]));
     sent.subrange(0, n).lemma_filter_len_push(fact_sent(), sent[n]);
+    lemma_filter_push(sent.subrange(0, n), sent[n], fact_sent());
+    let f = sent.subrange(0, n).filter(fact_sent());
+    assert(f.push(sent[n]).map_values(fact_msg()) =~= f.map_values(fact_msg()).push(fact_msg()(sent[n])));
     assert(sent.subrange(0, 0) =~= Seq::<Sent<M>>::empty());
     reveal(Seq::filter);
+    assert(Seq::<Sent<M>>::empty().filter(fact_sent()).map_values(fact_msg()) =~= Seq::<M>::empty());
 }
 
 /// One instance of `kept_from`.

@@ -102,6 +102,21 @@ fn settle_from_advance<E, M, P>(driver: &mut Driver<E, M, P>, seq: u64)
     driver.settle(seq)
 }
 
+/// `Driver::deliver`: a Request goes to its provider, and to no other
+/// plugin, before it counts as delivered.
+fn deliver_from_advance<E, M, P, W, S>(
+    driver: &mut Driver<E, M, P>,
+    env: &crate::envelope::Envelope<M>,
+    w: &mut W,
+    scheduler: &mut S,
+) -> (r: Result<Vec<PluginId>, crate::lifecycle::ExitReason>)
+    where E: Ecosystem, M: Messages, P: Plugins<E, M>, W: Witness<M>, S: Scheduler,
+    requires holds_inv(old(driver)), cf_ok(old(driver)),
+    ensures r matches Ok(reached) ==> dispatched(old(driver), *env, reached@),
+{
+    driver.deliver(env, w, scheduler)
+}
+
 /// `Driver::exit_with`: from any driver, the tracking is cleared.
 fn exit_with_from_step<E, M, P>(driver: &mut Driver<E, M, P>, reason: crate::lifecycle::ExitReason) -> (r: Progress<E::Instant>)
     where E: Ecosystem, M: Messages, P: Plugins<E, M>,

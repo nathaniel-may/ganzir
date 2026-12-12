@@ -61,8 +61,12 @@ The confirmation tracking's adversarial review found these. Each edit's own proo
 | `absorb` skips enqueuing a Request while it delivers a broadcast waiting to be confirmed | verified | rejected: `entries_enqueued`, which lists the Requests and Cancels sent against those enqueued |
 | `absorb` enqueues a Request as a Cancel while it delivers a broadcast waiting to be confirmed | verified | rejected: `entries_enqueued`, which compares each one's route, id and Message, in order |
 | `absorb` gives a Cancel the wrong Request index while it delivers a broadcast waiting to be confirmed | allowed by the count alone (found by reading it) | rejected: `entries_enqueued` |
+| `absorb` enqueues a plain Fact with another value while it delivers a broadcast waiting to be confirmed | allowed by the count alone (found by reading it) | rejected: `entries_enqueued`, which compares each Fact's Message, in order |
+| `deliver` sends a Request to no plugin while it is part of a broadcast waiting to be confirmed | allowed by the spec (found by reading it) | rejected: `dispatched`, which names a Request's provider as its only target |
 
 Still open: an `absorb` that skips enqueuing an answer (a Response, or a stop), or the automatic `Detached` answer to a Cancel, while it delivers a broadcast waiting to be confirmed verifies, since `entries_enqueued` does not list answers. An answer is enqueued only while its Request is in the right state, which `absorb`'s checks ensure, but the proof does not carry that from the checks to the enqueuing. That belongs with the terminal-answer tranche ([request-lifecycle](../docs/design-basis/product/request-lifecycle.md)).
+
+Also open: `dispatched` says which plugins `deliver` picks for a Request, not that each one is handed it. A `deliver` that picks the provider and then skips calling it still verifies. That belongs with the proof that every target receives a delivery, the Witness tranche above.
 
 The full mutation job was skipped. Two manual halt mutations were checked:
 
