@@ -1,7 +1,7 @@
 ---
 kind: architecture
 parents: [pure-logic, actionable-failures]
-related: [holds-gate-phases]
+related: [holds-gate-phases, fact-confirmation]
 evidence:
   - claim: production-proof
     tier: ci
@@ -22,7 +22,7 @@ The `Verus` CI job checks the production Lifecycle and Hold code selected by gat
 
 The job uses `--no-cheating`. Assumptions sit in a closed trusted base recorded in `verification/spec/obligations.toml`. The manifest pins contracts, assumptions and their permitted locations. CODEOWNERS protects the spec and its CI checks from a change that quietly weakens the promise. The maintainers must review changes to those paths. The production code checks plugin mistakes that safe Rust can express, such as invalid Hold operations, instead of assuming them away. Canary, note and mutation checks exercise falsifiability.
 
-The current assumptions cover the concrete Hold key ordering, deterministic Ecosystem instant comparison and deadline calculation, deterministic pending-Command checks and Message projection, distinct Started and ShutdownRequested injection, and the const value `EXPLORES`. A runtime or handwritten Message enum still has obligations. Verus does not assume a general order law for the Ecosystem's clock.
+The current assumptions cover the concrete Hold key ordering, deterministic Ecosystem instant comparison and deadline calculation, deterministic pending-Command checks, Message projection and Message index, distinct Started and ShutdownRequested injection, and the const value `EXPLORES`. A runtime or handwritten Message enum still has obligations. Verus does not assume a general order law for the Ecosystem's clock.
 
 ## Lifecycle properties
 
@@ -34,9 +34,13 @@ The shutdown record is filled by the first delivery of the waiting ShutdownReque
 
 Progress obligations apply to a single step, after intake. In the checked case an applicable gate ends the gated phase and a delivered shutdown request advances Running to Stopping. A waiting Message is delivered on the production path under the stated preconditions. The proof excludes parts of the exploring path and does not assert that all arrived Outcomes were admitted or that a reported sequence names a witnessed Envelope.
 
+## Confirmation properties
+
+The driver tracks each [confirmed Fact](../product/fact-confirmation.md) with the set of `seq`s it still waits for. The tracking stays coherent: every tracked Fact waits for something, and every answer it waits for is indexed to it alone. Taking in one plugin's emissions only appends to the flows, giving the new Envelopes distinct `seq`s, and enqueues every Fact, Request and Cancel they hold on the plugin's flow: its Facts in order, each with the Message it was sent with, and its Requests and Cancels in order, each with its own route, id and Message. An answer to a Request, and the automatic `Detached` answer to a Cancel, are enqueued only while the Request is in the right state, which the checks before enqueuing ensure; the proof does not yet tie the two. It tracks every Message they enqueued as an answer when the delivered Message is a tracked Fact, and adds nothing else but one new tracked Fact for each `send_then`: the Fact Envelope in that entry's own place among the Facts sent, waiting for itself and carrying the confirmation it names. It enqueues no confirmation. A tracked Message leaves the tracking only in the step that delivers it, or on exit. A tracked Fact leaves exactly when the last thing it waits for is delivered, and its confirmation, naming it and carrying the Message its sender gave, is then enqueued, once, on its sender's flow. The step that delivers a Message leaves nothing waiting for it. The step takes that Message off the front of its flow and keeps the rest of the queue in place, so what it enqueued is told apart by position. When that Message is a tracked Fact, it waits for every Message its handlers sent. Every confirmation the step enqueues is for a Fact that left the tracking in that step, with no two for the same Fact. Once a `seq` is reused, the delivered Message's own confirmation can also be enqueued, when a Fact sent in the step reused its `seq`. An exit clears the tracking. A delivery of a Request picks exactly one target, its provider in the routing table, and a Request with no provider stops the instance Miswired. A step settles a Request only after such a pick for the Envelope it took, against the table it began with: this is proved of a ghost record the step writes once, from what the delivery returned, and that one write is trusted rather than proved. The table is the one Preflight built: every verified call keeps it, and `execute`, which Verus cannot check, is trusted to; that the provider is then handed the Request belongs with the proof that every delivery reaches its targets, which is not yet proved. Once 2^64 Envelopes have been sent, a `seq` can be reused, and a Fact whose `seq` an unconfirmed one still holds is not tracked.
+
 ## Scope
 
-Covers the production Lifecycle tranche and its trusted declarations. The verified path does not include the whole intake loop or Command execution, and single-step progress is conditional. Eventual exit, wait-bound and FIFO proofs, comprehensive Witness visibility, and terminal-answer proofs remain outside the proved tranche.
+Covers the production Lifecycle tranche, the Confirmation tracking and their trusted declarations. The verified path does not include the whole intake loop or Command execution, and single-step progress is conditional. Eventual exit, wait-bound and FIFO proofs, comprehensive Witness visibility, and terminal-answer proofs remain outside the proved tranche.
 
 ## Test
 

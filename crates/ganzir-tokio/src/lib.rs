@@ -176,6 +176,7 @@ impl Default for TokioConfig {
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
+#[must_use = "a TokioRun holds how the instance exited"]
 pub struct TokioRun {
     /// Why the instance exited.
     pub exit: ExitReason,

@@ -112,8 +112,16 @@ One sender's waiting Messages, delivered in that sender's order. Every plugin ha
 _Avoid_: Lane, channel, partition, mailbox, message group
 
 **Fact**:
-A Message stating that something happened. It is delivered to every handler for its type, of which there may be none.
+A Message stating that something happened. It is delivered to every handler for its type, of which there may be none, except as a Confirmation, which reaches only the plugin that named it.
 _Avoid_: Event, notification, broadcast
+
+**Delivered**:
+Of a Message: taken off its flow by the driver and passed to every handler it reaches, each of which has returned. A Fact nobody handles, and an answer on `Route::Late`, is delivered when it is taken off its flow, with no handler run.
+_Avoid_: received, processed, handled (when meaning all of a Message's handlers)
+
+**Confirmation**:
+A Fact value a plugin names when it sends a Fact with `send_then`. The driver delivers it to that plugin alone once the sent Fact is delivered and every Message its handlers sent while handling it is delivered.
+_Avoid_: acknowledgment, ack, callback, barrier
 
 **Request**:
 A Message asking for something to be done. It is delivered to exactly one handler, and its response goes back only to the plugin that asked.
@@ -122,6 +130,10 @@ _Avoid_: Command, effect, call
 **Response**:
 A Message answering a Request, delivered only to the plugin that sent the Request, which receives it as an Answer. Each Response type answers exactly one Request type.
 _Avoid_: Reply, result, return value
+
+**Session**:
+An open Request that both its requester and its provider key their state by, through its `RequestId`, so each Request naming it updates that session's entry alone. Anyone holding the id can name it, so the id is shared only between the two ends. The provider keeps it open by withholding its answer, and the requester ends it with a Cancel. Its id stays out of Facts, which every handler of their type would see.
+_Avoid_: connection, subscription, origin
 
 **Answer**:
 A Request's one terminal answer, as its requester's Response handler receives it: the Response, or a cancellation. Whichever of the provider's answer and the requester's Cancel the driver absorbs first decides which. Every requester handles both ([request lifecycle](product/request-lifecycle.md)).

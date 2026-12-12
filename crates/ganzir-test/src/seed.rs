@@ -62,6 +62,49 @@ use ganzir::{
 /// // Nothing is wired for `Stopping`.
 /// assert!(deliver(&mut SignalLogic, Msg::Stopping(ganzir::Stopping)).is_none());
 /// ```
+///
+/// A Fact sent with [`Out::send_then`](ganzir::Out::send_then) shows in
+/// [`confirmations`](ganzir::Out::confirmations) with the confirmation it
+/// named, and in [`sent`](ganzir::Out::sent). No driver runs, so the
+/// confirmation never arrives: a test delivers it to the handler itself.
+///
+/// ```
+/// use core::convert::Infallible;
+/// use ganzir::{Logic, LogicDefinition, Out, ShutdownRequested, Started, Wiring};
+/// use ganzir_test::deliver;
+///
+/// #[derive(Debug, Clone, PartialEq, Eq)]
+/// pub struct Flush;
+/// #[derive(Debug, Clone, PartialEq, Eq)]
+/// pub struct Flushed;
+/// ganzir_macros::fact!(Flush, Flushed);
+/// ganzir_macros::messages! { pub enum Msg { Flush(Flush), Flushed(Flushed) } }
+///
+/// /// Asks every plugin to flush, and stops once they all have.
+/// pub struct Flusher;
+/// impl LogicDefinition for Flusher {
+///     type Command = Infallible;
+///     type Outcome = Infallible;
+///     fn name() -> std::borrow::Cow<'static, str> {
+///         "flusher".into()
+///     }
+/// }
+/// impl Logic<Msg> for Flusher {
+///     fn wire(w: &mut Wiring<Self, Msg>) {
+///         w.on(|_: &mut Self, _: &Started, out: &mut Out<Msg, Self>| out.send_then(Flush, Flushed))
+///             .on(|_: &mut Self, _: &Flushed, out: &mut Out<Msg, Self>| out.send(ShutdownRequested))
+///             .confirmation::<Flushed>();
+///     }
+/// }
+///
+/// let out = deliver(&mut Flusher, Msg::Started(Started)).expect("wired");
+/// assert_eq!(
+///     out.confirmations().collect::<Vec<_>>(),
+///     [(&Msg::Flush(Flush), &Msg::Flushed(Flushed))]
+/// );
+/// let out = deliver(&mut Flusher, Msg::Flushed(Flushed)).expect("wired");
+/// assert_eq!(out.sent().collect::<Vec<_>>(), [&Msg::ShutdownRequested(ShutdownRequested)]);
+/// ```
 pub fn deliver<M: Messages, L: Logic<M>>(logic: &mut L, msg: M) -> Option<Handled<M, L>> {
     Seed::new().deliver(logic, msg)
 }

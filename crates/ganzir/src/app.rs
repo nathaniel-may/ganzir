@@ -194,7 +194,6 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> App<E, M, P> {
     /// Builds the [`Driver`] a runtime steps.
     ///
     /// It can't fail: the wiring was checked when the application was built.
-    #[must_use]
     pub fn into_driver(self) -> Driver<E, M, P> {
         Driver::new(self.plugins, self.decls, self.routes, self.ordering)
     }

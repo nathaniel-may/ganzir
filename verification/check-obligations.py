@@ -16,7 +16,8 @@ It fails when:
   [trusted_scope]: membership of the trusted base is protected;
 - `cfg(verus_only)` or `cfg(not(verus_only))` changes code in crates/
   outside an allowlisted site (gated `use`, the `#[path]` module, `proof!`
-  blocks and `cfg_attr(verus_only, ...)` attributes are fine);
+  and `proof_decl!` blocks, which hold only ghost code, and
+  `cfg_attr(verus_only, ...)` attributes are fine);
 - a trusted item that claims something (`ensures`, `requires`, an axiom)
   lives outside verification/spec/, or is not classed "C";
 - the vstd pin in crates/ganzir/Cargo.toml differs from
@@ -219,7 +220,7 @@ def cfg_site_allowed(lines, i):
     if nxt is None:
         return False
     s = lines[nxt].strip()
-    return s.startswith(("use ", "pub use ", "pub(crate) use ", "mod verification", "proof!"))
+    return s.startswith(("use ", "pub use ", "pub(crate) use ", "mod verification", "proof!", "proof_decl!"))
 
 
 def check_trusted(manifest):

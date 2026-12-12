@@ -694,4 +694,283 @@ proof fn admits_a_scheduler_halt_with_work_waiting()
 {
 }
 
+// ---- (C2) entries_enqueued ----------------------------------------------------
+
+/// A Request and a Cancel from plugin 0, one Fact, and one Response.
+spec fn outbox() -> Seq<crate::plugin::Sent<u8>> {
+    seq![
+        crate::plugin::Sent::Request { id: 1, msg: 9u8 },
+        crate::plugin::Sent::Fact(0u8),
+        crate::plugin::Sent::Cancel { id: 1, from: PluginId(0), index: 3, request: "" },
+        crate::plugin::Sent::Response { id: 2, from: PluginId(1), request: "", msg: 0u8 },
+    ]
+}
+
+/// The Request's Envelope, then the Cancel's: what the outbox's Requests
+/// and Cancels enqueue, in order.
+spec fn asks() -> Seq<(crate::envelope::Route, u8)> {
+    seq![
+        (crate::envelope::Route::Request { from: PluginId(0), id: 1 }, 9u8),
+        (
+            crate::envelope::Route::Cancel { from: PluginId(0), id: 1 },
+            super::injected::<u8, crate::cancel::Cancel>(crate::cancel::Cancel { request: 3 }),
+        ),
+    ]
+}
+
+/// An outbox's Requests and Cancels are listed in order, each with its own
+/// route, id and Message, and its Facts are counted apart from them
+/// (design-basis:fact-confirmation).
+proof fn admits_each_request_and_cancel_in_order()
+    ensures
+        super::asks_sent(PluginId(0), outbox(), 4) == asks(),
+        super::facts_sent(outbox(), 4) == 1,
+{
+    reveal_with_fuel(Seq::filter, 5);
+    let s = outbox();
+    assert(s.subrange(0, 4) =~= s);
+    assert(s.drop_last() =~= seq![s[0], s[1], s[2]]);
+    assert(seq![s[0], s[1], s[2]].drop_last() =~= seq![s[0], s[1]]);
+    assert(seq![s[0], s[1]].drop_last() =~= seq![s[0]]);
+    assert(seq![s[0]].drop_last() =~= Seq::<crate::plugin::Sent<u8>>::empty());
+    assert(s.filter(super::ask_sent()) =~= seq![s[0], s[2]]);
+    assert(s.filter(super::fact_sent()) =~= seq![s[1]]);
+    assert(s.filter(super::ask_sent()).map_values(super::ask_of(PluginId(0))) =~= asks());
+}
+
+/// A flow that enqueued the Request as a Cancel, or dropped it, does not
+/// match the outbox.
+proof fn rejects_a_request_enqueued_as_a_cancel_or_dropped()
+    ensures
+        seq![
+            (crate::envelope::Route::Cancel { from: PluginId(0), id: 1 }, 9u8),
+            (
+                crate::envelope::Route::Cancel { from: PluginId(0), id: 1 },
+                super::injected::<u8, crate::cancel::Cancel>(crate::cancel::Cancel { request: 3 }),
+            ),
+        ] != super::asks_sent(PluginId(0), outbox(), 4),
+        seq![
+            (
+                crate::envelope::Route::Cancel { from: PluginId(0), id: 1 },
+                super::injected::<u8, crate::cancel::Cancel>(crate::cancel::Cancel { request: 3 }),
+            ),
+        ] != super::asks_sent(PluginId(0), outbox(), 4),
+{
+    admits_each_request_and_cancel_in_order();
+    assert(asks()[0].0 is Request);
+    assert(asks().len() == 2);
+}
+
+/// Another plugin's Request, or a Response routed back, is not counted as
+/// one this plugin sent.
+proof fn rejects_counting_another_plugins_request_or_an_answer()
+    ensures
+        !super::ask_from(PluginId(0))(crate::envelope::Envelope {
+            seq: 5,
+            cause: Some(4),
+            route: crate::envelope::Route::Request { from: PluginId(1), id: 1 },
+            msg: 0u8,
+        }),
+        !super::ask_from(PluginId(0))(crate::envelope::Envelope {
+            seq: 5,
+            cause: Some(4),
+            route: crate::envelope::Route::Response { to: PluginId(0), id: 1 },
+            msg: 0u8,
+        }),
+{
+}
+
+/// The plugin's own Request and Cancel are counted.
+proof fn admits_counting_its_own_request_and_cancel()
+    ensures
+        super::ask_from(PluginId(0))(crate::envelope::Envelope {
+            seq: 5,
+            cause: Some(4),
+            route: crate::envelope::Route::Request { from: PluginId(0), id: 1 },
+            msg: 0u8,
+        }),
+        super::ask_from(PluginId(0))(crate::envelope::Envelope {
+            seq: 6,
+            cause: Some(4),
+            route: crate::envelope::Route::Cancel { from: PluginId(0), id: 1 },
+            msg: 0u8,
+        }),
+{
+}
+
+/// The outbox's Facts are listed by their Messages, in order, plain or sent
+/// with `send_then`.
+proof fn admits_each_fact_with_its_message()
+    ensures
+        super::facts_said(outbox(), 4) == seq![0u8],
+        super::facts_said(said(), 3) == seq![4u8, 5u8],
+{
+    reveal_with_fuel(Seq::filter, 5);
+    let s = outbox();
+    assert(s.subrange(0, 4) =~= s);
+    assert(s.drop_last() =~= seq![s[0], s[1], s[2]]);
+    assert(seq![s[0], s[1], s[2]].drop_last() =~= seq![s[0], s[1]]);
+    assert(seq![s[0], s[1]].drop_last() =~= seq![s[0]]);
+    assert(seq![s[0]].drop_last() =~= Seq::<crate::plugin::Sent<u8>>::empty());
+    assert(s.filter(super::fact_sent()) =~= seq![s[1]]);
+    assert(s.filter(super::fact_sent()).map_values(super::fact_msg()) =~= seq![0u8]);
+    let t = said();
+    assert(t.subrange(0, 3) =~= t);
+    assert(t.drop_last() =~= seq![t[0], t[1]]);
+    assert(seq![t[0], t[1]].drop_last() =~= seq![t[0]]);
+    assert(seq![t[0]].drop_last() =~= Seq::<crate::plugin::Sent<u8>>::empty());
+    assert(t.filter(super::fact_sent()) =~= seq![t[0], t[2]]);
+    assert(t.filter(super::fact_sent()).map_values(super::fact_msg()) =~= seq![4u8, 5u8]);
+}
+
+/// A plain Fact, a Request, then a Fact sent with `send_then`.
+spec fn said() -> Seq<crate::plugin::Sent<u8>> {
+    seq![
+        crate::plugin::Sent::Fact(4u8),
+        crate::plugin::Sent::Request { id: 1, msg: 9u8 },
+        crate::plugin::Sent::Confirmed { msg: 5u8, then: alloc::boxed::Box::new(6u8) },
+    ]
+}
+
+/// A flow that enqueued the plain Fact with another value, or dropped it,
+/// does not match the outbox, though it holds as many Facts or keeps the
+/// `send_then` one (design-basis:fact-confirmation).
+proof fn rejects_a_plain_fact_with_another_value_or_dropped()
+    ensures
+        seq![7u8, 5u8] != super::facts_said(said(), 3),
+        seq![5u8] != super::facts_said(said(), 3),
+        seq![7u8] != super::facts_said(outbox(), 4),
+{
+    admits_each_fact_with_its_message();
+    assert(seq![7u8, 5u8][0] != seq![4u8, 5u8][0]);
+    assert(seq![7u8][0] != seq![0u8][0]);
+}
+
+// ---- deliver: dispatched ----------------------------------------------------
+
+/// A Request whose type has a provider, in a routing table that keeps
+/// `BTreeMap`'s invariant.
+spec fn provided<E: Ecosystem, M, P>(d: &crate::driver::Driver<E, M, P>, env: crate::envelope::Envelope<M>, to: PluginId) -> bool {
+    &&& env.route is Request
+    &&& vstd::std_specs::btree::btree_map_inv(&d.routes.requests)
+    &&& d.routes.requests@.contains_key(super::message_index(&env.msg))
+    &&& d.routes.requests@[super::message_index(&env.msg)] == to
+}
+
+/// Delivering a Request with a provider to no plugin, to another plugin,
+/// or to its provider and another as well, does not count as dispatching
+/// it (design-basis:fact-confirmation).
+proof fn rejects_a_request_to_no_provider_or_another<E: Ecosystem, M, P>(
+    d: &crate::driver::Driver<E, M, P>,
+    env: crate::envelope::Envelope<M>,
+)
+    requires
+        provided(d, env, PluginId(1)),
+    ensures
+        !super::dispatched(d, env, Seq::empty()),
+        !super::dispatched(d, env, seq![PluginId(1), PluginId(2)]),
+        !super::dispatched(d, env, seq![PluginId(2)]),
+{
+    assert(seq![PluginId(1), PluginId(2)].len() == 2);
+    assert(seq![PluginId(2)][0] == PluginId(2));
+}
+
+/// A Request whose type has no provider in the table cannot count as
+/// dispatched, to no plugin or to any (design-basis:fact-confirmation).
+proof fn rejects_a_request_with_no_provider<E: Ecosystem, M, P>(
+    d: &crate::driver::Driver<E, M, P>,
+    env: crate::envelope::Envelope<M>,
+    reached: Seq<PluginId>,
+)
+    requires
+        env.route is Request,
+        vstd::std_specs::btree::btree_map_inv(&d.routes.requests),
+        !d.routes.requests@.contains_key(super::message_index(&env.msg)),
+    ensures
+        !super::dispatched(d, env, Seq::empty()),
+        !super::dispatched(d, env, reached),
+{
+}
+
+/// Delivering it to its provider alone counts, and a Fact's delivery is
+/// not constrained.
+proof fn admits_a_request_to_its_provider<E: Ecosystem, M, P>(
+    d: &crate::driver::Driver<E, M, P>,
+    env: crate::envelope::Envelope<M>,
+    fact: crate::envelope::Envelope<M>,
+)
+    requires
+        provided(d, env, PluginId(1)),
+        fact.route is Fact,
+    ensures
+        super::dispatched(d, env, seq![PluginId(1)]),
+        super::dispatched(d, fact, seq![PluginId(2), PluginId(3)]),
+        super::dispatched(d, fact, Seq::empty()),
+{
+}
+
+/// A routing table changed since the driver was built is not kept, nor
+/// the same shape (design-basis:fact-confirmation).
+proof fn rejects_a_changed_routing_table<E: Ecosystem, M, P>(
+    old: &crate::driver::Driver<E, M, P>,
+    new: &crate::driver::Driver<E, M, P>,
+)
+    requires
+        old.routes.requests@ != new.routes.requests@,
+    ensures
+        !super::same_routes(old, new),
+        !super::same_shape(old, new),
+{
+}
+
+/// An unchanged one is kept, and with the same declarations and flows it
+/// is the same shape.
+proof fn admits_an_unchanged_routing_table<E: Ecosystem, M, P>(
+    old: &crate::driver::Driver<E, M, P>,
+    new: &crate::driver::Driver<E, M, P>,
+)
+    requires
+        old.decls == new.decls,
+        old.flows@.len() == new.flows@.len(),
+        old.routes == new.routes,
+    ensures
+        super::same_routes(old, new),
+        super::same_shape(old, new),
+{
+}
+
+/// A step whose delivery of a queued Request picked no plugin, or another
+/// plugin than its provider, has not selected it (design-basis:fact-confirmation).
+proof fn rejects_a_step_that_picked_no_plugin_or_another<E: Ecosystem, M, P>(
+    old: &crate::driver::Driver<E, M, P>,
+    new: &crate::driver::Driver<E, M, P>,
+    f: int,
+)
+    requires
+        0 <= f < old.flows@.len(),
+        old.flows@[f]@.len() > 0,
+        provided(old, old.flows@[f]@[0], PluginId(1)),
+        new.reached@ == Seq::<PluginId>::empty() || new.reached@ == seq![PluginId(2)],
+    ensures
+        !super::selected(old, new, f),
+{
+    assert(seq![PluginId(2)][0] == PluginId(2));
+}
+
+/// One whose delivery picked the provider has, and so does any step whose
+/// flow was empty when it began, or that took a Fact.
+proof fn admits_a_step_that_picked_the_provider<E: Ecosystem, M, P>(
+    old: &crate::driver::Driver<E, M, P>,
+    new: &crate::driver::Driver<E, M, P>,
+    f: int,
+)
+    requires
+        0 <= f < old.flows@.len(),
+        old.flows@[f]@.len() > 0 ==> provided(old, old.flows@[f]@[0], PluginId(1)) || old.flows@[f]@[0].route is Fact,
+        old.flows@[f]@.len() > 0 && old.flows@[f]@[0].route is Request ==> new.reached@ == seq![PluginId(1)],
+    ensures
+        super::selected(old, new, f),
+{
+}
+
 } // verus!

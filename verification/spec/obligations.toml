@@ -49,6 +49,7 @@ items = [
     { file = "verification/spec/mod.rs", item = "scheduler_explores" },
     { file = "verification/spec/mod.rs", item = "projects" },
     { file = "verification/spec/mod.rs", item = "injected" },
+    { file = "verification/spec/mod.rs", item = "message_index" },
     { file = "verification/proof/mod.rs", item = "trusted_decls" },
 ]
 # Verified code inside a trusted file, opted back out so it is checked in
@@ -70,6 +71,13 @@ kind = "trait_spec"
 item = "ExPlugins"
 class = "C"
 assumes = "C5: has_pending is deterministic: it returns plugins_pending(self), a function of the plugin list's state. deliver and clear_commands are declared only (absorb checks what deliver returns)"
+
+[[trusted]]
+file = "verification/spec/assumptions.rs"
+kind = "trait_spec"
+item = "ExMessages"
+class = "C"
+assumes = "C9: Messages::index is deterministic: it returns message_index(self), a function of the Message. Every enum ganzir_macros::messages! generates returns its variant's position"
 
 [[trusted]]
 file = "verification/spec/assumptions.rs"
@@ -126,13 +134,6 @@ assumes = "TypeId is an opaque type carried for logic and Message identities in 
 # ---- B: declared, no contract -----------------------------------------------
 
 [[trusted]]
-file = "verification/spec/assumptions.rs"
-kind = "trait_spec"
-item = "ExMessages"
-class = "B"
-assumes = "Messages::index, declared without a contract"
-
-[[trusted]]
 file = "crates/ganzir/src/driver.rs"
 kind = "external_body"
 item = "paired"
@@ -151,7 +152,7 @@ file = "crates/ganzir/src/driver.rs"
 kind = "external"
 item = "execute"
 class = "B"
-assumes = "execute is outside Verus because it cannot type E::Hub. execute_commands borrows only plugins and commanding. A scheduler halt can move an active phase to Exited with Halted even with work outstanding, and this transition requires S::EXPLORES. That path calls the verified exit_with, so its exited postcondition holds"
+assumes = "execute is outside Verus because it cannot type E::Hub. execute_commands borrows only plugins and commanding. A scheduler halt can move an active phase to Exited with Halted even with work outstanding, and this transition requires S::EXPLORES. That path calls the verified exit_with, so its exited postcondition holds. Its body touches only plugins and commanding besides that call, so the routing table Preflight built is unchanged (same_routes holds across execute by this assumption, not by proof)"
 
 [[trusted]]
 file = "crates/ganzir/src/driver.rs"
@@ -254,6 +255,20 @@ kind = "cfg(not(verus_only))"
 item = "deliver_to:debug_assert!"
 class = "cfg"
 assumes = "Verus checks deliver_to without its debug-only panic on a plugin with no label; a panic cannot make a postcondition true"
+
+[[trusted]]
+file = "crates/ganzir/src/driver.rs"
+kind = "cfg(verus_only)"
+item = "reached: Ghost<Seq<PluginId>>,"
+class = "cfg"
+assumes = "a zero-sized ghost field Verus sees and normal builds lack: the plugins the last delivery picked, which only proof code writes and only the step contract reads (verification::selected). selected is only as strong as advance's one proof-block write of it from what deliver returned; a write of another value would verify"
+
+[[trusted]]
+file = "crates/ganzir/src/driver.rs"
+kind = "cfg(verus_only)"
+item = "reached: verification::nothing_reached()"
+class = "cfg"
+assumes = "Driver::new initializes the ghost field above with the empty record; normal builds have no field to initialize"
 
 # ---- termination ------------------------------------------------------------
 

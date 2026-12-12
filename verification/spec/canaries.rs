@@ -19,7 +19,7 @@ use crate::message::{Contains, Messages};
 
 verus! {
 
-/// Every assumption that claims something (C2-C8), on arbitrary inputs.
+/// Every assumption that claims something (C2-C9), on arbitrary inputs.
 fn canary_assumptions<
     E: Ecosystem,
     M: Messages,
@@ -49,6 +49,7 @@ fn canary_assumptions<
     let _ = <M as Contains<ShutdownRequested>>::project(&m);
     let _ = <M as Contains<Started>>::inject(Started);
     let _ = crate::driver::explores::<S>();
+    let _ = m.index();
     proof {
         super::assumptions::axiom_started_is_not_shutdown::<M>();
     }

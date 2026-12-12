@@ -381,6 +381,10 @@ pub(crate) struct Decl {
     pub(crate) cancels: Vec<usize>,
     /// The Outcome type its logic declares, if it has an adapter.
     pub(crate) adapter_outcome: Option<usize>,
+    /// Message indices of the Facts it declares, with
+    /// [`Wiring::confirmation`], as confirmations it names in
+    /// [`Out::send_then`].
+    pub(crate) confirmations: Vec<usize>,
 }
 
 impl Decl {
@@ -396,6 +400,7 @@ impl Decl {
             responses: Vec::new(),
             cancels: Vec::new(),
             adapter_outcome: None,
+            confirmations: Vec::new(),
         }
     }
 
@@ -580,6 +585,94 @@ impl<'a, L: LogicDefinition, M: Messages> Wiring<'a, L, M> {
                     *done = handler.call(logic, env, out);
                 }
             }
+        }
+        self
+    }
+
+    /// Declares that this logic names Fact `C` as the confirmation of a
+    /// Fact it sends with [`Out::send_then`].
+    ///
+    /// The logic must also wire a `&C` handler, where the confirmation
+    /// arrives, or Preflight reports
+    /// [`PreflightError::UnhandledConfirmation`](crate::PreflightError::UnhandledConfirmation).
+    /// Naming a confirmation the logic did not declare stops the instance
+    /// with [`Miswired::UndeclaredConfirmation`](crate::Miswired::UndeclaredConfirmation)
+    /// the first time it is sent.
+    ///
+    /// `C` may be any Fact except the kernel's
+    /// [`ShutdownRequested`](crate::ShutdownRequested): a confirmation
+    /// reaches only its sender, so it would never ask the instance to stop,
+    /// and Preflight reports
+    /// [`PreflightError::KernelConfirmation`](crate::PreflightError::KernelConfirmation).
+    /// To stop once a sent Fact is delivered, name a Fact of the logic's own
+    /// and send `ShutdownRequested` with [`Out::send`] from its handler.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use core::convert::Infallible;
+    /// use ganzir::{App, Logic, LogicDefinition, Out, Started, Wiring};
+    /// # use ganzir::{Adapter, Contains, Ecosystem, PluginId};
+    /// # pub enum AnyEco {}
+    /// # impl Ecosystem for AnyEco {
+    /// #     type Cx<O> = ();
+    /// #     type Hub<M> = ();
+    /// #     type Instant = u64; type Duration = u64;
+    /// #     fn after(at: u64, d: u64) -> u64 { at.saturating_add(d) }
+    /// #     fn execute<A: Adapter<Ecosystem = Self>, M: Contains<A::Outcome> + Send + 'static>(_: &mut (), _: PluginId, _: &mut A, _: A::Command) {}
+    /// # }
+    /// #[derive(Debug, Clone, PartialEq, Eq)]
+    /// pub struct Quiet;
+    /// #[derive(Debug, Clone, PartialEq, Eq)]
+    /// pub struct AllQuiet;
+    /// ganzir_macros::fact!(Quiet, AllQuiet);
+    /// ganzir_macros::messages! { pub enum Msg { Quiet(Quiet), AllQuiet(AllQuiet) } }
+    ///
+    /// pub struct Asker;
+    /// impl LogicDefinition for Asker {
+    ///     type Command = Infallible;
+    ///     type Outcome = Infallible;
+    ///     fn name() -> std::borrow::Cow<'static, str> { "asker".into() }
+    /// }
+    /// impl Logic<Msg> for Asker {
+    ///     fn wire(w: &mut Wiring<Self, Msg>) {
+    ///         w.on(Self::on_started)
+    ///             .on(Self::on_all_quiet)
+    ///             .confirmation::<AllQuiet>();
+    ///     }
+    /// }
+    /// impl Asker {
+    ///     fn on_started(&mut self, _: &Started, out: &mut Out<Msg, Self>) {
+    ///         // `AllQuiet` comes back to this plugin alone once every
+    ///         // handler of `Quiet` has run and what they sent is delivered.
+    ///         out.send_then(Quiet, AllQuiet);
+    ///     }
+    ///     fn on_all_quiet(&mut self, _: &AllQuiet, _: &mut Out<Msg, Self>) {}
+    /// }
+    /// assert!(App::<AnyEco, Msg>::builder().add_plugin(Asker).build().is_ok());
+    ///
+    /// // Declared without a handler, the confirmation would reach nobody.
+    /// pub struct Deaf;
+    /// impl LogicDefinition for Deaf {
+    ///     type Command = Infallible;
+    ///     type Outcome = Infallible;
+    ///     fn name() -> std::borrow::Cow<'static, str> { "deaf".into() }
+    /// }
+    /// impl Logic<Msg> for Deaf {
+    ///     fn wire(w: &mut Wiring<Self, Msg>) {
+    ///         w.confirmation::<AllQuiet>();
+    ///     }
+    /// }
+    /// let report = App::<AnyEco, Msg>::builder().add_plugin(Deaf).build().expect_err("no handler");
+    /// assert!(report.to_string().contains("wires no `&AllQuiet` handler"));
+    /// ```
+    // design-basis:one-queue
+    pub fn confirmation<C: Fact>(&mut self) -> &mut Self
+    where
+        M: Contains<C>,
+    {
+        if let Mode::Declare(d) = &mut self.mode {
+            d.confirmations.push(<M as Contains<C>>::INDEX);
         }
         self
     }
@@ -787,6 +880,13 @@ mod sealed {
 #[cfg_attr(verus_only, verus::trusted)]
 pub(crate) enum Sent<M> {
     Fact(M),
+    /// A Fact whose sender is told, with `then`, once it has been handled.
+    /// `then` is boxed so this variant does not double the size of every
+    /// outbox item.
+    Confirmed {
+        msg: M,
+        then: alloc::boxed::Box<M>,
+    },
     Request {
         id: u64,
         msg: M,
@@ -898,8 +998,19 @@ impl<M: Messages, L: LogicDefinition> Out<M, L> {
     /// tests; the driver reads the outbox itself.
     pub fn sent(&self) -> impl Iterator<Item = &M> {
         self.sent.iter().filter_map(|s| match s {
-            Sent::Fact(m) | Sent::Request { msg: m, .. } | Sent::Response { msg: m, .. } => Some(m),
+            Sent::Fact(m)
+            | Sent::Confirmed { msg: m, .. }
+            | Sent::Request { msg: m, .. }
+            | Sent::Response { msg: m, .. } => Some(m),
             Sent::Stopped { .. } | Sent::Cancel { .. } => None,
+        })
+    }
+    /// The Facts sent with [`send_then`](Self::send_then) so far, in
+    /// order, each with the confirmation it named. For tests.
+    pub fn confirmations(&self) -> impl Iterator<Item = (&M, &M)> {
+        self.sent.iter().filter_map(|s| match s {
+            Sent::Confirmed { msg, then } => Some((msg, &**then)),
+            _ => None,
         })
     }
     /// The Requests of type `R` canceled so far, in order. For tests.
@@ -958,6 +1069,55 @@ impl<M: Messages, L: LogicDefinition> Out<M, L> {
         M: Contains<F>,
     {
         self.sent.push(Sent::Fact(M::inject(f)));
+    }
+    /// Emits a Fact like [`send`](Self::send), and names `then`, a
+    /// confirmation the driver delivers to this plugin alone once the Fact
+    /// has been handled.
+    ///
+    /// The confirmation arrives after every plugin that handles `f` has run
+    /// its handler for it, and after every Message the driver enqueued while
+    /// taking in what those handlers emitted for it has been delivered: what
+    /// they sent, and the automatic [`Detached`](crate::Canceled::Detached)
+    /// answer to a Cancel they sent for a Request whose provider wires no
+    /// cancel handler. A Message is delivered when the driver
+    /// has taken it off its flow and every handler it reaches has run: none,
+    /// for a Fact nobody handles or an answer on
+    /// [`Route::Late`](crate::Route::Late). In particular:
+    ///
+    /// - A handler that sends nothing adds nothing to wait for.
+    /// - A Request a handler sent is delivered when its provider's handler
+    ///   has run. Its Response is not waited for.
+    /// - Only what the driver enqueued while taking in the handlers'
+    ///   emissions counts, not what those Messages cause in turn when
+    ///   delivered, and not a Command or the Outcome its adapter later
+    ///   reports. A
+    ///   handler with work still to do says so in a Message it sends while
+    ///   handling `f`.
+    /// - A Fact nobody handles is confirmed once the Fact itself is
+    ///   delivered.
+    /// - Handlers run, and the confirmation arrives, in every phase,
+    ///   Stopping included. An instance that exits first never delivers it.
+    ///
+    /// The confirmation travels on this plugin's own flow, as
+    /// [`Route::Confirmation`](crate::Route::Confirmation), and reaches
+    /// only this plugin's `&C` handler, even when other plugins handle `C`.
+    /// Declare `C` in [`Logic::wire`] with [`Wiring::confirmation`]; a
+    /// confirmation the logic did not declare stops the instance with
+    /// [`Miswired::UndeclaredConfirmation`](crate::Miswired::UndeclaredConfirmation).
+    /// The kernel's [`ShutdownRequested`](crate::ShutdownRequested) cannot
+    /// be a confirmation (Preflight reports
+    /// [`PreflightError::KernelConfirmation`](crate::PreflightError::KernelConfirmation)).
+    ///
+    /// [`Wiring::confirmation`]'s example sends one.
+    // design-basis:one-queue, design-basis:flows-served-in-turn
+    pub fn send_then<F: Fact, C: Fact>(&mut self, f: F, then: C)
+    where
+        M: Contains<F> + Contains<C>,
+    {
+        self.sent.push(Sent::Confirmed {
+            msg: <M as Contains<F>>::inject(f),
+            then: alloc::boxed::Box::new(<M as Contains<C>>::inject(then)),
+        });
     }
     /// Sends a Request to its one handler, and returns the [`RequestId`]
     /// its Response will come back with, only to this plugin.

@@ -9,6 +9,7 @@ Every mutant of `crates/ganzir/src/driver.rs` that Verus accepts is either rejec
 | `52d01b4` | 1, Lifecycle and Holds (safety only) | 188 | 63 | 96 | 29 | 40% (may be skewed: see below) |
 | `d87d220` | 1, plus per-step progress | 188 | 72 | 87 | 29 | 45% |
 | `285b851` | 1, after the second review | 192 | 70 | 89 | 33 | 44% |
+| `d91e765` | Confirmation tracking, with the delivering step's promises: only its own mutants (`--re 'track_answer\|::emit\|settle\|::enqueue\|answer_route\|driver\.rs:1790:\|driver\.rs:1724:'`), plus `answer_route`, now specified as a Response or Late route. The one miss deletes `answer_route`'s `Detached` arm: which of the two routes an answer takes is the terminal-answer tranche's ([request-lifecycle](../docs/design-basis/product/request-lifecycle.md)) | 25 | 23 | 1 | 1 | 96% |
 
 At `285b851` two `take_in` mutants are missed that `d87d220` caught: its per-call promise moved to tranche 2, with the whole intake loop ([kernel-verification](../docs/design-basis/architecture/kernel-verification.md)). Every other group is as below, give or take a mutant as the code moved.
 
@@ -44,6 +45,32 @@ cargo-mutants changes one operator or replaces one function's result. It does no
 | C3's axiom ensures `false` | 3 canaries failed | `canary_assumptions` verifies, and the check fails |
 | `step` skips `take_in` for every Outcome | verified | verified: tranche 2 proves the whole intake loop |
 | `step` returns a made-up `Delivered` before calling `advance` | verified | verified: tranche 2 (the intake loop) or the Witness tranche (which Envelope `Delivered` names) |
+
+The confirmation tracking's adversarial review found these. Each edit's own proof calls were removed too, so the public promise is what rejects it:
+
+| Edit | Before | Now |
+|---|---|---|
+| `advance` settles only when `seq == 0` | verified | rejected: `confirms_delivered`, through `advanced` |
+| `absorb` enqueues a `send_then`'s Fact without tracking it | verified | rejected: `roots_for` |
+| `enqueue` does not advance `next_seq` | verified | rejected: `distinct_seqs` |
+| `deliver_to` passes `absorb` the cause `0`, not the delivered `seq` | verified | rejected: `sends_tracked`, through `handled` |
+| `advance` enqueues a second copy of a delivered confirmation | verified | rejected: `confirmations_fresh` |
+| Two equal `send_then`s share one tracked Fact | allowed by the spec (found by reading it) | rejected: `roots_for`, which pairs each entry with its own place among the Facts sent |
+| `advance` pushes a delivered confirmation back unchanged | allowed by the spec (found by reading it) | rejected: `confirmations_fresh`, which tells what a step enqueued by position |
+| A step enqueues a confirmation of the delivered `seq` that nothing tracked | allowed by the spec (found by reading it) | rejected: `confirms_step` |
+| `absorb` skips enqueuing a Request while it delivers a broadcast waiting to be confirmed | verified | rejected: `entries_enqueued`, which lists the Requests and Cancels sent against those enqueued |
+| `absorb` enqueues a Request as a Cancel while it delivers a broadcast waiting to be confirmed | verified | rejected: `entries_enqueued`, which compares each one's route, id and Message, in order |
+| `absorb` gives a Cancel the wrong Request index while it delivers a broadcast waiting to be confirmed | allowed by the count alone (found by reading it) | rejected: `entries_enqueued` |
+| `absorb` enqueues a plain Fact with another value while it delivers a broadcast waiting to be confirmed | allowed by the count alone (found by reading it) | rejected: `entries_enqueued`, which compares each Fact's Message, in order |
+| `deliver` sends a Request to no plugin while it is part of a broadcast waiting to be confirmed | allowed by the spec (found by reading it) | rejected: `dispatched`, which names a Request's provider as its only target |
+| `deliver` counts a Request whose type has no provider as delivered to no plugin | verified | rejected: `dispatched`, which requires exactly one target; `deliver` stops the instance `Miswired::NoProvider` instead |
+| `advance` rewires a Request's type to another plugin, or clears the routing table, just before delivering it | verified | rejected: `same_routes`, which `start`, `step` and `advance` promise, keeping the table `Driver::new` was given (`routed_by`) |
+| `advance` swaps in another routing table only for the call to `deliver`, then restores it | verified | rejected: `selected`, through `delivery_step`, which checks the plugins `deliver` picked against the table the step began with |
+| `advance` hands `deliver` the dequeued Request re-routed as `Late`, so it picks no plugin | verified | rejected: `selected`, which checks the pick against the Envelope as it was queued |
+
+Still open: an `absorb` that skips enqueuing an answer (a Response, or a stop), or the automatic `Detached` answer to a Cancel, while it delivers a broadcast waiting to be confirmed verifies, since `entries_enqueued` does not list answers. An answer is enqueued only while its Request is in the right state, which `absorb`'s checks ensure, but the proof does not carry that from the checks to the enqueuing. That belongs with the terminal-answer tranche ([request-lifecycle](../docs/design-basis/product/request-lifecycle.md)).
+
+Also open: `execute` is outside Verus (it cannot type `E::Hub`), so an `execute` that rewrites the routing table verifies; `obligations.toml` records that it is trusted to keep the table. `selected` reads the ghost record `advance` writes from what `deliver` returned; a proof block in `driver.rs` that wrote another value would verify, so that one line is trusted as written. `dispatched` says which plugins `deliver` picks for a Request, not that each one is handed it. A `deliver` that picks the provider and then skips calling it still verifies. That belongs with the proof that every target receives a delivery, the Witness tranche above.
 
 The full mutation job was skipped. Two manual halt mutations were checked:
 

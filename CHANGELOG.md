@@ -7,16 +7,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0]
+
+Released as the Git tag `v0.4.0` of <https://github.com/nathaniel-may/ganzir>. Install it as a Git dependency.
+
 ### Breaking changes
 
-- **`ganzir-log` writes log format 2.** The run line reads `log-format=2`. A payload object's field names are strings, and each name identifies one value. Payload fields render in their names' lexical order in both text and JSON, where 0.3.0 kept the order they were supplied in. The fixed head keeps its defined order. In text, every field name follows the string path-segment quoting rule, so a name that reads as an integer or a bool is quoted: the integer key `1` renders as `"1"`, where 0.3.0 wrote a bare `1`.
+- **`Route` has a `Confirmation { to, of }` variant.** `Route` is not `#[non_exhaustive]`, so a Witness that matches on it exhaustively no longer compiles until it handles the new variant.
+- **`SimRun`, `TokioRun` and `Driver` are `#[must_use]`.** Code that drops one without reading it now gets an `unused_must_use` warning, which fails a build that denies warnings.
+- **`ganzir-log` writes log format 2.** The run line reads `log-format=2`. Two changes make up the format:
+  - A payload object's field names are strings, and each name identifies one value. Payload fields render in their names' lexical order in both text and JSON, where 0.3.0 kept the order they were supplied in. The fixed head keeps its defined order. In text, every field name follows the string path-segment quoting rule, so a name that reads as an integer or a bool is quoted: the integer key `1` renders as `"1"`, where 0.3.0 wrote a bare `1`.
+  - A confirmation has its own kind, `confirmation`, and glyph, `✓`, and links the Fact it confirms: `Kind` has a `Confirmation` variant, `Head` has an `of` field, JSON has an `of` key, and the text tail starts with `of=<seq>`.
 - **`Value::Map` holds a `BTreeMap<String, Value>`.** The `Key` type is removed. A supported Serde map key becomes its string form when the payload is built, as `serde_json` writes it: integers, bools and chars become their text, so the integer `1` and the string `"1"` are the same name. `Payload::from_serialize` fails with the new `Error::DuplicateField(name)` when two keys of one map, or two fields of one struct after `rename` or `flatten`, share a name. `Error::MapKey` still means a map key of an unsupported type. `Payload::adapter_line` takes a `BTreeMap<String, Value>` instead of a `Vec`.
 - **`ganzir-log-tokio` writes a repeated tracing field once.** An event such as `info!(a = 1, a = 3)`, which 0.3.0 wrote as `a=1 a=3`, renders one `a` with the last value recorded. A repeated `message` follows the same rule.
 
 ### Upgrade from v0.3.0
 
-1. Update any log reader that checks `log-format` to accept `2`. A reader that matched payload fields by position must match them by name, since fields now come in lexical order. In text, read a quoted field name such as `"1"` as the name `1`.
-2. Build a payload's fields as a `BTreeMap<String, Value>`: replace `vec![(Key::from("port"), value)]` with `BTreeMap::from([("port".into(), value)])`, and a `Key::Int`, `Key::UInt` or `Key::Bool` key with its string form, such as `"1".into()`. Pass the map to `Payload::adapter_line` or wrap it in `Value::Map`.
+1. Update all Ganzir Git dependency pins to `v0.4.0`.
+2. In a Witness that matches `Route` exhaustively, add an arm for `Route::Confirmation { to, of }`. `to` is the plugin that sent the confirmed Fact, and `of` is that Fact's `seq`.
+3. Read or explicitly discard each `SimRun`, `TokioRun` and `Driver`. A test that checks only its recorder writes `let _ = run(app, config, &mut rec);`.
+4. Update any log reader that checks `log-format` to accept `2`. A reader that matched payload fields by position must match them by name, since fields now come in lexical order. In text, read a quoted field name such as `"1"` as the name `1`. Expect the `confirmation` kind, the `✓` glyph and the `of` link.
+5. If you build a `ganzir_log::Head` with a struct literal, end it with `..Head::new(time_ms, level, kind)`, or set `of: None`. Add a `Kind::Confirmation` arm to an exhaustive match on `Kind`.
+6. Build a payload's fields as a `BTreeMap<String, Value>`: replace `vec![(Key::from("port"), value)]` with `BTreeMap::from([("port".into(), value)])`, and a `Key::Int`, `Key::UInt` or `Key::Bool` key with its string form, such as `"1".into()`. Pass the map to `Payload::adapter_line` or wrap it in `Value::Map`.
+
+### Added
+
+- `Out::send_then(fact, confirmation)` sends a Fact as `Out::send` does and names a Fact value of the sender's own. The driver delivers that value to the sender alone, on its own flow, as `Route::Confirmation`, once the Fact is delivered and every Message its handlers sent while handling it is delivered. A Request counts as delivered when its provider has handled it, and its Response is not waited for.
+- `Wiring::confirmation::<C>()` declares a confirmation. Preflight reports a declared confirmation with no `&C` handler (`PreflightError::UnhandledConfirmation`) and the kernel's `ShutdownRequested` used as one (`PreflightError::KernelConfirmation`). Sending a confirmation the logic did not declare stops the instance with `Miswired::UndeclaredConfirmation`.
+- `Miswired::NoProvider`: a Request reached delivery with no provider. Preflight rules this out for every App it accepts; the driver checks it rather than count such a Request as delivered.
+- `Out::confirmations` lets a unit test read the Facts a handler sent with `send_then`, each with its confirmation. `ganzir-test`'s `deliver` docs show it.
+- The kernel proof covers the confirmation: Verus proves that it is enqueued exactly once, carrying the Message its sender gave, only after its Fact and every Message enqueued for its handlers are delivered, and that an exit clears the tracking. It also proves that every Fact a handler sent is enqueued, in order, with the Message it was sent with, and every Request and Cancel, in order, with its own route, id and Message, and that `deliver` picks exactly one plugin for a Request, its provider in the routing table, or stops the instance. That a step settles a Request only after such a pick, against the Envelope it took and the table it began with, is proved of a ghost record the step writes once from what `deliver` returned; that one write is trusted, not proved. Every verified call keeps the table Preflight built; `Driver::execute`, which Verus cannot check, is trusted to. That the provider is then handed it, which belongs with the proof that every delivery reaches its targets, is not proved yet. That each answer to a Request, and the automatic `Detached` answer to a Cancel, is enqueued is not proved yet.
+- `ganzir-log` logs a confirmation with kind `confirmation`, glyph `✓`, and `of`, the `seq` of the Fact it confirms.
+- The `ganzir-requests` crate docs show sessions: the pattern for keeping the latest value from each sender under an open Request.
+
+### Missing from the v0.3.0 upgrade notes
+
+An upgrade from v0.2.0 also needs these:
+
+- A helper that takes an `App` changes too. One that adds plugins takes and returns an `AppBuilder<E, Msg, impl Plugins<E, Msg>>`. One that runs or inspects an application takes the built `App`.
+- `PreflightReport` implements `core::error::Error`, so `build()?` works in a `main` that returns `Result<(), Box<dyn core::error::Error>>`.
 
 ## [0.3.0]
 

@@ -15,6 +15,7 @@ pub ganzir_log::Format::Text
 pub enum ganzir_log::Kind
 pub ganzir_log::Kind::Cancel
 pub ganzir_log::Kind::Command
+pub ganzir_log::Kind::Confirmation
 pub ganzir_log::Kind::Fact
 pub ganzir_log::Kind::Late
 pub ganzir_log::Kind::Log
@@ -71,6 +72,7 @@ pub ganzir_log::Head::cause: core::option::Option<u64>
 pub ganzir_log::Head::instance: core::option::Option<ganzir_run::InstanceId>
 pub ganzir_log::Head::kind: ganzir_log::Kind
 pub ganzir_log::Head::level: ganzir_log::Level
+pub ganzir_log::Head::of: core::option::Option<u64>
 pub ganzir_log::Head::plugin: core::option::Option<ganzir_log::PluginRef<'a>>
 pub ganzir_log::Head::rid: core::option::Option<u64>
 pub ganzir_log::Head::seq: core::option::Option<u64>

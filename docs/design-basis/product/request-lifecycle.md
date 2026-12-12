@@ -1,7 +1,7 @@
 ---
 kind: product
 parents: [start-and-drain-an-instance, compose-an-application, write-and-test-a-plugin]
-related: [one-queue, flows-served-in-turn, public-api-components, holds-gate-phases, order-independent-results]
+related: [one-queue, flows-served-in-turn, public-api-components, holds-gate-phases, order-independent-results, fact-confirmation]
 evidence:
   - claim: request-correlation
     tier: test
@@ -45,6 +45,8 @@ Misuse surfaces as follows. A Response handler that does not take the Request's 
 
 **Correlation.** The driver issues a typed `RequestId<R>` for each Request. It's instance-local. Store it in memory, never persist it or add a correlation key to the protocol. The provider receives a `Reply<R>` token and keeps the token for work it has yet to answer.
 
+**Sessions.** The latest value from each sender is kept by a [Session](../glossary.md): an open Request whose `RequestId` both ends key their state by, with later Requests naming it and a Cancel ending it. Its id stays out of Facts. `ganzir-requests`' crate docs show the pattern with an example ([`crates/ganzir-requests/src/lib.rs`](../../../crates/ganzir-requests/src/lib.rs)).
+
 ## one-terminal-answer
 
 **Terminal answers.** A requester's Response handler takes `Answer<'_, R>` and `RequestId<R>`, and handles both the Response and `Canceled`. Only the provider can wire its cancel handler and answer the Request. There is no protocol opt-in or Preflight declaration for cancelability. A Cancel travels on the requester's flow. It gets no answer of its own and repeats do nothing.
@@ -81,6 +83,7 @@ Under all absorption orders, can a live requester observe two terminal answers f
 ## Cases
 
 - Pass — A Cancel with no handler gives one Detached and the later provider answer is witnessed on Route::Late.
+- Pass — Two senders running one logic each keep their latest value in a collector through their own Session, with no name or key field in the protocol.
 - Fail — Per-protocol keys can collide across two independently written requesters. An ordinary Request for Cancel requires keeping two terminal results straight.
 
 ## Evidence

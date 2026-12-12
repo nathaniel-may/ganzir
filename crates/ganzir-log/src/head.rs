@@ -30,7 +30,10 @@ pub struct Head<'a> {
     pub level: Level,
     /// The delivery's [sequence number](ganzir::Envelope::seq).
     pub seq: Option<u64>,
-    /// The `seq` of the Message being handled when this one was emitted.
+    /// The `seq` of the Message being handled when this one was emitted,
+    /// as [`Envelope::cause`](ganzir::Envelope::cause) says: for a Message
+    /// the driver built, what caused it, such as the last tracked delivery
+    /// for a confirmation.
     pub cause: Option<u64>,
     /// The plugin the record is about, or `None`, as for a Fact the kernel
     /// sent.
@@ -40,8 +43,13 @@ pub struct Head<'a> {
     /// The Request's number, from the route of a Request, Response, Cancel
     /// or Late answer. It wins over a `Reply` found in the payload.
     pub rid: Option<u64>,
+    /// The `seq` of the Fact a confirmation confirms, from
+    /// [`Route::Confirmation`](ganzir::Route::Confirmation). Written first
+    /// in the tail, as `of=<seq>`, before `took` when a caller sets both.
+    pub of: Option<u64>,
     /// How long the Request was open, in milliseconds, on a Response
-    /// (a Cancellation included). Written first in the tail.
+    /// (a Cancellation included). Written in the tail as `took=<n>ms`:
+    /// first, or right after `of` when a caller sets both.
     pub took_ms: Option<u64>,
     /// The instance the record comes from. JSON carries it; a text line
     /// does not.
@@ -61,6 +69,7 @@ impl Head<'_> {
             plugin: None,
             kind,
             rid: None,
+            of: None,
             took_ms: None,
             instance: None,
         }
@@ -135,6 +144,9 @@ pub enum Kind {
     Outcome,
     /// A Fact. Glyph `•`.
     Fact,
+    /// A confirmation, which a plugin named with
+    /// [`Out::send_then`](ganzir::Out::send_then). Glyph `✓` (U+2713).
+    Confirmation,
     /// An adapter line, or one of the log's own lines. Glyph `¶`.
     Log,
 }
@@ -150,6 +162,7 @@ impl Kind {
             Kind::Command => '\u{2193}',
             Kind::Outcome => '\u{2191}',
             Kind::Fact => '\u{2022}',
+            Kind::Confirmation => '\u{2713}',
             Kind::Log => '\u{00B6}',
         }
     }
@@ -164,6 +177,7 @@ impl Kind {
             Kind::Command => "command",
             Kind::Outcome => "outcome",
             Kind::Fact => "fact",
+            Kind::Confirmation => "confirmation",
             Kind::Log => "log",
         }
     }

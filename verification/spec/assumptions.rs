@@ -81,7 +81,10 @@ pub trait ExContains<T: Message> {
     ;
 }
 
-// `Messages::index` is declared without a contract: callable, nothing more.
+// C9. A Message's index is a function of the Message: `Messages::index`
+// returns `message_index(self)`. True of every enum `ganzir_macros::messages!`
+// generates, where it is the variant's position; a hand-written impl that
+// answers differently for the same value could violate it.
 #[verifier::external_trait_specification]
 pub trait ExMessages:
     Sized
@@ -96,7 +99,10 @@ pub trait ExMessages:
 {
     type ExternalTraitSpecificationFor: Messages;
 
-    fn index(&self) -> usize;
+    fn index(&self) -> (r: usize)
+        ensures
+            r == super::message_index::<Self>(self),
+    ;
 }
 
 // C7. The application's message enum keeps the kernel's Lifecycle Messages

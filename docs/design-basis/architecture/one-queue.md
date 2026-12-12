@@ -1,7 +1,7 @@
 ---
 kind: architecture
 parents: [no-domain-concepts, pure-logic]
-related: [no-domain-concepts, outcomes-re-enter, message-enum-written-out, flows-served-in-turn, request-lifecycle]
+related: [no-domain-concepts, outcomes-re-enter, message-enum-written-out, flows-served-in-turn, request-lifecycle, fact-confirmation, plugin-isolation]
 evidence:
   - claim: request-handler-count
     tier: test
@@ -16,6 +16,18 @@ evidence:
 # One queue for Messages
 
 Plugins communicate through Messages. A Fact reaches every handler for its type. A Request has exactly one handler and its Response goes back to its requester. The driver also admits Outcomes to the queue. Register handlers in the logic's `wire`, the plugin's declaration of wiring. Keep handler methods private and deny dead code so an unregistered method fails to build. Tests can drive a handler with `ganzir_test::deliver` or `Seed`.
+
+Every Message travels on one route, which a Witness sees on its Envelope:
+
+| Route | Waits on the flow of | Reaches |
+| --- | --- | --- |
+| `Fact` | its sender, or the kernel's | every handler for its type |
+| `Request` | its requester | its one provider |
+| `Response` | its provider | its requester alone |
+| `Cancel` | its requester | the provider's cancel handler, the first time only |
+| `Late` | its provider | nobody: a Witness only |
+| `Outcome` | the plugin whose adapter reported it | that plugin alone |
+| `Confirmation` | the plugin that sent the confirmed Fact | that plugin alone, once the Fact and everything its handlers sent while handling it are [delivered](../product/fact-confirmation.md) |
 
 Preflight checks handler counts, duplicate inputs, Outcome wiring and whether an App meets its plugins' declared ordering levels. [Plugin checks](../product/plugin-preflight.md) also run during Preflight. The driver reports mistakes that require delivery to detect as `ExitReason::Miswired`.
 

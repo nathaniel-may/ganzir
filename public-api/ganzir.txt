@@ -50,6 +50,8 @@ pub ganzir::Miswired::ForeignReply::plugin: ganzir::PluginLabel
 pub ganzir::Miswired::ForeignReply::request: &'static str
 pub ganzir::Miswired::HoldKeyNotIssued
 pub ganzir::Miswired::HoldKeyNotIssued::plugin: ganzir::PluginLabel
+pub ganzir::Miswired::NoProvider
+pub ganzir::Miswired::NoProvider::request: &'static str
 pub ganzir::Miswired::NotCanceled
 pub ganzir::Miswired::NotCanceled::plugin: ganzir::PluginLabel
 pub ganzir::Miswired::NotCanceled::request: &'static str
@@ -59,6 +61,10 @@ pub ganzir::Miswired::NotItsCancel::request: &'static str
 pub ganzir::Miswired::NotItsRequest
 pub ganzir::Miswired::NotItsRequest::plugin: ganzir::PluginLabel
 pub ganzir::Miswired::NotItsRequest::request: &'static str
+pub ganzir::Miswired::UndeclaredConfirmation
+pub ganzir::Miswired::UndeclaredConfirmation::confirmation: &'static str
+pub ganzir::Miswired::UndeclaredConfirmation::kernel: bool
+pub ganzir::Miswired::UndeclaredConfirmation::plugin: ganzir::PluginLabel
 pub ganzir::Miswired::UnhandledResponse
 pub ganzir::Miswired::UnhandledResponse::plugin: ganzir::PluginLabel
 pub ganzir::Miswired::UnhandledResponse::request: &'static str
@@ -83,6 +89,9 @@ pub ganzir::PreflightError::CancellationHandler::plugin: ganzir::PluginLabel
 pub ganzir::PreflightError::DuplicateRequestHandler
 pub ganzir::PreflightError::DuplicateRequestHandler::handlers: alloc::vec::Vec<ganzir::PluginLabel>
 pub ganzir::PreflightError::DuplicateRequestHandler::request: &'static str
+pub ganzir::PreflightError::KernelConfirmation
+pub ganzir::PreflightError::KernelConfirmation::confirmation: &'static str
+pub ganzir::PreflightError::KernelConfirmation::plugin: ganzir::PluginLabel
 pub ganzir::PreflightError::MissingRequestHandler
 pub ganzir::PreflightError::MissingRequestHandler::request: &'static str
 pub ganzir::PreflightError::MissingRequestHandler::senders: alloc::vec::Vec<ganzir::PluginLabel>
@@ -102,6 +111,9 @@ pub ganzir::PreflightError::RequestWithoutReply::request: &'static str
 pub ganzir::PreflightError::ResponseWithoutId
 pub ganzir::PreflightError::ResponseWithoutId::plugin: ganzir::PluginLabel
 pub ganzir::PreflightError::ResponseWithoutId::response: &'static str
+pub ganzir::PreflightError::UnhandledConfirmation
+pub ganzir::PreflightError::UnhandledConfirmation::confirmation: &'static str
+pub ganzir::PreflightError::UnhandledConfirmation::plugin: ganzir::PluginLabel
 pub ganzir::PreflightError::UnhandledOutcome
 pub ganzir::PreflightError::UnhandledOutcome::outcome: &'static str
 pub ganzir::PreflightError::UnhandledOutcome::plugin: ganzir::PluginLabel
@@ -120,6 +132,9 @@ pub enum ganzir::Route
 pub ganzir::Route::Cancel
 pub ganzir::Route::Cancel::from: ganzir::PluginId
 pub ganzir::Route::Cancel::id: u64
+pub ganzir::Route::Confirmation
+pub ganzir::Route::Confirmation::of: u64
+pub ganzir::Route::Confirmation::to: ganzir::PluginId
 pub ganzir::Route::Fact
 pub ganzir::Route::Fact::from: core::option::Option<ganzir::PluginId>
 pub ganzir::Route::Late
@@ -200,6 +215,7 @@ pub fn ganzir::Out<M, L>::cancel<R: ganzir::Request>(&mut self, ganzir::RequestI
 pub fn ganzir::Out<M, L>::cancels<R: ganzir::Request>(&self) -> impl core::iter::traits::iterator::Iterator<Item = ganzir::RequestId<R>> + '_ where M: ganzir::Contains<R>
 pub fn ganzir::Out<M, L>::command(&mut self, <L as ganzir::LogicDefinition>::Command)
 pub fn ganzir::Out<M, L>::commands(&self) -> &[<L as ganzir::LogicDefinition>::Command]
+pub fn ganzir::Out<M, L>::confirmations(&self) -> impl core::iter::traits::iterator::Iterator<Item = (&M, &M)>
 pub fn ganzir::Out<M, L>::detached<R: ganzir::Request>(&mut self, ganzir::Reply<R>) where M: ganzir::Contains<R>
 pub fn ganzir::Out<M, L>::hold(&mut self, &'static str) -> core::option::Option<ganzir::HoldKey>
 pub fn ganzir::Out<M, L>::placed(&self) -> impl core::iter::traits::iterator::Iterator<Item = (ganzir::HoldKey, &'static str)>
@@ -208,6 +224,7 @@ pub fn ganzir::Out<M, L>::released(&self) -> impl core::iter::traits::iterator::
 pub fn ganzir::Out<M, L>::request<R: ganzir::Request>(&mut self, R) -> ganzir::RequestId<R> where M: ganzir::Contains<R>
 pub fn ganzir::Out<M, L>::respond<R: ganzir::Request>(&mut self, ganzir::Reply<R>, <R as ganzir::Request>::Response) where M: ganzir::Contains<<R as ganzir::Request>::Response>
 pub fn ganzir::Out<M, L>::send<F: ganzir::Fact>(&mut self, F) where M: ganzir::Contains<F>
+pub fn ganzir::Out<M, L>::send_then<F: ganzir::Fact, C: ganzir::Fact>(&mut self, F, C) where M: ganzir::Contains<F> + ganzir::Contains<C>
 pub fn ganzir::Out<M, L>::sent(&self) -> impl core::iter::traits::iterator::Iterator<Item = &M>
 pub fn ganzir::Out<M, L>::stopped<R: ganzir::Request>(&mut self, ganzir::Reply<R>) where M: ganzir::Contains<R>
 pub fn ganzir::Out<M, L>::stops<R: ganzir::Request>(&self) -> impl core::iter::traits::iterator::Iterator<Item = (ganzir::Reply<R>, ganzir::Canceled)> + '_ where M: ganzir::Contains<R>
@@ -302,6 +319,7 @@ pub const ganzir::Stopping::KIND: ganzir::Kind
 pub const ganzir::Stopping::NAME: &'static str
 pub struct ganzir::Wiring<'a, L: ganzir::LogicDefinition, M>
 impl<'a, L: ganzir::LogicDefinition, M: ganzir::Messages> ganzir::Wiring<'a, L, M>
+pub fn ganzir::Wiring<'a, L, M>::confirmation<C: ganzir::Fact>(&mut self) -> &mut Self where M: ganzir::Contains<C>
 pub fn ganzir::Wiring<'a, L, M>::on<K, H: ganzir::Handler<L, M, K>>(&mut self, H) -> &mut Self
 pub const ganzir::REPLY_TOKEN: &str
 pub trait ganzir::Adapter
