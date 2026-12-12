@@ -502,7 +502,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
             verification::inv(&d),
             #[verifier::proof_note("design-basis:fact-confirmation: construction stores the supplied routing table")]
             verification::routed_by(&d, routes),
-            #[verifier::proof_note("design-basis:fact-confirmation: a new instance tracks no confirmed Fact")]
+            #[verifier::proof_note("design-basis:fact-confirmation: a new instance tracks no broadcast or answer")]
             verification::confirmation::cleared(verification::cf(&d)),
             #[verifier::proof_note("design-basis:one-queue: a new instance starts with every flow empty")]
             verification::queue_empty(&d),
@@ -1371,7 +1371,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
         ensures
             verification::holds_step(old(self), final(self)),
             r matches Err(reason) ==> (reason is Miswired || (reason is Halted && verification::scheduler_explores::<S>())),
-            #[verifier::proof_note("design-basis:fact-confirmation: a successful delivery of a tracked Fact waits only for sequences it appended to the flows")]
+            #[verifier::proof_note("design-basis:fact-confirmation: a successful delivery only appends to the flows and enqueues no confirmation; every new wait is the delivered seq's (on an appended Envelope when it was tracked) or a new broadcast's on itself, tracked with its Fact on its sender's flow; and a delivered tracked broadcast waits for every untracked Message it appended")]
             r is Ok ==> verification::handled(old(self), final(self), env.seq),
     ))]
     fn deliver<W: Witness<M>, S: Scheduler>(
@@ -1433,7 +1433,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
         ensures
             verification::holds_step(old(self), final(self)),
             r matches Err(reason) ==> (reason is Miswired || reason is Halted),
-            #[verifier::proof_note("design-basis:fact-confirmation: a successful delivery of a tracked Fact waits only for sequences it appended to the flows")]
+            #[verifier::proof_note("design-basis:fact-confirmation: a successful delivery only appends to the flows and enqueues no confirmation; every new wait is the delivered seq's (on an appended Envelope when it was tracked) or a new broadcast's on itself, tracked with its Fact on its sender's flow; and a delivered tracked broadcast waits for every untracked Message it appended")]
             r is Ok ==> verification::handled(old(self), final(self), env.seq),
     ))]
     #[cfg_attr(verus_only, verifier::exec_allows_no_decreases_clause)]
@@ -1507,7 +1507,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
         requires verification::holds_inv(old(self)), verification::cf_ok(old(self)),
         ensures
             verification::holds_step(old(self), final(self)),
-            #[verifier::proof_note("design-basis:fact-confirmation: a successful delivery of a tracked Fact waits only for sequences it appended to the flows")]
+            #[verifier::proof_note("design-basis:fact-confirmation: a successful delivery only appends to the flows and enqueues no confirmation; every new wait is the delivered seq's (on an appended Envelope when it was tracked) or a new broadcast's on itself, tracked with its Fact on its sender's flow; and a delivered tracked broadcast waits for every untracked Message it appended")]
             r is Ok ==> verification::handled(old(self), final(self), env.seq),
     ))]
     fn deliver_to<W: Witness<M>>(
