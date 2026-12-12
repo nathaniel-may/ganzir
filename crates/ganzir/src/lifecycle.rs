@@ -323,8 +323,9 @@ pub enum Miswired {
     },
     /// A Request reached delivery with no plugin wired to provide it.
     /// Preflight reports a Request that some plugin sends with no provider
-    /// (`MissingRequestHandler`), and the driver stops a plugin that sends
-    /// a Request without the `Answer` handler Preflight learns it from, so
+    /// ([`PreflightError::MissingRequestHandler`](crate::PreflightError::MissingRequestHandler)),
+    /// and the driver stops a plugin that sends a Request without the
+    /// [`Answer`](crate::Answer) handler Preflight learns it from, so
     /// an App that passed Preflight never meets this. The driver checks
     /// rather than count the Request as delivered when nobody handled it.
     // design-basis:fact-confirmation

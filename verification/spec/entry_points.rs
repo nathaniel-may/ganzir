@@ -50,6 +50,7 @@ fn start_from_runtime<E, M, P, W>(
         start_state(old(driver), final(driver), settings, r),
         same_record(old(driver), final(driver)),
         keys_fresh(old(driver), final(driver)),
+        same_routes(old(driver), final(driver)),
 {
     driver.start(witness, settings)
 }
@@ -164,6 +165,7 @@ fn advance_from_step<E, M, P, W, S>(
         stops_on_request(old(driver), final(driver), &r),
         records_first_request(old(driver), final(driver), now, &r),
         tracking_step(old(driver), final(driver), &r),
+        same_routes(old(driver), final(driver)),
 {
     driver.advance(now, deadline, quantum, witness, scheduler)
 }
@@ -198,6 +200,7 @@ fn step_from_runtime<E, M, P, W, S, A>(
         leaves_or_delivers(old(driver), final(driver), now, &r, scheduler_explores::<S>()),
         delivers(old(driver), now, &r, scheduler_explores::<S>()),
         tracking_step(old(driver), final(driver), &r),
+        same_routes(old(driver), final(driver)),
 {
     driver.step(now, arrived, witness, scheduler)
 }

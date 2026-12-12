@@ -478,8 +478,8 @@ pub open(in crate::driver) spec fn routed_by<E: Ecosystem, M, P>(d: &Driver<E, M
 
 /// A delivery of `env` to the plugins `reached`, in order, sent a Request
 /// to exactly one plugin: its provider, the plugin `d`'s routing table
-/// wires for its type. The routing table is the one Preflight built, kept
-/// unchanged (`same_shape`). Which plugin that is, is read from the table
+/// wires for its type. The routing table is the one Preflight built
+/// (`routed_by`), kept unchanged (`same_routes`). Which plugin that is, is read from the table
 /// when it keeps `BTreeMap`'s invariant, as every map the standard library
 /// builds does.
 pub open(in crate::driver) spec fn dispatched<E: Ecosystem, M, P>(
@@ -943,7 +943,15 @@ pub open(in crate::driver) spec fn same_shape<E: Ecosystem, M, P>(
 ) -> bool {
     &&& new.decls == old.decls
     &&& new.flows@.len() == old.flows@.len()
-    &&& new.routes == old.routes
+    &&& same_routes(old, new)
+}
+
+/// The routing table Preflight built is as it was.
+pub open(in crate::driver) spec fn same_routes<E: Ecosystem, M, P>(
+    old: &Driver<E, M, P>,
+    new: &Driver<E, M, P>,
+) -> bool {
+    new.routes == old.routes
 }
 
 /// Changes nothing the property reads.

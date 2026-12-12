@@ -568,6 +568,8 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
             verification::same_record(old(self), final(self)),
             #[verifier::proof_note("design-basis:holds-gate-phases: a Hold key is never issued twice")]
             verification::keys_fresh(old(self), final(self)),
+            #[verifier::proof_note("design-basis:fact-confirmation: Messages are routed by the table Preflight built, unchanged")]
+            verification::same_routes(old(self), final(self)),
     ))]
     pub fn start<W: Witness<M>>(&mut self, witness: &mut W, settings: DriverSettings<E>) -> bool {
         if self.phase != Phase::Building {
@@ -708,6 +710,8 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
             verification::delivers(old(self), now, &r, verification::scheduler_explores::<S>()),
             #[verifier::proof_note("design-basis:fact-confirmation: a tracked Message leaves the tracking only when it is delivered, a broadcast keeps its sender and confirmation, and an exit clears the tracking")]
             verification::tracking_step(old(self), final(self), &r),
+            #[verifier::proof_note("design-basis:fact-confirmation: Messages are routed by the table Preflight built, unchanged")]
+            verification::same_routes(old(self), final(self)),
     ))]
     // Termination is not verified: `arrived` must be finite (see above), and
     // Verus cannot see that.
@@ -785,6 +789,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
             quantum > 0,
         ensures
             verification::advanced(old(self), final(self), now, deadline, &r, verification::scheduler_explores::<S>()),
+            verification::same_routes(old(self), final(self)),
             #[verifier::proof_note("design-basis:holds-gate-phases: Starting ends only once no Hold, queued Message or pending Command remains, or by exiting")]
             verification::starting_gate(old(self), final(self), &r),
             #[verifier::proof_note("design-basis:holds-gate-phases: Stopping ends only once no Hold, queued Message or pending Command remains, past its deadline, on Miswired or on a scheduler halt")]

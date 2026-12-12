@@ -909,8 +909,8 @@ proof fn admits_a_request_to_its_provider<E: Ecosystem, M, P>(
 {
 }
 
-/// A routing table changed since the driver was built is not the same
-/// shape (design-basis:fact-confirmation).
+/// A routing table changed since the driver was built is not kept, nor
+/// the same shape (design-basis:fact-confirmation).
 proof fn rejects_a_changed_routing_table<E: Ecosystem, M, P>(
     old: &crate::driver::Driver<E, M, P>,
     new: &crate::driver::Driver<E, M, P>,
@@ -918,11 +918,13 @@ proof fn rejects_a_changed_routing_table<E: Ecosystem, M, P>(
     requires
         old.routes.requests@ != new.routes.requests@,
     ensures
+        !super::same_routes(old, new),
         !super::same_shape(old, new),
 {
 }
 
-/// One with the same declarations, flows and table is.
+/// An unchanged one is kept, and with the same declarations and flows it
+/// is the same shape.
 proof fn admits_an_unchanged_routing_table<E: Ecosystem, M, P>(
     old: &crate::driver::Driver<E, M, P>,
     new: &crate::driver::Driver<E, M, P>,
@@ -932,6 +934,7 @@ proof fn admits_an_unchanged_routing_table<E: Ecosystem, M, P>(
         old.flows@.len() == new.flows@.len(),
         old.routes == new.routes,
     ensures
+        super::same_routes(old, new),
         super::same_shape(old, new),
 {
 }
