@@ -4,6 +4,16 @@ This tree records the rules and contracts that ship in Ganzir. Start with the ch
 
 Apply each node's **Test** to the proposed change and compare it with the passing and failing **Cases**. Judge the change against the node, then judge the node against its parents. Escalate a failing answer or a conflict between principles in the same bucket to the human. Only the human may grant a departure. For a conflict within a bucket, the resolution is a new bucket boundary or a move between buckets. The order of goal entries and of principle bucket headings gives precedence. Members of a principle bucket rank equally.
 
+## What each kind of document is for
+
+When a task leaves a decision open, consult the documents that answer these three questions.
+
+- **What to build.** Stories describe what someone needs. Product decisions state what Ganzir promises to the people in those stories.
+- **How to build it.** Principles guide the people building Ganzir. Architecture decisions record how Ganzir is built.
+- **How far to go.** The [risk budget](risk-budget.md) ranks risks and says where missing coverage blocks a change. Mitigations record what coverage exists and where gaps remain.
+
+Use all three together. Judge the proposed change by the needs and promises it serves, the rules and decisions that govern its construction, and the risks it must cover. The ranked goals guide all three.
+
 ## Shape
 
 ```
@@ -18,7 +28,7 @@ goals.md (ranked; + non-goals)
 Beside the tree: glossary.md, exceptions.md. Outside it are the repository README with the release policy, AGENTS.md with working instructions and where a change belongs, CONTRIBUTING.md with how to reach the maintainer, and the code's API docs and tests.
 ```
 
-Place a new node by what it records. A story records a need. A product leaf records a shape decision that the people in its parent stories rely on. A rule for how to build is a principle, and a decision about how it is built is an architecture leaf. A risk belongs to a tier, and what handles it is a mitigation. A node's parents come from the level above it in its own branch. An architecture leaf or a story may also take a goal directly. Use `related` for a link across branches. The design-basis checker enforces these parent kinds.
+Place a new node by what it records. A story records a need. A product leaf records a shape decision that the people in its parent stories rely on. Use [Principle or product decision](#principle-or-product-decision) to classify a rule. A decision about how Ganzir is built belongs in an architecture leaf. A risk belongs to a tier, and what handles it is a mitigation. A node's parents come from the level above it in its own branch. An architecture leaf or a story may also take a goal directly. Use `related` for a link across branches. The design-basis checker enforces these parent kinds.
 
 | Kind | Parents | What it holds |
 | --- | --- | --- |
@@ -33,6 +43,13 @@ Place a new node by what it records. A story records a need. A product leaf reco
 A shape is an interface, what is and isn't expressible, or a runtime characteristic such as a performance bound or minimum hardware. Test every sentence of a product leaf with one question: would someone designing against Ganzir decide differently if it were otherwise? If not, the sentence belongs in rustdoc, a test or a code comment, not in the leaf. Not promised is a decision, not a gap to fill later. A target met with nothing given up has no Cost.
 
 A Scope names where the rule applies and where it stops. A Test asks one question answerable from the proposed change and named evidence, and states which answer fails. A Test works at its own node’s level. Keep the parent’s Test on the parent and use unit test assertions as Evidence. Cases include at least one pass and one fail. Prefer shipped cases and incidents when they illustrate the boundary. Rejections that explain an implementation detail belong at that code.
+
+## Principle or product decision
+
+Ask who relies on the sentence. Does it guide someone building Ganzir, or does it state what someone using Ganzir can rely on across releases? Put guidance in a principle and the promise in a product decision. An instruction can express either.
+
+- **Principle.** “Read time from Messages” tells someone writing logic how to keep it pure and deterministic. [Pure, deterministic logic](principles.md#pure-logic)
+- **Product decision.** “Deliver each sender's Messages in the order it sent them” sounds like an instruction to whoever builds the scheduler. It guarantees delivery order to application and library authors. [Fair delivery](product/fair-delivery.md#decision)
 
 ## Stories
 
@@ -84,7 +101,7 @@ uses = ["ganzir-config"]
 
 `uses` lists other workspace crates by package name. Each listed crate must have a subtree and can cite its own nodes without a declaration. Citations, links and qualified `parents` or `related` references to those nodes are allowed within the declaring crate's directory. Use repository-relative links to crate nodes. A crate node's `related` link to a top-level node or another crate's node can be one-way. Related links within a crate require a reverse link.
 
-Use the top-level [glossary](glossary.md) and define terms specific to one crate in that crate's leaves. An evidence `at:` path can point anywhere in the repository. A choice that binds every plugin belongs in a top-level principle and requires a maintainer's decision.
+Use the top-level [glossary](glossary.md) and define terms specific to one crate in that crate's leaves. An evidence `at:` path can point anywhere in the repository. A principle that binds every plugin belongs at the top level and requires a maintainer's decision.
 
 ## Evidence
 
