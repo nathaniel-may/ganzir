@@ -45,10 +45,11 @@ pub struct Head<'a> {
     pub rid: Option<u64>,
     /// The `seq` of the Fact a confirmation confirms, from
     /// [`Route::Confirmation`](ganzir::Route::Confirmation). Written first
-    /// in the tail.
+    /// in the tail, as `of=<seq>`, before `took` when a caller sets both.
     pub of: Option<u64>,
     /// How long the Request was open, in milliseconds, on a Response
-    /// (a Cancellation included). Written first in the tail.
+    /// (a Cancellation included). Written in the tail as `took=<n>ms`:
+    /// first, or right after `of` when a caller sets both.
     pub took_ms: Option<u64>,
     /// The instance the record comes from. JSON carries it; a text line
     /// does not.

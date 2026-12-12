@@ -108,7 +108,7 @@ The tail represents the normalized payload as `key=value` pairs separated by sin
 3. `Ok` and `Some` are transparent. `None` and `()` are left out. `Err(e)` becomes the segment `err`: `<path>.err="…"`, or `<path>.err.<field>=…` when `e` has fields.
 4. A list of scalars is `[a,b]`, and `[]` when empty. Any other list or tuple takes index segments (`items.0.key=…`). An absent element in a list is `-`, so the other elements keep their indices.
 5. A string is bare if it matches `[A-Za-z0-9_.:/@+-]+`, and JSON-quoted otherwise, so every line stays one line. The empty string is `""`.
-6. Integers stay raw. The computed fields come first in the tail: `of=<seq>` on a confirmation, naming the Fact it confirms, and `took=<n>ms` on a Response, a Cancellation included.
+6. Integers stay raw. The computed fields come first in the tail: `of=<seq>` on a confirmation, naming the Fact it confirms, and `took=<n>ms` on a Response, a Cancellation included. A record with both, which only a caller building a `Head` directly can make, has `of` first.
 
 Beyond those:
 

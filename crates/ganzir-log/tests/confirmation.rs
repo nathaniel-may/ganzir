@@ -105,3 +105,18 @@ fn a_confirmations_json_line_links_its_fact() {
     assert_eq!(asked["of"], ask["seq"]);
     assert_eq!(asked["cause"], ask["seq"], "nobody handles Ask");
 }
+
+#[test]
+fn of_comes_before_took_when_a_head_sets_both() {
+    use ganzir_log::{Head, Kind, Payload, render};
+    let head = Head {
+        of: Some(3),
+        took_ms: Some(5),
+        ..Head::new(0, Level::Info, Kind::Log)
+    };
+    let payload = Payload::adapter_line("both", Vec::new());
+    let line = render(Format::Text, &head, &payload, None).line;
+    let of = line.find(" of=3").expect("of in the tail");
+    let took = line.find(" took=5ms").expect("took in the tail");
+    assert!(of < took, "{line}");
+}
