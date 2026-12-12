@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 use common::{Msg, T, both, check, delivery, head, lines, reply_of, sleeps};
 use ganzir::{Cancel, Canceled, Cancellation, Reply, Started};
 use ganzir_log::{
-    DigestOver, DigestReport, Error, Format, Head, Key, Kind, Level, Name, Payload, PluginRef,
+    DigestOver, DigestReport, Error, Format, Head, Key, Kind, Level, Map, Name, Payload, PluginRef,
     Value, format_from_args, render, report_line, roster_line, run_line,
 };
 use ganzir_run::InstanceId;
@@ -226,10 +226,8 @@ fn adapter_line() {
         }),
         ..head(Level::Info, Kind::Log)
     };
-    let payload = Payload::adapter_line(
-        "listening on port",
-        vec![(Key::from("port"), Value::UInt(8080))],
-    );
+    let fields = Map::try_from(vec![(Key::from("port"), Value::UInt(8080))]).expect("one field");
+    let payload = Payload::adapter_line("listening on port", fields);
     let (text, json) = lines(&head, &payload);
     assert_eq!(
         text,
@@ -445,7 +443,7 @@ fn keys_that_need_quoting() {
             m: BTreeMap::from([("1", 1), ("a b", 2), ("ok", 3), ("", 4)]),
             by_number: BTreeMap::from([(1, "one")]),
         },
-        r#"2026-11-22T06:10:37.882Z I - - - • Keys - m.""=4 m.1=1 m."a b"=2 m.ok=3 by_number.1=one"#,
+        r#"2026-11-22T06:10:37.882Z I - - - • Keys - m.""=4 m."1"=1 m."a b"=2 m.ok=3 by_number.1=one"#,
         r#"{"ts":"2026-11-22T06:10:37.882Z","level":"info","kind":"fact","name":"Keys","msg":{"m":{"":4,"1":1,"a b":2,"ok":3},"by_number":{"1":"one"}}}"#,
     );
 }
@@ -707,16 +705,15 @@ fn http() -> Head<'static> {
 }
 
 fn long_body() -> Payload {
-    Payload::adapter_line(
-        "fetched",
-        vec![
-            (Key::from("short"), Value::Str("tiny".into())),
-            (
-                Key::from("body"),
-                Value::Str("a long string value here".into()),
-            ),
-        ],
-    )
+    let fields = Map::try_from(vec![
+        (Key::from("short"), Value::Str("tiny".into())),
+        (
+            Key::from("body"),
+            Value::Str("a long string value here".into()),
+        ),
+    ])
+    .expect("distinct fields");
+    Payload::adapter_line("fetched", fields)
 }
 
 #[test]
@@ -899,6 +896,40 @@ fn keys_that_render_the_same_are_an_error() {
 }
 
 #[test]
+fn a_repeated_key_is_reported_before_its_value_is_read() {
+    /// A value whose map key is a float, which `from_serialize` refuses.
+    #[derive(Serialize)]
+    struct FloatKeyed(Pairs<f64, u32>);
+    #[derive(Serialize)]
+    #[serde(untagged)]
+    enum Either {
+        Plain(u32),
+        Bad(FloatKeyed),
+    }
+    let map = Pairs(vec![
+        ("dup", Either::Plain(1)),
+        ("dup", Either::Bad(FloatKeyed(Pairs(vec![(1.5, 2)])))),
+    ]);
+    assert_eq!(
+        Payload::from_serialize(&map),
+        Err(Error::MapKey("dup".into()))
+    );
+    #[derive(Serialize)]
+    struct Renamed {
+        dup: u32,
+        #[serde(rename = "dup")]
+        bad: FloatKeyed,
+    }
+    assert_eq!(
+        Payload::from_serialize(&Renamed {
+            dup: 1,
+            bad: FloatKeyed(Pairs(vec![(1.5, 2)])),
+        }),
+        Err(Error::MapKey("dup".into()))
+    );
+}
+
+#[test]
 fn a_struct_field_that_repeats_a_name_is_an_error() {
     #[derive(Serialize)]
     struct Inner {
@@ -942,7 +973,7 @@ fn keys_of_different_maps_may_render_the_same() {
             by_number: BTreeMap::from([(1, 1)]),
             by_name: BTreeMap::from([("1", 2)]),
         },
-        r#"2026-11-22T06:10:37.882Z I - - - • Two - by_number.1=1 by_name.1=2"#,
+        r#"2026-11-22T06:10:37.882Z I - - - • Two - by_number.1=1 by_name."1"=2"#,
         r#"{"ts":"2026-11-22T06:10:37.882Z","level":"info","kind":"fact","name":"Two","msg":{"by_number":{"1":1},"by_name":{"1":2}}}"#,
     );
 }
@@ -972,7 +1003,7 @@ fn payload_exposes_its_name_and_body() {
     assert_eq!(payload.name(), &Name::Ident("TimeIs".into()));
     assert_eq!(
         payload.body(),
-        &Value::Map(vec![(Key::from("now"), Value::UInt(5))])
+        &Value::Map(Map::try_from(vec![(Key::from("now"), Value::UInt(5))]).expect("one field"))
     );
 }
 
@@ -982,4 +1013,78 @@ fn json_flag() {
     assert_eq!(format_from_args(&args), Some(Format::Json));
     assert_eq!(format_from_args(["app", "--verbose"]), None);
     assert_eq!(format_from_args(Vec::<String>::new()), None);
+}
+
+// ---- Maps built by hand ----
+
+#[test]
+fn a_hand_built_map_refuses_a_key_with_the_same_name() {
+    let mut map = Map::new();
+    map.insert(Key::from(1u128), Value::UInt(1))
+        .expect("first key");
+    map.insert(Key::from(true), Value::UInt(2))
+        .expect("second key");
+    assert_eq!(
+        map.insert(Key::from("1"), Value::UInt(3)),
+        Err(Error::MapKey("1".into()))
+    );
+    assert_eq!(
+        map.insert(Key::from("true"), Value::None),
+        Err(Error::MapKey("true".into()))
+    );
+    assert_eq!(
+        Map::try_from(vec![
+            (Key::from(-1i128), Value::UInt(1)),
+            (Key::from("-1"), Value::UInt(2)),
+        ]),
+        Err(Error::MapKey("-1".into()))
+    );
+    assert_eq!(map.len(), 2);
+    assert_eq!(map.get("1"), Some(&Value::UInt(1)));
+}
+
+#[test]
+fn keys_are_compared_by_their_json_name() {
+    assert_eq!(Key::from(1u128), Key::from("1"));
+    assert_eq!(Key::from(1i128), Key::from(1u128));
+    assert_eq!(Key::from(false), Key::from(String::from("false")));
+    assert_ne!(Key::from("01"), Key::from(1u128));
+}
+
+#[test]
+fn a_hand_built_map_shows_each_key_as_its_kind() {
+    let fields = Map::try_from(vec![
+        (Key::from(1u128), Value::Str("number".into())),
+        (Key::from("2"), Value::Str("string".into())),
+        (Key::from(true), Value::Str("bool".into())),
+    ])
+    .expect("distinct fields");
+    let (text, json) = lines(
+        &head(Level::Info, Kind::Log),
+        &Payload::adapter_line("keys", fields),
+    );
+    assert_eq!(
+        text,
+        r#"2026-11-22T06:10:37.882Z I - - - ¶ "keys" - 1=number "2"=string true=bool"#
+    );
+    assert_eq!(
+        json,
+        r#"{"ts":"2026-11-22T06:10:37.882Z","level":"info","kind":"log","name":"keys","msg":{"1":"number","2":"string","true":"bool"}}"#
+    );
+}
+
+#[test]
+fn set_replaces_a_value_in_place() {
+    let mut map = Map::new();
+    map.set(Key::from("a"), Value::UInt(1));
+    map.set(Key::from("b"), Value::UInt(2));
+    map.set(Key::from("a"), Value::UInt(3));
+    assert_eq!(
+        map,
+        Map::try_from(vec![
+            (Key::from("a"), Value::UInt(3)),
+            (Key::from("b"), Value::UInt(2)),
+        ])
+        .expect("distinct fields")
+    );
 }

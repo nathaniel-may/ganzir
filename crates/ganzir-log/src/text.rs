@@ -6,9 +6,10 @@ use core::fmt::Write;
 
 use crate::digest::Digests;
 use crate::head::Head;
+use crate::map::Key;
 use crate::scalar::{self, Float};
 use crate::time::write_time;
-use crate::value::{Key, Name, Payload, Value, rid_rule};
+use crate::value::{Name, Payload, Value, rid_rule};
 
 /// The eight head fields, with `rid` already decided.
 pub(crate) fn head(head: &Head<'_>, name: &Name, rid: Option<u64>) -> String {
@@ -175,7 +176,12 @@ pub(crate) fn is_scalar(value: &Value) -> bool {
     !matches!(value, Value::List(_) | Value::Map(_))
 }
 
-/// Writes `key` as a path segment.
+/// Writes `key` as a path segment: bare for an integer or bool key, and by
+/// the string-segment rule otherwise.
 pub(crate) fn key_segment(out: &mut String, key: &Key) {
-    scalar::segment(out, key.as_str());
+    if key.is_bare() {
+        out.push_str(key.as_str());
+    } else {
+        scalar::segment(out, key.as_str());
+    }
 }

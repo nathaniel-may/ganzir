@@ -6,9 +6,10 @@ use core::fmt::Write;
 
 use crate::digest::Digests;
 use crate::head::Head;
+use crate::map::Key;
 use crate::scalar::{self, Float};
 use crate::time::write_time;
-use crate::value::{Key, Name, Payload, Value, rid_rule};
+use crate::value::{Name, Payload, Value, rid_rule};
 
 /// The object up to `msg`, left open: everything but `msg` and the closing
 /// brace.

@@ -1,7 +1,6 @@
 //! The log's own tree, and how a serialized value becomes one.
 
 use alloc::borrow::Cow;
-use alloc::collections::BTreeSet;
 use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
@@ -11,6 +10,7 @@ use ganzir::REPLY_TOKEN;
 use ganzir_run::InstanceId;
 use serde::Serialize;
 
+use crate::map::{Key, Map};
 use crate::ser::{Raw, to_raw};
 use crate::{Format, Head, LOG_FORMAT, PluginRef, roster_line, run_line};
 
@@ -49,52 +49,10 @@ pub enum Value {
     /// A struct's fields, a map's entries, or one data variant (its name as
     /// the only key).
     ///
-    /// [`Payload::from_serialize`] never builds a map with two equal keys.
-    /// A map built by hand must keep its keys distinct too: the renderers
-    /// write each entry whose value is not [`Value::None`] as given, so a
-    /// repeated key with two such values becomes a repeated JSON member and
-    /// a repeated text path.
-    Map(Vec<(Key, Value)>),
-}
-
-/// Names a [`Value::Map`] entry by the one string both outputs render.
-///
-/// JSON writes the string as the member name and text as the path segment.
-/// [`Payload::from_serialize`] converts each serialized map key to this
-/// string: a string, `char` or unit variant is itself, a bool is `true` or
-/// `false`, and an integer or a [`Reply`](ganzir::Reply) key is its decimal
-/// form. Two keys of one map that convert to the same string fail with
-/// [`Error::MapKey`].
-///
-/// # Examples
-///
-/// ```
-/// use ganzir_log::Key;
-///
-/// let key = Key::from("port");
-/// assert_eq!(key.as_str(), "port");
-/// assert_eq!(Key::from(String::from("1")), Key::from("1"));
-/// ```
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Key(Cow<'static, str>);
-
-impl Key {
-    /// Returns the rendered name.
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl From<&'static str> for Key {
-    fn from(name: &'static str) -> Self {
-        Key(Cow::Borrowed(name))
-    }
-}
-
-impl From<String> for Key {
-    fn from(name: String) -> Self {
-        Key(Cow::Owned(name))
-    }
+    /// A [`Map`] holds no two keys with the same JSON member name, however
+    /// it was built, so no rendered object repeats a member and no text path
+    /// from the payload repeats.
+    Map(Map),
 }
 
 /// Selects how a payload name appears in a log record.
@@ -172,22 +130,18 @@ impl Payload {
     /// Builds a payload from an adapter's message text and ordered fields.
     ///
     /// The name is [`Name::Text`] and the fields form a [`Value::Map`],
-    /// in the given order. The fields are not checked: give each a
-    /// distinct key, or two fields that both render repeat a name.
+    /// in their insertion order.
     /// See [`crate::render`] for an example that builds and renders an
     /// adapter line.
     ///
     /// # Panics
     ///
     /// Propagates a panic from the supplied message text's conversion.
-    pub fn adapter_line(message: impl Into<String>, fields: Vec<(Key, Value)>) -> Self {
+    pub fn adapter_line(message: impl Into<String>, fields: Map) -> Self {
         Self::new(Name::Text(message.into()), Value::Map(fields))
     }
 
     /// Pairs an explicit record name with its body for direct rendering.
-    ///
-    /// The body is not checked: every [`Value::Map`] in it must keep its
-    /// keys distinct, or two entries that both render repeat a name.
     ///
     /// # Examples
     ///
@@ -210,10 +164,10 @@ impl Payload {
             startup: Some(Startup::Run),
             ..Self::adapter_line(
                 "run",
-                vec![
+                Map::from_distinct(vec![
                     (Key::from("instance"), Value::Str(instance.to_string())),
                     (Key::from("log-format"), Value::UInt(LOG_FORMAT.into())),
-                ],
+                ]),
             )
         }
     }
@@ -225,7 +179,10 @@ impl Payload {
             .collect();
         Self {
             startup: Some(Startup::Roster(plugins)),
-            ..Self::adapter_line("roster", vec![(Key::from("plugins"), Value::List(labels))])
+            ..Self::adapter_line(
+                "roster",
+                Map::one(Key::from("plugins"), Value::List(labels)),
+            )
         }
     }
 
@@ -379,35 +336,30 @@ fn normalize(raw: &Raw) -> Result<Value, Error> {
             (true, "Ok") => normalize(inner)?,
             (true, _) => {
                 let err = match normalize(inner)? {
-                    Value::None => Value::Map(Vec::new()),
+                    Value::None => Value::Map(Map::new()),
                     err => err,
                 };
-                Value::Map(vec![(Key::from("err"), err)])
+                Value::Map(Map::one(Key::from("err"), err))
             }
             (false, _) => match normalize(inner)? {
                 Value::None => Value::Str((*variant).into()),
-                value => Value::Map(vec![(Key::from(*variant), value)]),
+                value => Value::Map(Map::one(Key::from(*variant), value)),
             },
         },
         Raw::Seq(elems) | Raw::TupleStruct { elems, .. } => list(elems)?,
         Raw::TupleVariant { variant, elems } => {
-            Value::Map(vec![(Key::from(*variant), list(elems)?)])
+            Value::Map(Map::one(Key::from(*variant), list(elems)?))
         }
         Raw::Map(entries) => {
-            let mut names = Names::default();
-            let mut map = Vec::with_capacity(entries.len());
+            let mut map = Map::new();
             for (key, value) in entries {
-                let key = names.add(map_key(key)?)?;
-                match normalize(value)? {
-                    Value::None => {}
-                    value => map.push((key, value)),
-                }
+                map.insert_with(map_key(key)?, || normalize(value))?;
             }
-            Value::Map(map)
+            Value::Map(map.without_none())
         }
         Raw::Struct { fields, .. } => fields_value(fields)?,
         Raw::StructVariant { variant, fields } => {
-            Value::Map(vec![(Key::from(*variant), fields_value(fields)?)])
+            Value::Map(Map::one(Key::from(*variant), fields_value(fields)?))
         }
     })
 }
@@ -421,31 +373,11 @@ fn list(elems: &[Raw]) -> Result<Value, Error> {
 }
 
 fn fields_value(fields: &[(&'static str, Raw)]) -> Result<Value, Error> {
-    let mut names = Names::default();
-    let mut map = Vec::with_capacity(fields.len());
+    let mut map = Map::new();
     for (key, value) in fields {
-        let key = names.add(Key::from(*key))?;
-        match normalize(value)? {
-            Value::None => {}
-            value => map.push((key, value)),
-        }
+        map.insert_with(Key::from(*key), || normalize(value))?;
     }
-    Ok(Value::Map(map))
-}
-
-/// The names one map or struct has rendered so far.
-#[derive(Default)]
-struct Names(BTreeSet<Key>);
-
-impl Names {
-    /// Returns `key`, or [`Error::MapKey`] if an earlier key rendered the same.
-    fn add(&mut self, key: Key) -> Result<Key, Error> {
-        if self.0.insert(key.clone()) {
-            Ok(key)
-        } else {
-            Err(Error::MapKey(key.0.into_owned()))
-        }
-    }
+    Ok(Value::Map(map.without_none()))
 }
 
 fn reply(inner: &Raw) -> Result<u64, Error> {
@@ -456,18 +388,19 @@ fn reply(inner: &Raw) -> Result<u64, Error> {
     }
 }
 
-/// Converts a serialized map key to its one rendered name.
+/// Converts a serialized map key to a [`Key`]: a string, `char` or unit
+/// variant is a string key, and a bool, an integer or a `Reply` is a bare
+/// key.
 fn map_key(raw: &Raw) -> Result<Key, Error> {
     match raw {
         Raw::Str(s) => Ok(Key::from(s.clone())),
         Raw::Char(c) => Ok(Key::from(c.to_string())),
-        Raw::Bool(true) => Ok(Key::from("true")),
-        Raw::Bool(false) => Ok(Key::from("false")),
-        Raw::Int(n) => Ok(Key::from(n.to_string())),
-        Raw::UInt(n) => Ok(Key::from(n.to_string())),
+        Raw::Bool(b) => Ok(Key::from(*b)),
+        Raw::Int(n) => Ok(Key::from(*n)),
+        Raw::UInt(n) => Ok(Key::from(*n)),
         Raw::UnitVariant { variant, .. } => Ok(Key::from(*variant)),
         Raw::NewtypeStruct { name, inner } if *name == REPLY_TOKEN => {
-            reply(inner).map(|n| Key::from(n.to_string()))
+            reply(inner).map(|n| Key::from(u128::from(n)))
         }
         Raw::NewtypeStruct { inner, .. } | Raw::Some(inner) => map_key(inner),
         _ => Err(Error::KeyType),

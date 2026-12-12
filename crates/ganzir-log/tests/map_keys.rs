@@ -1,5 +1,6 @@
-//! A property test: no rendered JSON object has two members with the same
-//! name, whatever mix of key types the serialized maps hold.
+//! Property tests: no rendered JSON object has two members with the same
+//! name, and no text line repeats a payload path, whatever mix of key
+//! types a serialized or hand-built map holds.
 
 #![allow(clippy::expect_used, clippy::panic, reason = "tests")]
 #![allow(
@@ -11,7 +12,7 @@
 use std::collections::BTreeSet;
 use std::fmt;
 
-use ganzir_log::{Error, Format, Head, Kind, Level, Payload, render};
+use ganzir_log::{Error, Format, Head, Key, Kind, Level, Map, Payload, Value, render};
 use proptest::prelude::*;
 use serde::de::{self, Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde::{Serialize, Serializer};
@@ -35,6 +36,19 @@ impl MapKey {
             MapKey::UInt(n) => n.to_string(),
             MapKey::Bool(b) => b.to_string(),
             MapKey::Char(c) => c.to_string(),
+        }
+    }
+}
+
+impl MapKey {
+    /// The same key, built by hand.
+    fn key(&self) -> Key {
+        match self {
+            MapKey::Str(s) => Key::from(s.clone()),
+            MapKey::Int(n) => Key::from(i128::from(*n)),
+            MapKey::UInt(n) => Key::from(u128::from(*n)),
+            MapKey::Bool(b) => Key::from(*b),
+            MapKey::Char(c) => Key::from(c.to_string()),
         }
     }
 }
@@ -168,6 +182,9 @@ proptest! {
                 let line = render(Format::Json, &head, &payload, None).line;
                 let parsed = serde_json::from_str::<NoRepeats>(&line);
                 prop_assert!(parsed.is_ok(), "{parsed:?} in {line}");
+                let text = render(Format::Text, &head, &payload, None).line;
+                let repeated = repeated_path(&text);
+                prop_assert!(repeated.is_none(), "{repeated:?} repeats in {text}");
             }
             Err(err) => {
                 prop_assert!(matches!(err, Error::MapKey(_)), "{err:?}");
@@ -175,6 +192,61 @@ proptest! {
             }
         }
     }
+}
+
+proptest! {
+    #[test]
+    fn a_hand_built_map_never_holds_a_repeated_name(
+        keys in prop::collection::vec(map_key(), 0..6),
+    ) {
+        let entries: Vec<_> = keys
+            .iter()
+            .zip(0u128..)
+            .map(|(key, n)| (key.key(), Value::UInt(n)))
+            .collect();
+        let mut names = BTreeSet::new();
+        let collides = keys.iter().any(|key| !names.insert(key.name()));
+        match Map::try_from(entries) {
+            Ok(map) => {
+                prop_assert!(!collides, "accepted colliding keys: {keys:?}");
+                let head = Head::new(0, Level::Info, Kind::Log);
+                let payload = Payload::adapter_line("fields", map);
+                let line = render(Format::Json, &head, &payload, None).line;
+                let parsed = serde_json::from_str::<NoRepeats>(&line);
+                prop_assert!(parsed.is_ok(), "{parsed:?} in {line}");
+                let text = render(Format::Text, &head, &payload, None).line;
+                let repeated = repeated_path(&text);
+                prop_assert!(repeated.is_none(), "{repeated:?} repeats in {text}");
+            }
+            Err(err) => {
+                prop_assert!(matches!(err, Error::MapKey(_)), "{err:?}");
+                prop_assert!(collides, "rejected {keys:?} with {err:?}");
+            }
+        }
+    }
+}
+
+/// The first payload path a text line repeats.
+///
+/// The generated keys and values hold no spaces and no `=`, so the tail
+/// after the eight head fields splits into `path=value` pairs on spaces.
+fn repeated_path(line: &str) -> Option<String> {
+    let mut paths = BTreeSet::new();
+    line.split(' ')
+        .skip(8)
+        .filter_map(|pair| pair.split_once('=').map(|(path, _)| path.to_owned()))
+        .find(|path| !paths.insert(path.clone()))
+}
+
+/// The negative control: the text check catches a repeated path.
+#[test]
+fn the_text_check_catches_a_repeated_path() {
+    let head = "1970-01-01T00:00:00.000Z I - - - • - -";
+    assert_eq!(
+        repeated_path(&format!("{head} m.1=1 m.\"1\"=2 m.1=3")),
+        Some("m.1".into())
+    );
+    assert_eq!(repeated_path(&format!("{head} m.1=1 m.\"1\"=2")), None);
 }
 
 /// The negative control: the check catches a repeated member name.

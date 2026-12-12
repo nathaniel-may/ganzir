@@ -81,6 +81,7 @@ mod format;
 mod head;
 mod json;
 mod live;
+mod map;
 mod scalar;
 mod ser;
 mod startup;
@@ -94,9 +95,10 @@ pub use digest::{DigestOver, DigestReport, report_line};
 pub use format::{Format, format_from_args};
 pub use head::{Head, Kind, Level, PluginRef};
 pub use live::{Log, LogLevelsApplied, plugin};
+pub use map::{Key, Map};
 pub use startup::{LOG_FORMAT, roster_line, run_line};
 pub use time::format_time;
-pub use value::{Error, Key, Name, Payload, Value};
+pub use value::{Error, Name, Payload, Value};
 pub use witness::{AllCommandsSerialize, LogWitness, Sink};
 
 use alloc::string::String;
@@ -126,15 +128,17 @@ pub struct Rendered {
 /// # Examples
 ///
 /// ```
-/// use ganzir_log::{DigestOver, Format, Head, Kind, Level, Payload, Value, render};
+/// use ganzir_log::{DigestOver, Format, Head, Kind, Level, Map, Payload, Value, render};
 ///
 /// let head = Head::new(0, Level::Info, Kind::Log);
-/// let fields = vec![("host".into(), Value::Str("example.org".into()))];
+/// let mut fields = Map::new();
+/// fields.insert("host".into(), Value::Str("example.org".into()))?;
 /// let payload = Payload::adapter_line("connected", fields);
 /// let mut history = DigestOver::new(8);
 /// let first = render(Format::Text, &head, &payload, Some(&mut history));
 /// assert_eq!(first.reports[0].value, "example.org");
 /// assert!(render(Format::Text, &head, &payload, Some(&mut history)).reports.is_empty());
+/// # Ok::<(), ganzir_log::Error>(())
 /// ```
 ///
 /// # Abort

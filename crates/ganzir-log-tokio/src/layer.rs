@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use ganzir_log::{Head, Key, Kind, Level, Payload, PluginRef, Value};
+use ganzir_log::{Head, Key, Kind, Level, Map, Payload, PluginRef, Value};
 use ganzir_run::InstanceId;
 use tracing::field::{Field, Visit};
 use tracing::subscriber::Interest;
@@ -132,10 +132,7 @@ impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for LogLayer {
         }
         let mut visitor = EventFields::default();
         event.record(&mut visitor);
-        let payload = Payload::adapter_line(
-            visitor.message.unwrap_or_else(|| "event".into()),
-            visitor.fields,
-        );
+        let payload = visitor.into_payload();
         let head = Head {
             plugin,
             instance,
@@ -169,28 +166,46 @@ impl Visit for TagVisitor {
 
 #[derive(Default)]
 struct EventFields {
-    message: Option<String>,
-    fields: Vec<(Key, Value)>,
+    fields: Map,
 }
 
 impl EventFields {
+    /// Records a field. An event that repeats a field name keeps one field:
+    /// the later value, in the earlier one's position. `message` is recorded
+    /// like any other field, so its repeats resolve the same way.
     fn field(&mut self, field: &Field, value: Value) {
-        self.fields.push((Key::from(field.name()), value));
+        self.fields.set(Key::from(field.name()), value);
     }
 
     fn text(&mut self, field: &Field, text: String, formatted: bool) {
-        if field.name() == "message" {
-            self.message = Some(text);
-        } else {
-            self.field(
-                field,
-                if formatted {
-                    Value::Quoted(text)
-                } else {
-                    Value::Str(text)
-                },
-            );
+        self.field(
+            field,
+            if formatted {
+                Value::Quoted(text)
+            } else {
+                Value::Str(text)
+            },
+        );
+    }
+
+    /// The adapter line: a text `message` becomes the line's name and
+    /// leaves the fields; any other `message` stays a field, and the name
+    /// is `event`.
+    fn into_payload(self) -> Payload {
+        let message = match self.fields.get("message") {
+            Some(Value::Str(text) | Value::Quoted(text)) => Some(text.clone()),
+            _ => None,
+        };
+        let Some(message) = message else {
+            return Payload::adapter_line("event", self.fields);
+        };
+        let mut fields = Map::new();
+        for (key, value) in &self.fields {
+            if key.as_str() != "message" {
+                fields.set(key.clone(), value.clone());
+            }
         }
+        Payload::adapter_line(message, fields)
     }
 }
 

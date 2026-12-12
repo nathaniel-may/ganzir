@@ -13,6 +13,7 @@ use ganzir::{
 use ganzir_run::{InstanceId, RunStart, RunWitness};
 use serde::Serialize;
 
+use crate::map::Map;
 use crate::{Error, Head, Key, Kind, Level, Name, Payload, PluginRef, Value};
 
 /// Supplies a clock and receives log records for a [`LogWitness`].
@@ -251,7 +252,7 @@ impl<M: Messages + Serialize, S: Sink> LogWitness<M, S> {
                         kind: Kind::Log,
                         ..head
                     },
-                    &Payload::adapter_line("serialization error", Vec::new()),
+                    &Payload::adapter_line("serialization error", Map::new()),
                 );
             }
             Err(_) => {}
@@ -338,13 +339,13 @@ fn message_payload<M: Messages + Serialize>(msg: &M) -> Result<Payload, Error> {
     let request = M::NAMES
         .get(request)
         .ok_or_else(|| Error::Serialize("unknown Request".into()))?;
-    let mut fields = alloc::vec![(Key::from("request"), Value::Str((*request).into()))];
+    let mut fields = Map::one(Key::from("request"), Value::Str((*request).into()));
     if let Some(how) = how {
         let how = match how {
             Canceled::Stopped => "Stopped",
             Canceled::Detached => "Detached",
         };
-        fields.push((Key::from("how"), Value::Str(how.into())));
+        fields.insert(Key::from("how"), Value::Str(how.into()))?;
     }
     Ok(Payload::new(Name::Ident(name.into()), Value::Map(fields)))
 }
