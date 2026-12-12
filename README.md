@@ -21,12 +21,12 @@ Create a library with `cargo new --lib first-plugin`. Replace the empty `[depend
 
 ```toml
 [dependencies]
-ganzir = { git = "https://github.com/nathaniel-may/ganzir", tag = "v0.3.0" }
-ganzir-macros = { git = "https://github.com/nathaniel-may/ganzir", tag = "v0.3.0" }
+ganzir = { git = "https://github.com/nathaniel-may/ganzir", tag = "v0.4.0" }
+ganzir-macros = { git = "https://github.com/nathaniel-may/ganzir", tag = "v0.4.0" }
 
 [dev-dependencies]
-ganzir-test = { git = "https://github.com/nathaniel-may/ganzir", tag = "v0.3.0" }
-ganzir-sim = { git = "https://github.com/nathaniel-may/ganzir", tag = "v0.3.0" }
+ganzir-test = { git = "https://github.com/nathaniel-may/ganzir", tag = "v0.4.0" }
+ganzir-sim = { git = "https://github.com/nathaniel-may/ganzir", tag = "v0.4.0" }
 ```
 
 Put the plugin and its tests in `src/lib.rs`:
@@ -227,7 +227,7 @@ Pass secret _references_ in config and Messages. Resolve each reference inside t
 
 ## Release and maintenance
 
-**Maturity.** v0.3.0 adds plugin composition checks and runs Preflight whenever an application is built. Ganzir is available through Git release tags.
+**Maturity.** v0.4.0 adds confirmed Facts: the driver tells a sender when its Fact, and every Message the Fact's handlers sent while handling it, has been delivered. Ganzir is available through Git release tags.
 
 **Compatibility.** For a published crate, a breaking change bumps the minor version before 1.0 (for example, 0.1 to 0.2) and the major version from 1.0 onward. Adding a Fact, Request or Outcome that an existing application must add to its enum is a breaking change for a published plugin. The [Message enum contract](docs/design-basis/architecture/message-enum-written-out.md) gives the mechanical edit. Cancellation support uses the driver’s existing Message variants and adds no enum entry. Local plugins carry no release obligation.
 
@@ -237,7 +237,7 @@ Pass secret _references_ in config and Messages. Resolve each reference inside t
 
 **MSRV.** The minimum supported Rust version (MSRV) is the `rust-version` in the root `Cargo.toml`, now 1.89. CI's MSRV job checks the published crates on it. Raising the MSRV is a breaking change and bumps the version as above. `rust-toolchain.toml` pins the newer toolchain that development, CI and Verus use, and bumping it does not change the MSRV.
 
-**Release checks.** `cargo-semver-checks` gates releases. For the `v0.3.0` Git release, check compatibility against `v0.2.0`. CI and `scripts/rehearse-release.py` use each published crate's latest crates.io version once a registry baseline exists. The rehearsal builds the README tutorial and Quickstart against the candidate commit.
+**Release checks.** `cargo-semver-checks` gates releases. For the `v0.4.0` Git release, check compatibility against `v0.3.0`. CI and `scripts/rehearse-release.py` use each published crate's latest crates.io version once a registry baseline exists. The rehearsal builds the README tutorial and Quickstart against the candidate commit.
 
 **Public API.** Each published crate's public API is recorded in `public-api/<crate>.txt`. CI's Public API job regenerates the files and fails when they differ, so a change to the public API updates its file in the same pull request.
 

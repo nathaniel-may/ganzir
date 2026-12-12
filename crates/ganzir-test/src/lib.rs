@@ -58,7 +58,7 @@
 //!
 //! ```toml
 //! [dev-dependencies]
-//! ganzir-test = "0.1"
+//! ganzir-test = { git = "https://github.com/nathaniel-may/ganzir", tag = "v0.4.0" }
 //! ```
 //!
 //! Neither the kernel nor the simulation runtime depends on it. Its macro

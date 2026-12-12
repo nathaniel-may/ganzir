@@ -7,6 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0]
+
+Released as the Git tag `v0.4.0` of <https://github.com/nathaniel-may/ganzir>. Install it as a Git dependency.
+
+### Breaking changes
+
+- **`Route` has a `Confirmation { to, of }` variant.** `Route` is not `#[non_exhaustive]`, so a Witness that matches on it exhaustively no longer compiles until it handles the new variant.
+- **`SimRun`, `TokioRun` and `Driver` are `#[must_use]`.** Code that drops one without reading it now gets an `unused_must_use` warning, which fails a build that denies warnings.
+- **`ganzir-log` writes log format 2.** `Kind` has a `Confirmation` variant, `Head` has an `of` field, and the run line says `log-format=2`. A reader of format 1 sees the new glyph `✓`, the `of` key in JSON, and `of=<seq>` at the start of a confirmation's text tail.
+
+### Upgrade from v0.3.0
+
+1. Update all Ganzir Git dependency pins to `v0.4.0`.
+2. In a Witness that matches `Route` exhaustively, add an arm for `Route::Confirmation { to, of }`. `to` is the plugin that sent the confirmed Fact, and `of` is that Fact's `seq`.
+3. Read or explicitly discard each `SimRun`, `TokioRun` and `Driver`. A test that checks only its recorder writes `let _ = run(app, config, &mut rec);`.
+4. If you build a `ganzir_log::Head` with a struct literal, end it with `..Head::new(time_ms, level, kind)`, or set `of: None`. Add a `Kind::Confirmation` arm to an exhaustive match on `Kind`. A tool that parses the log reads `log-format=2`.
+
+### Added
+
+- `Out::send_then(fact, confirmation)` sends a Fact as `Out::send` does and names a Fact value of the sender's own. The driver delivers that value to the sender alone, on its own flow, as `Route::Confirmation`, once the Fact is delivered and every Message its handlers sent while handling it is delivered. A Request counts as delivered when its provider has handled it, and its Response is not waited for.
+- `Wiring::confirmation::<C>()` declares a confirmation. Preflight reports a declared confirmation with no `&C` handler (`PreflightError::UnhandledConfirmation`) and the kernel's `ShutdownRequested` used as one (`PreflightError::KernelConfirmation`). Sending a confirmation the logic did not declare stops the instance with `Miswired::UndeclaredConfirmation`.
+- `Out::confirmations` lets a unit test read the Facts a handler sent with `send_then`, each with its confirmation. `ganzir-test`'s `deliver` docs show it.
+- The kernel proof covers the confirmation: Verus proves that it is enqueued exactly once, carrying the Message its sender gave, only after its Fact and every Message its handlers sent are delivered, and that an exit clears the tracking.
+- `ganzir-log` logs a confirmation with kind `confirmation`, glyph `✓`, and `of`, the `seq` of the Fact it confirms.
+- The `ganzir-requests` crate docs show sessions: the pattern for keeping the latest value from each sender under an open Request.
+
+### Missing from the v0.3.0 upgrade notes
+
+An upgrade from v0.2.0 also needs these:
+
+- A helper that takes an `App` changes too. One that adds plugins takes and returns an `AppBuilder<E, Msg, impl Plugins<E, Msg>>`. One that runs or inspects an application takes the built `App`.
+- `PreflightReport` implements `core::error::Error`, so `build()?` works in a `main` that returns `Result<(), Box<dyn core::error::Error>>`.
+
 ## [0.3.0]
 
 Released as the Git tag `v0.3.0` of <https://github.com/nathaniel-may/ganzir>. Install it as a Git dependency.
