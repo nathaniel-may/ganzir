@@ -17,7 +17,7 @@ evidence:
     asserts: "Another plugin that handles the confirmation's type never sees it."
   - claim: unhandled-fact
     tier: test
-    at: crates/ganzir-sim/tests/confirmation.rs::a_broadcast_nobody_handles_is_confirmed_once_it_is_delivered
+    at: crates/ganzir-sim/tests/confirmation.rs::a_fact_nobody_handles_is_confirmed_once_it_is_delivered
     asserts: "A confirmed Fact with no handler is confirmed right after it is delivered."
   - claim: replay
     tier: test

@@ -311,7 +311,7 @@ pub enum Miswired {
     /// so Preflight could not check that it handles it.
     // design-basis:one-queue
     UndeclaredConfirmation {
-        /// The plugin that sent the broadcast.
+        /// The plugin that sent the confirmed Fact.
         plugin: PluginLabel,
         /// The confirmation's Message name.
         confirmation: &'static str,

@@ -590,7 +590,7 @@ impl<'a, L: LogicDefinition, M: Messages> Wiring<'a, L, M> {
     }
 
     /// Declares that this logic names Fact `C` as the confirmation of a
-    /// broadcast it sends with [`Out::send_then`].
+    /// Fact it sends with [`Out::send_then`].
     ///
     /// The logic must also wire a `&C` handler, where the confirmation
     /// arrives, or Preflight reports
@@ -604,7 +604,7 @@ impl<'a, L: LogicDefinition, M: Messages> Wiring<'a, L, M> {
     /// reaches only its sender, so it would never ask the instance to stop,
     /// and Preflight reports
     /// [`PreflightError::KernelConfirmation`](crate::PreflightError::KernelConfirmation).
-    /// To stop once a broadcast is handled, name a Fact of the logic's own
+    /// To stop once a sent Fact is delivered, name a Fact of the logic's own
     /// and send `ShutdownRequested` with [`Out::send`] from its handler.
     ///
     /// # Examples
@@ -1005,7 +1005,7 @@ impl<M: Messages, L: LogicDefinition> Out<M, L> {
             Sent::Stopped { .. } | Sent::Cancel { .. } => None,
         })
     }
-    /// The broadcasts sent with [`send_then`](Self::send_then) so far, in
+    /// The Facts sent with [`send_then`](Self::send_then) so far, in
     /// order, each with the confirmation it named. For tests.
     pub fn confirmations(&self) -> impl Iterator<Item = (&M, &M)> {
         self.sent.iter().filter_map(|s| match s {

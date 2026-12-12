@@ -1,4 +1,4 @@
-//! A broadcast sent with `Out::send_then`, and the confirmation the driver
+//! A Fact sent with `Out::send_then`, and the confirmation the driver
 //! delivers back to its sender once every handler has run and everything
 //! they sent while handling it has been delivered. Every sim case runs under
 //! many seeds and checks the order the Witness saw.
@@ -20,7 +20,7 @@ use ganzir_sim::{Recorder, Replay, SimConfig, SimExit, run, run_replay};
 
 const SEEDS: u64 = 64;
 
-/// Fact: the broadcast.
+/// Fact: the one sent with `send_then`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ask;
 /// Fact: the sender's confirmation of [`Ask`].
@@ -35,7 +35,7 @@ pub struct Heard;
 /// Fact: sent by a plugin that also handles `Asked`, if it ever hears one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Leaked;
-/// Fact: a broadcast nobody handles.
+/// Fact: sent with `send_then`, and handled by nobody.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unheard;
 ganzir_macros::fact!(Ask, Asked, Echo, Heard, Leaked, Unheard);
@@ -78,7 +78,7 @@ ganzir_macros::messages! {
 
 // ----------------------------------------------------------------- plugins
 
-/// When the sender broadcasts.
+/// When the sender sends.
 #[derive(Clone, Copy)]
 enum When {
     Started,
@@ -86,7 +86,7 @@ enum When {
     Stopping,
 }
 
-/// Broadcasts `Ask` (or `Unheard`), naming `Asked` as its confirmation.
+/// Sends `Ask` (or `Unheard`), naming `Asked` as its confirmation.
 struct Asker {
     when: When,
     unheard: bool,
@@ -202,7 +202,7 @@ impl Logic<Msg> for Echoer {
     }
 }
 
-/// Hears every `Echo` and sends `Heard`, one level past the broadcast.
+/// Hears every `Echo` and sends `Heard`, one level past `Ask`.
 struct Listener;
 impl LogicDefinition for Listener {
     type Command = Infallible;
@@ -281,7 +281,7 @@ fn delivered(rec: &Recorder<Msg>) -> Vec<Envelope<Msg>> {
     rec.delivered().cloned().collect()
 }
 
-/// The position of the one confirmation, its route, and the broadcast seq.
+/// The position of the one confirmation, its route, and the confirmed Fact's seq.
 fn confirmation(log: &[Envelope<Msg>]) -> (usize, Route) {
     let found: Vec<_> = log
         .iter()
@@ -355,7 +355,7 @@ fn the_confirmation_follows_every_handler_and_everything_they_sent() {
             Some(&Msg::Ask(Ask))
         );
         assert!(position(&log, of) < at, "seed {seed}");
-        // Every Message sent while handling the broadcast: three Echoes and
+        // Every Message sent while handling `Ask`: three Echoes and
         // one Ping, each delivered before the confirmation.
         let answers: Vec<_> = log.iter().filter(|e| e.cause == Some(of)).collect();
         assert_eq!(answers.len(), 4, "seed {seed}");
@@ -375,7 +375,7 @@ fn the_confirmation_follows_every_handler_and_everything_they_sent() {
 #[test]
 fn only_what_the_handlers_sent_is_waited_for_not_what_it_causes() {
     // `Heard` is sent by the listener while handling an `Echo`, one level
-    // past the broadcast. Some seeds deliver the confirmation before a
+    // past `Ask`. Some seeds deliver the confirmation before a
     // `Heard`; the confirmation never promised otherwise.
     let mut early = 0;
     for seed in 0..SEEDS {
@@ -383,7 +383,7 @@ fn only_what_the_handlers_sent_is_waited_for_not_what_it_causes() {
         let app = echoers(App::builder().add_plugin(Asker::new(When::Started)))
             .build()
             .expect("preflight");
-        run(app, cfg(seed), &mut rec);
+        let _ = run(app, cfg(seed), &mut rec);
         let log = delivered(&rec);
         let (at, _) = confirmation(&log);
         let last_heard = log
@@ -398,7 +398,7 @@ fn only_what_the_handlers_sent_is_waited_for_not_what_it_causes() {
 }
 
 #[test]
-fn a_broadcast_nobody_handles_is_confirmed_once_it_is_delivered() {
+fn a_fact_nobody_handles_is_confirmed_once_it_is_delivered() {
     for seed in 0..SEEDS {
         let mut rec = Recorder::new();
         let app = echoers(App::builder().add_plugin(Asker {
@@ -424,7 +424,7 @@ fn a_broadcast_nobody_handles_is_confirmed_once_it_is_delivered() {
         );
         assert!(position(&log, of) < at);
         // Only the confirmation itself, which that delivery settled, names
-        // the broadcast as its cause.
+        // the confirmed Fact as its cause.
         assert_eq!(
             log.iter().filter(|e| e.cause == Some(of)).count(),
             1,
@@ -492,7 +492,7 @@ fn a_recorded_run_with_a_confirmation_replays_exactly() {
                 .build()
                 .expect("preflight")
         };
-        run(app(), cfg(seed), &mut rec);
+        let _ = run(app(), cfg(seed), &mut rec);
         let mut again = Recorder::new();
         let out = run_replay(
             app(),
