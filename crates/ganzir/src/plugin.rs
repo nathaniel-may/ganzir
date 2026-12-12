@@ -583,7 +583,51 @@ impl<'a, L: LogicDefinition, M: Messages> Wiring<'a, L, M> {
         }
         self
     }
+
+    /// Wires a plain-input handler that also receives the Fact's origin.
+    ///
+    /// The handler receives `Some(origin)` for a Fact a plugin sent. It
+    /// receives `None` for a kernel Fact, an Outcome, or a delivery through
+    /// [`Outside`]. Wiring two handlers for one input fails Preflight with
+    /// [`PreflightError::WiredTwice`](crate::PreflightError::WiredTwice).
+    #[allow(
+        clippy::needless_pass_by_value,
+        reason = "Wiring accepts function items and closures directly"
+    )]
+    pub fn on_with_origin<T: Message>(
+        &mut self,
+        handler: impl Fn(&mut L, &T, Option<Origin>, &mut Out<M, L>),
+    ) -> &mut Self
+    where
+        M: Contains<T>,
+    {
+        self.on(WithOrigin(handler))
+    }
 }
+
+/// An opaque key for the plugin that sent a Fact within this instance.
+///
+/// Compare origins for equality or use them as ordered map keys. The order
+/// carries no protocol meaning. Keep origins within the instance that
+/// produced them.
+///
+/// Register a handler with [`Wiring::on_with_origin`] to receive an origin.
+/// Copying an origin never changes the origin of a Fact sent
+/// with [`Out::send`].
+///
+/// # Examples
+///
+/// Code outside the kernel cannot construct an origin from a plugin ID.
+///
+/// ```compile_fail,E0423
+/// use ganzir::{Origin, PluginId};
+///
+/// fn mint(id: PluginId) -> Origin {
+///     Origin(id)
+/// }
+/// ```
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Origin(PluginId);
 
 const SHAPE_PLAIN: u8 = 0;
 const SHAPE_REQUEST: u8 = 1;
@@ -606,7 +650,8 @@ const SHAPE_CANCEL: u8 = 3;
 /// [`Answer`].
 ///
 /// Sealed: its supertrait is private, so a downstream impl does not
-/// compile, and every handler is one of the four shapes above. The error
+/// compile. Every handler wired through [`Wiring::on`] is one of the four
+/// shapes above. The error
 /// is E0277, "the trait bound `Anything: ganzir::plugin::sealed::Sealed<L, M, ()>`
 /// is not satisfied":
 ///
@@ -656,6 +701,31 @@ where
             }
             None => false,
         }
+    }
+}
+
+struct WithOrigin<F>(F);
+
+impl<L, M, T, F> Handler<L, M, (T,)> for WithOrigin<F>
+where
+    L: LogicDefinition,
+    M: Contains<T>,
+    T: Message,
+    F: Fn(&mut L, &T, Option<Origin>, &mut Out<M, L>),
+{
+    type Input = T;
+    const INPUT: usize = <M as Contains<T>>::INDEX;
+    const SHAPE: u8 = SHAPE_PLAIN;
+    fn call(&self, logic: &mut L, env: &Envelope<M>, out: &mut Out<M, L>) -> bool {
+        let Some(input) = env.msg.project() else {
+            return false;
+        };
+        let origin = match env.route {
+            Route::Fact { from } => from.map(Origin),
+            _ => None,
+        };
+        (self.0)(logic, input, origin, out);
+        true
     }
 }
 
@@ -736,11 +806,11 @@ where
     }
 }
 
-/// Seals [`Handler`]: implemented for exactly the four shapes it is, with
-/// the same bounds, and private to the kernel.
+/// Seals [`Handler`] with the same bounds as its implementations.
 mod sealed {
     use super::{
-        Answer, Contains, LogicDefinition, Message, Messages, Out, Reply, Request, RequestId,
+        Answer, Contains, LogicDefinition, Message, Messages, Origin, Out, Reply, Request,
+        RequestId, WithOrigin,
     };
 
     pub trait Sealed<L: LogicDefinition, M, K> {}
@@ -751,6 +821,15 @@ mod sealed {
         M: Contains<T>,
         T: Message,
         F: Fn(&mut L, &T, &mut Out<M, L>),
+    {
+    }
+
+    impl<L, M, T, F> Sealed<L, M, (T,)> for WithOrigin<F>
+    where
+        L: LogicDefinition,
+        M: Contains<T>,
+        T: Message,
+        F: Fn(&mut L, &T, Option<Origin>, &mut Out<M, L>),
     {
     }
 
@@ -1261,7 +1340,8 @@ impl<M: Messages> Outside<M> {
     /// handler emitted, or `None` if no wired handler takes it.
     ///
     /// A Request arrives with a [`Reply`] under a fresh id, and an Outcome
-    /// as if from the logic's own adapter. A Response, or a
+    /// as if from the logic's own adapter. Facts delivered outside an
+    /// application have no [`Origin`]. A Response, or a
     /// [`Cancellation`], arrives on [`Route::Response`] with the id in
     /// `answering`, so an [`Answer`] handler takes it; with `None`, it
     /// arrives with id 0. A
@@ -1309,9 +1389,7 @@ impl<M: Messages> Outside<M> {
             }
             Some(Kind::Response) => answer,
             Some(Kind::Outcome) => Route::Outcome { to: OUTSIDE },
-            _ => Route::Fact {
-                from: Some(OUTSIDE),
-            },
+            _ => Route::Fact { from: None },
         };
         let env = Envelope {
             seq: 0,

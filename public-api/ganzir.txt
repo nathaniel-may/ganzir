@@ -194,6 +194,7 @@ pub fn ganzir::Handled<M, L>::deref(&self) -> &ganzir::Out<M, L>
 pub struct ganzir::HoldKey(_)
 pub struct ganzir::Nil
 impl<E: ganzir::Ecosystem, M: ganzir::Messages> ganzir::Plugins<E, M> for ganzir::Nil
+pub struct ganzir::Origin(_)
 pub struct ganzir::Out<M, L: ganzir::LogicDefinition>
 impl<M: ganzir::Messages, L: ganzir::LogicDefinition> ganzir::Out<M, L>
 pub fn ganzir::Out<M, L>::cancel<R: ganzir::Request>(&mut self, ganzir::RequestId<R>) where M: ganzir::Contains<R>
@@ -303,6 +304,7 @@ pub const ganzir::Stopping::NAME: &'static str
 pub struct ganzir::Wiring<'a, L: ganzir::LogicDefinition, M>
 impl<'a, L: ganzir::LogicDefinition, M: ganzir::Messages> ganzir::Wiring<'a, L, M>
 pub fn ganzir::Wiring<'a, L, M>::on<K, H: ganzir::Handler<L, M, K>>(&mut self, H) -> &mut Self
+pub fn ganzir::Wiring<'a, L, M>::on_with_origin<T: ganzir::Message>(&mut self, impl core::ops::function::Fn(&mut L, &T, core::option::Option<ganzir::Origin>, &mut ganzir::Out<M, L>)) -> &mut Self where M: ganzir::Contains<T>
 pub const ganzir::REPLY_TOKEN: &str
 pub trait ganzir::Adapter
 pub type ganzir::Adapter::Command: core::fmt::Debug

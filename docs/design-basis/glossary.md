@@ -115,6 +115,10 @@ _Avoid_: Lane, channel, partition, mailbox, message group
 A Message stating that something happened. It is delivered to every handler for its type, of which there may be none.
 _Avoid_: Event, notification, broadcast
 
+**Origin**:
+An instance-local key a Fact handler can use to tell the plugins that sent Facts apart. It is comparable and ordered and exposes no plugin label or logic type.
+_Avoid_: Sender ID, plugin ID (when meaning the opaque key)
+
 **Request**:
 A Message asking for something to be done. It is delivered to exactly one handler, and its response goes back only to the plugin that asked.
 _Avoid_: Command, effect, call

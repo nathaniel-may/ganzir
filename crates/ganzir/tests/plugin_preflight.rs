@@ -126,7 +126,7 @@ impl Logic<Msg> for Work {
             .on(|_: &mut Self, _: &Started, _: &mut Out<Msg, Self>| {})
             .on(|_: &mut Self, _: &Stopping, _: &mut Out<Msg, Self>| {})
             .on(|_: &mut Self, _: &Tick, _: &mut Out<Msg, Self>| {})
-            .on(|_: &mut Self, _: &Query, _: Reply<Query>, _: &mut Out<Msg, Self>| {})
+            .on(|_: &mut Self, _: &Query, _, _: &mut Out<Msg, Self>| {})
             .on(|_: &mut Self, _: Reply<Query>, _: &mut Out<Msg, Self>| {})
             .on(|_: &mut Self, _: &Finished, _: &mut Out<Msg, Self>| {});
     }
