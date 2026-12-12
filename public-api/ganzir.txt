@@ -89,8 +89,6 @@ pub ganzir::PreflightError::CancellationHandler::plugin: ganzir::PluginLabel
 pub ganzir::PreflightError::DuplicateRequestHandler
 pub ganzir::PreflightError::DuplicateRequestHandler::handlers: alloc::vec::Vec<ganzir::PluginLabel>
 pub ganzir::PreflightError::DuplicateRequestHandler::request: &'static str
-pub ganzir::PreflightError::InvalidMessageTable
-pub ganzir::PreflightError::InvalidMessageTable::reason: alloc::string::String
 pub ganzir::PreflightError::KernelConfirmation
 pub ganzir::PreflightError::KernelConfirmation::confirmation: &'static str
 pub ganzir::PreflightError::KernelConfirmation::plugin: ganzir::PluginLabel

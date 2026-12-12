@@ -1,7 +1,7 @@
 ---
 kind: architecture
 parents: [pure-logic, actionable-failures]
-related: [holds-gate-phases, fact-confirmation]
+related: [holds-gate-phases, fact-confirmation, messages-contract]
 evidence:
   - claim: production-proof
     tier: ci
@@ -22,7 +22,7 @@ The `Verus` CI job checks the production Lifecycle and Hold code selected by gat
 
 The job uses `--no-cheating`. Assumptions sit in a closed trusted base recorded in `verification/spec/obligations.toml`. The manifest pins contracts, assumptions and their permitted locations. CODEOWNERS names the reviewer for inventoried trust, the claim text and its checks. Enforcing approval on pull requests also requires the default branch’s active ruleset to require code-owner review. The production code checks plugin mistakes that safe Rust can express, such as invalid Hold operations, instead of assuming them away. Canary, note and mutation checks exercise falsifiability.
 
-The current assumptions cover the concrete Hold key ordering, deterministic Ecosystem instant comparison and deadline calculation, deterministic pending-Command checks, Message projection, distinct Started and ShutdownRequested injection, and the const value `EXPLORES`. A runtime or handwritten Message enum still has obligations. Verus does not assume a general order law for the Ecosystem's clock.
+The current assumptions cover the concrete Hold key ordering, deterministic Ecosystem instant comparison and deadline calculation, deterministic pending-Command checks, Message projection, distinct Started and ShutdownRequested injection, and the const value `EXPLORES`. A runtime still has obligations. A hand-written Message enum keeps the [Messages contract](../product/messages-contract.md), which these assumptions are part of, and breaking it is a logic error. Verus does not assume a general order law for the Ecosystem's clock.
 
 ## Lifecycle properties
 

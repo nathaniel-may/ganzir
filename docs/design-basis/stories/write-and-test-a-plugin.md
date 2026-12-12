@@ -28,3 +28,4 @@ A handler that reads a clock, starts a task or performs IO itself. A plugin with
 - [public-api-components](../product/public-api-components.md)
 - [fact-confirmation](../product/fact-confirmation.md)
 - [plugin-isolation](../product/plugin-isolation.md)
+- [messages-contract](../product/messages-contract.md)

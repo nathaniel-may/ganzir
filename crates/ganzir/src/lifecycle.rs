@@ -325,8 +325,9 @@ pub enum Miswired {
     /// Preflight reports a Request that some plugin sends with no provider
     /// ([`PreflightError::MissingRequestHandler`](crate::PreflightError::MissingRequestHandler)),
     /// while delivery uses the index returned by the actual Message value.
-    /// A handwritten `Messages::index` can disagree with the static wiring.
-    // design-basis:fact-confirmation
+    /// A hand-written `Messages` implementation that breaks its contract can
+    /// make the two disagree ([`Messages`](crate::Messages)).
+    // design-basis:fact-confirmation, design-basis:messages-contract
     NoProvider {
         /// The Request's type name.
         request: &'static str,

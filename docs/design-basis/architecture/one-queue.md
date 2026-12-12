@@ -1,7 +1,7 @@
 ---
 kind: architecture
 parents: [no-domain-concepts, pure-logic]
-related: [no-domain-concepts, outcomes-re-enter, message-enum-written-out, flows-served-in-turn, request-lifecycle, fact-confirmation, plugin-isolation]
+related: [no-domain-concepts, outcomes-re-enter, message-enum-written-out, flows-served-in-turn, request-lifecycle, fact-confirmation, plugin-isolation, messages-contract]
 evidence:
   - claim: request-handler-count
     tier: test
@@ -29,7 +29,7 @@ Every Message travels on one route, which a Witness sees on its Envelope:
 | `Outcome` | the plugin whose adapter reported it | that plugin alone |
 | `Confirmation` | the plugin that sent the confirmed Fact | that plugin alone, once the Fact and everything its handlers sent while handling it are [delivered](../product/fact-confirmation.md) |
 
-Rust requires Request and Response implementations to agree with their `Message::Paired` types. Preflight checks the static Message tables for equal lengths and reciprocal Request/Response pairs. The runtime still obtains each value’s index from the application’s `Messages` implementation.
+Rust requires Request and Response implementations to agree with their `Message::Paired` types. The runtime obtains each value’s index, and each Request’s Response, from the application’s `Messages` implementation, which `messages!` generates. A hand-written one keeps the [Messages contract](../product/messages-contract.md), and Ganzir does not check it.
 
 Preflight checks handler counts, duplicate inputs, Outcome wiring and whether an App meets its plugins' declared ordering levels. [Plugin checks](../product/plugin-preflight.md) also run during Preflight. The driver reports mistakes that require delivery to detect as `ExitReason::Miswired`.
 

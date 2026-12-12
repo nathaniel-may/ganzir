@@ -1,7 +1,7 @@
 ---
 kind: architecture
 parents: [downstream-control, actionable-failures, admission]
-related: [one-queue, public-api-components]
+related: [one-queue, public-api-components, messages-contract]
 evidence:
   - claim: missing-message
     tier: compiler

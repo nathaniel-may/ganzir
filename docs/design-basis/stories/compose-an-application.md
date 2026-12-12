@@ -28,3 +28,4 @@ Runtime plugin loading, real-time frame loops and data-plane queues.
 - [public-api-components](../product/public-api-components.md)
 - [fact-confirmation](../product/fact-confirmation.md)
 - [plugin-isolation](../product/plugin-isolation.md)
+- [messages-contract](../product/messages-contract.md)

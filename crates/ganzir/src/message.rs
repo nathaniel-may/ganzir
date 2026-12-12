@@ -152,9 +152,24 @@ pub trait Response: Message<Paired = <Self as Response>::Request> {
 
 /// The application's closed set of Message types, Lifecycle Messages included.
 ///
-/// Implemented by the enum `ganzir_macros::messages!` declares; write it by
-/// hand only as the macro would. Each variant's position is its index; the
-/// slices below are indexed by it.
+/// Implemented by the enum `ganzir_macros::messages!` declares. Each
+/// variant's position is its index; the slices below are indexed by it.
+///
+/// A hand-written implementation, such as a code generator's, is supported
+/// if it keeps the contract `messages!` keeps:
+///
+/// - `NAMES`, `KINDS` and `PAIRED` have one entry per variant, in index
+///   order, and describe it consistently.
+/// - Each Request is paired with its Response, and that Response with it.
+/// - [`index`](Self::index) is a function of the value, and agrees with
+///   [`Contains::INDEX`] for the variant holding each type.
+/// - Each [`Contains`] impl's `inject` and `project` agree.
+///
+/// Breaking the contract is a logic error, as for a `HashMap` key whose
+/// hash changes: the driver may misroute a Message or stop the instance,
+/// but it never causes undefined behavior. Ganzir does not check a
+/// hand-written implementation, and does not diagnose a broken one.
+// design-basis:messages-contract
 pub trait Messages:
     Sized
     + 'static
@@ -183,6 +198,10 @@ pub trait Messages:
 /// Implemented by `ganzir_macros::messages!`. A plugin generic over the
 /// application's enum names the types it needs as one bound with
 /// `ganzir_macros::uses!`.
+///
+/// A hand-written impl keeps the [`Messages`] contract: `INDEX` is the
+/// index of `T`'s variant, and `project` finds a `T` in exactly the values
+/// `inject` builds from one.
 ///
 /// The diagnostic names the fix. A plugin that sends a type missing from
 /// its `uses!` list does not compile, and the error says "add `Pong` to
