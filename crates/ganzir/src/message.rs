@@ -163,7 +163,8 @@ pub trait Response: Message<Paired = <Self as Response>::Request> {
 /// - Each Request is paired with its Response, and that Response with it.
 /// - [`index`](Self::index) is a function of the value, and agrees with
 ///   [`Contains::INDEX`] for the variant holding each type.
-/// - Each [`Contains`] impl's `inject` and `project` agree.
+/// - Each [`Contains`] impl's `inject(t)` depends only on `t`, and its
+///   `inject` and `project` agree.
 ///
 /// Breaking the contract is a logic error, as for a `HashMap` key whose
 /// hash changes: the driver may misroute a Message or stop the instance,
@@ -200,8 +201,8 @@ pub trait Messages:
 /// `ganzir_macros::uses!`.
 ///
 /// A hand-written impl keeps the [`Messages`] contract: `INDEX` is the
-/// index of `T`'s variant, and `project` finds a `T` in exactly the values
-/// `inject` builds from one.
+/// index of `T`'s variant, `inject(t)` depends only on `t`, and `project`
+/// finds a `T` in exactly the values `inject` builds from one.
 ///
 /// The diagnostic names the fix. A plugin that sends a type missing from
 /// its `uses!` list does not compile, and the error says "add `Pong` to
