@@ -466,6 +466,12 @@ pub struct Driver<E: Ecosystem, M, P> {
     /// For each plugin, the key its next Hold gets.
     next_hold: Vec<u64>,
     open: BTreeMap<u64, Open>,
+    /// Broadcasts sent with `Out::send_then` that are not yet confirmed, by
+    /// the `seq` of their Fact.
+    broadcasts: BTreeMap<u64, Broadcast<M>>,
+    /// Messages a handler sent while handling a broadcast in `broadcasts`,
+    /// not yet delivered: `seq` to the broadcast's `seq`.
+    answers: BTreeMap<u64, u64>,
     next_seq: u64,
     next_request: u64,
     _e: EcoMarker<E>,
@@ -528,6 +534,8 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
             holds: BTreeMap::new(),
             next_hold,
             open: BTreeMap::new(),
+            broadcasts: BTreeMap::new(),
+            answers: BTreeMap::new(),
             next_seq: 0,
             next_request: 0,
             _e: PhantomData,
@@ -800,6 +808,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
         if let Err(reason) = self.deliver(&env, witness, scheduler) {
             return self.exit_with(reason);
         }
+        self.settle(seq);
         #[cfg(verus_only)]
         proof! { verification::spec::assumptions::axiom_started_is_not_shutdown::<M>(); }
         if matches!(env.route, Route::Fact { .. })
@@ -1192,6 +1201,8 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
     ))]
     fn exit_with(&mut self, reason: ExitReason) -> Progress<E::Instant> {
         self.holds.clear();
+        self.broadcasts.clear();
+        self.answers.clear();
         self.flows.iter_mut().for_each(VecDeque::clear);
         // Nothing a stopped instance asked for may still run.
         self.plugins.clear_commands();
@@ -1226,7 +1237,9 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
                 }
                 _ => Vec::new(),
             },
-            Route::Response { to, .. } | Route::Outcome { to } => alloc::vec![to],
+            Route::Response { to, .. } | Route::Outcome { to } | Route::Confirmation { to, .. } => {
+                alloc::vec![to]
+            }
             // A provider's answer after `Detached`: for Witnesses only.
             Route::Late { .. } => Vec::new(),
         };
@@ -1452,6 +1465,19 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
                         request,
                     });
                 }
+                Sent::Confirmed { then, .. } => {
+                    let declared = match self.decls.get(plugin.0) {
+                        Some(decl) => decl.confirmations.contains(&then.index()),
+                        None => false,
+                    };
+                    if !declared {
+                        return Err(Miswired::UndeclaredConfirmation {
+                            plugin: label,
+                            confirmation: message_name::<M>(then.index()),
+                            kernel: then.index() == <M as Contains<ShutdownRequested>>::INDEX,
+                        });
+                    }
+                }
                 // Facts need no declaration. The Cancel passed the requester check.
                 Sent::Fact(_) | Sent::Cancel { .. } => {}
                 Sent::Stopped {
@@ -1516,6 +1542,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
             apply_holds(&mut self.holds, plugin, &label, &e.holds);
         }
         self.next_request = e.next_request;
+        let first = self.next_seq;
         #[cfg_attr(verus_only, verus_spec(
             invariant
                 verification::holds_step(old(self), self),
@@ -1530,6 +1557,22 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
                         Some(cause),
                         Route::Fact { from: Some(plugin) },
                         m,
+                    );
+                }
+                Sent::Confirmed { msg, then } => {
+                    let seq = self.enqueue(
+                        Some(plugin),
+                        Some(cause),
+                        Route::Fact { from: Some(plugin) },
+                        msg,
+                    );
+                    self.broadcasts.insert(
+                        seq,
+                        Broadcast {
+                            to: plugin,
+                            then: *then,
+                            waiting: 1,
+                        },
                     );
                 }
                 Sent::Request { id, msg } => {
@@ -1603,8 +1646,63 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
                 }
             }
         }
+        self.track_answers(cause, first);
         Ok(())
     }
+
+    /// Counts every Message enqueued from `first` on as an answer to the
+    /// broadcast `cause`, when `cause` is one waiting to be confirmed.
+    // design-basis:one-queue
+    fn track_answers(&mut self, cause: u64, first: u64) {
+        let Some(b) = self.broadcasts.get_mut(&cause) else {
+            return;
+        };
+        let mut seq = first;
+        while seq != self.next_seq {
+            self.answers.insert(seq, cause);
+            b.waiting = b.waiting.saturating_add(1);
+            seq = seq.wrapping_add(1);
+        }
+    }
+
+    /// Records that the Message `seq` has been delivered, and enqueues each
+    /// confirmation that leaves with nothing more to wait for.
+    // design-basis:one-queue, design-basis:flows-served-in-turn
+    fn settle(&mut self, seq: u64) {
+        if let Some(root) = self.answers.remove(&seq) {
+            self.settle_one(root, seq);
+        }
+        self.settle_one(seq, seq);
+    }
+
+    fn settle_one(&mut self, root: u64, by: u64) {
+        let Some(b) = self.broadcasts.get_mut(&root) else {
+            return;
+        };
+        b.waiting = b.waiting.saturating_sub(1);
+        if b.waiting > 0 {
+            return;
+        }
+        if let Some(b) = self.broadcasts.remove(&root) {
+            let _ = self.enqueue(
+                Some(b.to),
+                Some(by),
+                Route::Confirmation { to: b.to, of: root },
+                b.then,
+            );
+        }
+    }
+}
+
+/// A broadcast sent with `Out::send_then`, waiting to be confirmed.
+// design-basis:one-queue
+struct Broadcast<M> {
+    /// The plugin that sent it, which the confirmation goes back to.
+    to: PluginId,
+    /// The confirmation it named.
+    then: M,
+    /// Its Fact and the answers to it that are not yet delivered.
+    waiting: u64,
 }
 
 /// Asks `scheduler` at `point` when it has at least two options, makes an

@@ -9,7 +9,9 @@ use core::fmt::Debug;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[cfg_attr(verus_only, vstd::prelude::verus_verify)]
 pub enum Kind {
-    /// "This happened": delivered to every handler for its type.
+    /// "This happened": delivered to every handler for its type, or, as a
+    /// confirmation on [`Route::Confirmation`](crate::Route::Confirmation),
+    /// only to the plugin that named it.
     Fact,
     /// "Do this": delivered to its one handler, with a [`Reply`](crate::Reply).
     Request,
@@ -54,7 +56,9 @@ pub trait Message: Sized + 'static + Debug + Clone + Eq {
 }
 
 /// A Message that says "this happened", delivered to every handler for its
-/// type.
+/// type, except as a confirmation: a Fact named in
+/// [`Out::send_then`](crate::Out::send_then) reaches only the plugin that
+/// named it, on [`Route::Confirmation`](crate::Route::Confirmation).
 ///
 /// The only kind [`Out::send`](crate::Out::send) accepts. The kernel's
 /// [`Starting`](crate::Starting), [`Started`](crate::Started) and

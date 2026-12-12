@@ -92,6 +92,16 @@ pub enum Route {
         /// The plugin whose adapter reported it.
         to: PluginId,
     },
+    /// The confirmation a plugin named with
+    /// [`Out::send_then`](crate::Out::send_then), only to that plugin, once
+    /// its broadcast has been handled. It waits in that plugin's flow.
+    // design-basis:one-queue, design-basis:flows-served-in-turn
+    Confirmation {
+        /// The plugin that sent the broadcast.
+        to: PluginId,
+        /// The `seq` of the broadcast Fact this confirms.
+        of: u64,
+    },
 }
 
 /// One item on the single queue, as a [`Witness`](crate::Witness) sees it.
@@ -111,7 +121,12 @@ pub struct Envelope<M> {
     // design-basis:flows-served-in-turn
     pub seq: u64,
     /// The Message being handled when this one was emitted; `None` for
-    /// Outcomes and for Messages from the runtime.
+    /// Outcomes and for Messages from the runtime. A driver-built Message
+    /// names what caused it: an automatic `Detached` answer names its
+    /// Cancel, and a confirmation names the delivery that completed its
+    /// broadcast (the broadcast itself or its last answer), while
+    /// [`Route::Confirmation::of`](Route::Confirmation) always names the
+    /// broadcast.
     pub cause: Option<u64>,
     /// Who it is delivered to.
     pub route: Route,
