@@ -26,3 +26,5 @@ Runtime plugin loading, real-time frame loops and data-plane queues.
 - [fair-delivery](../product/fair-delivery.md)
 - [order-independent-results](../product/order-independent-results.md)
 - [public-api-components](../product/public-api-components.md)
+- [fact-confirmation](../product/fact-confirmation.md)
+- [plugin-isolation](../product/plugin-isolation.md)

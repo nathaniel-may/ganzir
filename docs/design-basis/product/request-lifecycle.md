@@ -1,7 +1,7 @@
 ---
 kind: product
 parents: [start-and-drain-an-instance, compose-an-application, write-and-test-a-plugin]
-related: [one-queue, flows-served-in-turn, public-api-components, holds-gate-phases, order-independent-results]
+related: [one-queue, flows-served-in-turn, public-api-components, holds-gate-phases, order-independent-results, fact-confirmation]
 evidence:
   - claim: request-correlation
     tier: test

@@ -1,7 +1,7 @@
 ---
 kind: architecture
 parents: [pure-logic, actionable-failures]
-related: [holds-gate-phases]
+related: [holds-gate-phases, fact-confirmation]
 evidence:
   - claim: production-proof
     tier: ci
@@ -34,9 +34,13 @@ The shutdown record is filled by the first delivery of the waiting ShutdownReque
 
 Progress obligations apply to a single step, after intake. In the checked case an applicable gate ends the gated phase and a delivered shutdown request advances Running to Stopping. A waiting Message is delivered on the production path under the stated preconditions. The proof excludes parts of the exploring path and does not assert that all arrived Outcomes were admitted or that a reported sequence names a witnessed Envelope.
 
+## Confirmation properties
+
+The driver tracks each [confirmed Fact](../product/fact-confirmation.md) with the set of `seq`s it still waits for. The tracking stays coherent: every tracked Fact waits for something, and every answer it waits for is indexed to it alone. Taking in one plugin's emissions only appends to the flows, giving the new Envelopes distinct `seq`s. It tracks every Message they enqueued as an answer when the delivered Message is a tracked Fact, and adds nothing else but one new tracked Fact for each `send_then`: the Fact Envelope in that entry's own place among the Facts sent, waiting for itself and carrying the confirmation it names. It enqueues no confirmation. A tracked Message leaves the tracking only in the step that delivers it, or on exit. A tracked Fact leaves exactly when the last thing it waits for is delivered, and its confirmation, naming it and carrying the Message its sender gave, is then enqueued, once, on its sender's flow. The step that delivers a Message leaves nothing waiting for it. The step takes that Message off the front of its flow and keeps the rest of the queue in place, so what it enqueued is told apart by position. When that Message is a tracked Fact, it waits for every Message its handlers sent. Every confirmation the step enqueues is for a Fact that left the tracking in that step, with no two for the same Fact. Once a `seq` is reused, the delivered Message's own confirmation can also be enqueued, when a Fact sent in the step reused its `seq`. An exit clears the tracking. Once 2^64 Envelopes have been sent, a `seq` can be reused, and a Fact whose `seq` an unconfirmed one still holds is not tracked.
+
 ## Scope
 
-Covers the production Lifecycle tranche and its trusted declarations. The verified path does not include the whole intake loop or Command execution, and single-step progress is conditional. Eventual exit, wait-bound and FIFO proofs, comprehensive Witness visibility, and terminal-answer proofs remain outside the proved tranche.
+Covers the production Lifecycle tranche, the Confirmation tracking and their trusted declarations. The verified path does not include the whole intake loop or Command execution, and single-step progress is conditional. Eventual exit, wait-bound and FIFO proofs, comprehensive Witness visibility, and terminal-answer proofs remain outside the proved tranche.
 
 ## Test
 

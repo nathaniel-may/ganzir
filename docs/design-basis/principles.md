@@ -27,7 +27,7 @@ Tasks, workers, claims and workflows belong to plugins. Kernel state lives for o
 **Pure, deterministic logic**
 
 - parents — [actionable-failures](goals.md#actionable-failures), [expressible-and-replayable](goals.md#expressible-and-replayable)
-- related — [outcomes-re-enter](architecture/outcomes-re-enter.md)
+- related — [outcomes-re-enter](architecture/outcomes-re-enter.md), [plugin-isolation](product/plugin-isolation.md)
 
 The kernel, first-party logic crates and simulation crates use `#![no_std]` with `alloc` where needed, `#![forbid(unsafe_code)]` and no std-enabling feature. Use owned plain values, `&mut`, `Vec` and `BTreeMap`, integers, generics and associated types. Avoid dynamic dispatch, type erasure, stored closures, interior mutability, async and panicking APIs. Use `Option` and `Result` and prefer `.get()` for fallible indexing. Read time from Messages. `no_std` is how this principle is enforced, not a promise to application or library authors, and could be replaced by another enforcement that serves the goals better. The [Witness bound](product/witness-command-type.md) uses `Any` solely to let a Witness learn a Command's type.
 
