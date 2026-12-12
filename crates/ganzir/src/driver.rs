@@ -630,6 +630,8 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
     // method of the marked impl is left out (see the impl, and
     // <https://github.com/verus-lang/verus/issues/2384>). Its body,
     // `execute_commands` borrows the plugin list and Command scratch space.
+    // It is trusted to touch nothing else but through `exit_with`, and never
+    // the routing table (`verification/spec/obligations.toml`).
     #[cfg_attr(verus_only, verus_verify(external))]
     pub fn execute<W: Witness<M>, S: Scheduler>(
         &mut self,

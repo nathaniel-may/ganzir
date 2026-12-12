@@ -261,7 +261,7 @@ file = "crates/ganzir/src/driver.rs"
 kind = "cfg(verus_only)"
 item = "reached: Ghost<Seq<PluginId>>,"
 class = "cfg"
-assumes = "a zero-sized ghost field Verus sees and normal builds lack: the plugins the last delivery picked, which only proof code writes and only the step contract reads (verification::selected)"
+assumes = "a zero-sized ghost field Verus sees and normal builds lack: the plugins the last delivery picked, which only proof code writes and only the step contract reads (verification::selected). selected is only as strong as advance's one proof-block write of it from what deliver returned; a write of another value would verify"
 
 [[trusted]]
 file = "crates/ganzir/src/driver.rs"
