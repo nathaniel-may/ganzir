@@ -79,7 +79,7 @@ fn the_witness_gets_the_explicit_instance_and_the_settings_that_ran() {
         ..seeded(5)
     };
     let mut rec = Recorder::new();
-    run_with(
+    let _ = run_with(
         application().build().expect("preflight"),
         cfg,
         &"main's config",
@@ -181,7 +181,7 @@ impl<M, A: RunWitness<M>, B: RunWitness<M>> RunWitness<M> for Tee<A, B> {
 #[test]
 fn a_wrapper_witness_forwards_run_started_to_both() {
     let mut tee = Tee(Recorder::<Msg>::new(), Recorder::<Msg>::new());
-    run(
+    let _ = run(
         application().build().expect("preflight"),
         seeded(4),
         &mut tee,

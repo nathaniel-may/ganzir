@@ -406,6 +406,7 @@ enum CancelState {
     verifier::reject_recursive_types(E),
     verifier::reject_recursive_types(M)
 )]
+#[must_use = "a Driver does nothing until a runtime calls `start` and `step`"]
 pub struct Driver<E: Ecosystem, M, P> {
     plugins: P,
     decls: Vec<Decl>,
