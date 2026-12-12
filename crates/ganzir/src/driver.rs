@@ -500,6 +500,8 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
         ensures
             #[verifier::proof_note("design-basis:holds-gate-phases: a new instance keeps the driver invariant (Holds below their counters, only in Starting and Stopping)")]
             verification::inv(&d),
+            #[verifier::proof_note("design-basis:fact-confirmation: a new instance routes Messages by the table Preflight built")]
+            verification::routed_by(&d, routes),
             #[verifier::proof_note("design-basis:holds-gate-phases: a new instance begins in Building with no recorded shutdown request")]
             verification::built(&d),
     ))]
@@ -1374,15 +1376,12 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
                     proof! { assert(v@ == seq![*provider]); }
                     v
                 }
+                // Preflight leaves no sent Request without a provider; a
+                // Request nobody handled must not count as delivered.
                 None => {
-                    #[cfg(verus_only)]
-                    proof! {
-                        broadcast use vstd::std_specs::btree::lemma_btree_map_get_ensures_if_obeys_cmp_concrete_eq, vstd::laws_cmp::group_laws_cmp;
-                        if vstd::std_specs::btree::btree_map_inv(&self.routes.requests) {
-                            assert(!self.routes.requests@.contains_key(index));
-                        }
-                    }
-                    Vec::new()
+                    return Err(ExitReason::Miswired(Miswired::NoProvider {
+                        request: message_name::<M>(index),
+                    }));
                 }
             },
             // Only the first Cancel of a Request still open reaches its

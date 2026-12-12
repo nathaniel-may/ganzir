@@ -199,3 +199,40 @@ fn halting_at_a_flow_choice_keeps_the_current_round() {
         (0, 0, 0)
     );
 }
+
+#[test]
+fn a_request_with_no_provider_stops_the_instance_rather_than_count_as_delivered() {
+    struct Quiet;
+
+    impl Witness<Msg> for Quiet {
+        fn started(&mut self, _: &Start<'_>) {}
+
+        fn delivered(&mut self, _: &Envelope<Msg>) {}
+
+        fn commanded<C: core::fmt::Debug + core::any::Any>(&mut self, _: PluginId, _: &C) {}
+
+        fn chose(&mut self, _: &ChoicePoint<'_>, _: usize) {}
+    }
+
+    let id = PluginId(0);
+    let decl = Decl {
+        name: "requester".into(),
+        type_path: "tests::Requester",
+        ..Decl::new(core::any::TypeId::of::<()>())
+    };
+    let mut driver =
+        Driver::<Here, Msg, Nil>::new(Nil, vec![decl], Routes::default(), OrderingLevel::default());
+    let env = Envelope {
+        seq: 0,
+        cause: None,
+        route: Route::Request { from: id, id: 1 },
+        msg: Msg::Cancel(Cancel { request: 0 }),
+    };
+    let r = driver.deliver(&env, &mut Quiet, &mut crate::schedule::PluginOrder);
+    assert!(matches!(
+        r,
+        Err(ExitReason::Miswired(Miswired::NoProvider {
+            request: "Cancel"
+        }))
+    ));
+}

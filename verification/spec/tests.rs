@@ -846,7 +846,7 @@ proof fn rejects_a_plain_fact_with_another_value_or_dropped()
     assert(seq![7u8][0] != seq![0u8][0]);
 }
 
-// ---- deliver: dispatched --------------------------------------------------------
+// ---- deliver: dispatched ----------------------------------------------------
 
 /// A Request whose type has a provider, in a routing table that keeps
 /// `BTreeMap`'s invariant.
@@ -857,8 +857,9 @@ spec fn provided<E: Ecosystem, M, P>(d: &crate::driver::Driver<E, M, P>, env: cr
     &&& d.routes.requests@[super::message_index(&env.msg)] == to
 }
 
-/// Delivering a Request with a provider to no plugin, or to another plugin
-/// as well, does not count as dispatching it (design-basis:fact-confirmation).
+/// Delivering a Request with a provider to no plugin, to another plugin,
+/// or to its provider and another as well, does not count as dispatching
+/// it (design-basis:fact-confirmation).
 proof fn rejects_a_request_to_no_provider_or_another<E: Ecosystem, M, P>(
     d: &crate::driver::Driver<E, M, P>,
     env: crate::envelope::Envelope<M>,
@@ -870,8 +871,25 @@ proof fn rejects_a_request_to_no_provider_or_another<E: Ecosystem, M, P>(
         !super::dispatched(d, env, seq![PluginId(1), PluginId(2)]),
         !super::dispatched(d, env, seq![PluginId(2)]),
 {
-    assert(super::provider_of(d, env).len() == 1);
-    assert(super::provider_of(d, env)[0] == PluginId(1));
+    assert(seq![PluginId(1), PluginId(2)].len() == 2);
+    assert(seq![PluginId(2)][0] == PluginId(2));
+}
+
+/// A Request whose type has no provider in the table cannot count as
+/// dispatched, to no plugin or to any (design-basis:fact-confirmation).
+proof fn rejects_a_request_with_no_provider<E: Ecosystem, M, P>(
+    d: &crate::driver::Driver<E, M, P>,
+    env: crate::envelope::Envelope<M>,
+    reached: Seq<PluginId>,
+)
+    requires
+        env.route is Request,
+        vstd::std_specs::btree::btree_map_inv(&d.routes.requests),
+        !d.routes.requests@.contains_key(super::message_index(&env.msg)),
+    ensures
+        !super::dispatched(d, env, Seq::empty()),
+        !super::dispatched(d, env, reached),
+{
 }
 
 /// Delivering it to its provider alone counts, and a Fact's delivery is
@@ -887,36 +905,35 @@ proof fn admits_a_request_to_its_provider<E: Ecosystem, M, P>(
     ensures
         super::dispatched(d, env, seq![PluginId(1)]),
         super::dispatched(d, fact, seq![PluginId(2), PluginId(3)]),
-{
-    assert(super::provider_of(d, env) =~= seq![PluginId(1)]);
-}
-
-/// A Request whose type has no provider goes to no plugin.
-proof fn admits_a_request_with_no_provider_to_none<E: Ecosystem, M, P>(
-    d: &crate::driver::Driver<E, M, P>,
-    env: crate::envelope::Envelope<M>,
-)
-    requires
-        env.route is Request,
-        !d.routes.requests@.contains_key(super::message_index(&env.msg)),
-    ensures
-        super::dispatched(d, env, Seq::empty()),
+        super::dispatched(d, fact, Seq::empty()),
 {
 }
 
-/// ... and to none other.
-proof fn rejects_a_request_with_no_provider_to_a_plugin<E: Ecosystem, M, P>(
-    d: &crate::driver::Driver<E, M, P>,
-    env: crate::envelope::Envelope<M>,
+/// A routing table changed since the driver was built is not the same
+/// shape (design-basis:fact-confirmation).
+proof fn rejects_a_changed_routing_table<E: Ecosystem, M, P>(
+    old: &crate::driver::Driver<E, M, P>,
+    new: &crate::driver::Driver<E, M, P>,
 )
     requires
-        env.route is Request,
-        vstd::std_specs::btree::btree_map_inv(&d.routes.requests),
-        !d.routes.requests@.contains_key(super::message_index(&env.msg)),
+        old.routes.requests@ != new.routes.requests@,
     ensures
-        !super::dispatched(d, env, seq![PluginId(1)]),
+        !super::same_shape(old, new),
 {
-    assert(seq![PluginId(1)].len() == 1);
+}
+
+/// One with the same declarations, flows and table is.
+proof fn admits_an_unchanged_routing_table<E: Ecosystem, M, P>(
+    old: &crate::driver::Driver<E, M, P>,
+    new: &crate::driver::Driver<E, M, P>,
+)
+    requires
+        old.decls == new.decls,
+        old.flows@.len() == new.flows@.len(),
+        old.routes == new.routes,
+    ensures
+        super::same_shape(old, new),
+{
 }
 
 } // verus!

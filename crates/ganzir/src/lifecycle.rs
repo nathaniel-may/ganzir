@@ -321,6 +321,17 @@ pub enum Miswired {
         /// name.
         kernel: bool,
     },
+    /// A Request reached delivery with no plugin wired to provide it.
+    /// Preflight reports a Request that some plugin sends with no provider
+    /// (`MissingRequestHandler`), and the driver stops a plugin that sends
+    /// a Request without the `Answer` handler Preflight learns it from, so
+    /// an App that passed Preflight never meets this. The driver checks
+    /// rather than count the Request as delivered when nobody handled it.
+    // design-basis:fact-confirmation
+    NoProvider {
+        /// The Request's type name.
+        request: &'static str,
+    },
 }
 
 impl fmt::Display for ExitReason {
@@ -389,6 +400,10 @@ impl fmt::Display for Miswired {
                     "`{plugin}` placed a Hold its outbox did not issue in this delivery; place Holds only with `hold` on the `Out` the handler was given"
                 )
             }
+            Self::NoProvider { request } => write!(
+                f,
+                "Request `{request}` reached delivery with no provider; Preflight reports a sent Request no plugin handles"
+            ),
             Self::UndeclaredConfirmation {
                 plugin,
                 confirmation,

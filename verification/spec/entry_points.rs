@@ -31,6 +31,7 @@ fn new_from_app<E, M, P>(plugins: P, decls: Vec<Decl>, routes: Routes, ordering:
     ensures
         inv(&d),
         built(&d),
+        routed_by(&d, routes),
 {
     Driver::new(plugins, decls, routes, ordering)
 }

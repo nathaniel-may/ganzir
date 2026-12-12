@@ -50,6 +50,8 @@ pub ganzir::Miswired::ForeignReply::plugin: ganzir::PluginLabel
 pub ganzir::Miswired::ForeignReply::request: &'static str
 pub ganzir::Miswired::HoldKeyNotIssued
 pub ganzir::Miswired::HoldKeyNotIssued::plugin: ganzir::PluginLabel
+pub ganzir::Miswired::NoProvider
+pub ganzir::Miswired::NoProvider::request: &'static str
 pub ganzir::Miswired::NotCanceled
 pub ganzir::Miswired::NotCanceled::plugin: ganzir::PluginLabel
 pub ganzir::Miswired::NotCanceled::request: &'static str

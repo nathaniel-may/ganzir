@@ -471,27 +471,28 @@ pub open(in crate::driver) spec fn facts_added<E: Ecosystem, M, P>(
     ).filter(fact_from(plugin)).map_values(msg_of())
 }
 
-/// The plugin `env`, a Request, goes to in `d`: the provider wired for its
-/// type, if there is one.
-pub open(in crate::driver) spec fn provider_of<E: Ecosystem, M, P>(d: &Driver<E, M, P>, env: Envelope<M>) -> Seq<PluginId> {
-    if d.routes.requests@.contains_key(message_index(&env.msg)) {
-        seq![d.routes.requests@[message_index(&env.msg)]]
-    } else {
-        Seq::empty()
-    }
+/// `d` routes Messages by `routes`, the table Preflight built.
+pub open(in crate::driver) spec fn routed_by<E: Ecosystem, M, P>(d: &Driver<E, M, P>, routes: crate::preflight::Routes) -> bool {
+    d.routes == routes
 }
 
 /// A delivery of `env` to the plugins `reached`, in order, sent a Request
-/// to its provider and to no other plugin. Stated for a routing table that
-/// keeps `BTreeMap`'s invariant, as every map the standard library builds
-/// does.
+/// to exactly one plugin: its provider, the plugin `d`'s routing table
+/// wires for its type. The routing table is the one Preflight built, kept
+/// unchanged (`same_shape`). Which plugin that is, is read from the table
+/// when it keeps `BTreeMap`'s invariant, as every map the standard library
+/// builds does.
 pub open(in crate::driver) spec fn dispatched<E: Ecosystem, M, P>(
     d: &Driver<E, M, P>,
     env: Envelope<M>,
     reached: Seq<PluginId>,
 ) -> bool {
-    env.route is Request && vstd::std_specs::btree::btree_map_inv(&d.routes.requests) ==> reached
-        == provider_of(d, env)
+    env.route is Request ==> {
+        &&& reached.len() == 1
+        &&& vstd::std_specs::btree::btree_map_inv(&d.routes.requests) ==> d.routes.requests@.contains_key(
+            message_index(&env.msg),
+        ) && reached[0] == d.routes.requests@[message_index(&env.msg)]
+    }
 }
 
 /// An entry that sends a Request or a Cancel.
@@ -935,13 +936,14 @@ pub open(in crate::driver) spec fn shutdown_enqueued<E: Ecosystem, M, P>(
 }
 
 /// The plugin list's declarations, and so the number of flows, are as
-/// they were.
+/// they were, and so is the routing table Preflight built.
 pub open(in crate::driver) spec fn same_shape<E: Ecosystem, M, P>(
     old: &Driver<E, M, P>,
     new: &Driver<E, M, P>,
 ) -> bool {
     &&& new.decls == old.decls
     &&& new.flows@.len() == old.flows@.len()
+    &&& new.routes == old.routes
 }
 
 /// Changes nothing the property reads.
