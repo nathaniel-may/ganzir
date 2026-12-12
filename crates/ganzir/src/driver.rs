@@ -502,7 +502,9 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
             verification::inv(&d),
             #[verifier::proof_note("design-basis:fact-confirmation: construction stores the supplied routing table")]
             verification::routed_by(&d, routes),
+            #[verifier::proof_note("design-basis:fact-confirmation: a new instance tracks no confirmed Fact")]
             verification::confirmation::cleared(verification::cf(&d)),
+            #[verifier::proof_note("design-basis:one-queue: a new instance starts with every flow empty")]
             verification::queue_empty(&d),
             #[verifier::proof_note("design-basis:holds-gate-phases: a new instance begins in Building with no recorded shutdown request")]
             verification::built(&d),
@@ -568,7 +570,9 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
             verification::start_state(old(self), final(self), settings, r),
             #[verifier::proof_note("design-basis:holds-gate-phases: start preserves the shutdown record")]
             verification::same_record(old(self), final(self)),
+            #[verifier::proof_note("design-basis:fact-confirmation: start preserves the confirmation tracking")]
             verification::same_tracking(old(self), final(self)),
+            #[verifier::proof_note("design-basis:fact-confirmation: start enqueues no confirmation")]
             verification::no_confirmations(old(self), final(self)),
             #[verifier::proof_note("design-basis:holds-gate-phases: a Hold key is never issued twice")]
             verification::keys_fresh(old(self), final(self)),
@@ -595,6 +599,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
             verification::same_lifecycle(old(self), final(self)),
             #[verifier::proof_note("design-basis:holds-gate-phases: requesting shutdown enqueues a ShutdownRequested on the kernel flow unless the instance has exited")]
             verification::shutdown_enqueued(old(self), final(self)),
+            #[verifier::proof_note("design-basis:fact-confirmation: requesting shutdown preserves the confirmation tracking")]
             verification::same_tracking(old(self), final(self)),
     ))]
     pub fn request_shutdown(&mut self) {
@@ -712,7 +717,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
             verification::leaves_or_delivers(old(self), final(self), now, &r, verification::scheduler_explores::<S>()),
             #[verifier::proof_note("design-basis:flows-served-in-turn: a step that finds a Message waiting, with no deadline due, delivers one")]
             verification::delivers(old(self), now, &r, verification::scheduler_explores::<S>()),
-            #[verifier::proof_note("design-basis:fact-confirmation: a tracked Message leaves the tracking only when it is delivered, a broadcast keeps its sender and confirmation, and an exit clears the tracking")]
+            #[verifier::proof_note("design-basis:fact-confirmation: a tracked Message leaves the tracking only in the step that reports its seq delivered, a broadcast keeps its sender and confirmation, and an exit clears the tracking")]
             verification::tracking_step(old(self), final(self), &r),
             #[verifier::proof_note("design-basis:fact-confirmation: this call preserves the supplied routing table")]
             verification::same_routes(old(self), final(self)),
@@ -1280,6 +1285,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
         ensures
             verification::same_lifecycle(old(self), final(self)),
             verification::fronts_are(old(self), final(self), verification::injected::<M, F>(f)),
+            #[verifier::proof_note("design-basis:one-queue: enqueuing a kernel Fact advances the sequence counter once, modulo 2^64")]
             verification::allocated_once(old(self), final(self)),
             verification::pushed(old(self), final(self), old(self).decls@.len() as int,
                 Envelope {
@@ -1288,6 +1294,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
                     route: Route::Fact { from: None },
                     msg: verification::injected::<M, F>(f),
                 }),
+            #[verifier::proof_note("design-basis:fact-confirmation: enqueuing a kernel Fact preserves the confirmation tracking")]
             verification::same_tracking(old(self), final(self)),
     ))]
     fn enqueue_fact<F: Message>(&mut self, cause: Option<u64>, f: F)
@@ -1342,7 +1349,9 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
     }
 
     #[cfg_attr(verus_only, verus_spec(r =>
-        ensures verification::provider_result(self, index, &r),
+        ensures
+            #[verifier::proof_note("design-basis:request-lifecycle: the provider lookup returns the stored provider for the supplied index, or NoProvider when the table has none")]
+            verification::provider_result(self, index, &r),
     ))]
     fn request_provider(&self, index: usize) -> Result<PluginId, Miswired> {
         #[cfg(verus_only)]
@@ -1362,6 +1371,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
         ensures
             verification::holds_step(old(self), final(self)),
             r matches Err(reason) ==> (reason is Miswired || (reason is Halted && verification::scheduler_explores::<S>())),
+            #[verifier::proof_note("design-basis:fact-confirmation: a successful delivery of a tracked Fact waits only for sequences it appended to the flows")]
             r is Ok ==> verification::handled(old(self), final(self), env.seq),
     ))]
     fn deliver<W: Witness<M>, S: Scheduler>(
@@ -1423,6 +1433,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
         ensures
             verification::holds_step(old(self), final(self)),
             r matches Err(reason) ==> (reason is Miswired || reason is Halted),
+            #[verifier::proof_note("design-basis:fact-confirmation: a successful delivery of a tracked Fact waits only for sequences it appended to the flows")]
             r is Ok ==> verification::handled(old(self), final(self), env.seq),
     ))]
     #[cfg_attr(verus_only, verifier::exec_allows_no_decreases_clause)]
@@ -1496,6 +1507,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
         requires verification::holds_inv(old(self)), verification::cf_ok(old(self)),
         ensures
             verification::holds_step(old(self), final(self)),
+            #[verifier::proof_note("design-basis:fact-confirmation: a successful delivery of a tracked Fact waits only for sequences it appended to the flows")]
             r is Ok ==> verification::handled(old(self), final(self), env.seq),
     ))]
     fn deliver_to<W: Witness<M>>(
@@ -2068,7 +2080,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
         requires
             verification::cf_ok(old(self)),
         ensures
-            #[verifier::proof_note("design-basis:fact-confirmation: a delivered Message leaves the tracking, and a broadcast is confirmed once, exactly when nothing it waits for is left")]
+            #[verifier::proof_note("design-basis:fact-confirmation: settling the supplied seq removes it from the tracking, and a broadcast is confirmed once, exactly when nothing it waits for is left")]
             verification::settled(old(self), final(self), seq),
             verification::same_lifecycle(old(self), final(self)),
     ))]
