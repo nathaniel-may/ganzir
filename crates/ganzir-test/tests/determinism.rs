@@ -308,3 +308,83 @@ ganzir_test::determinism_test!(
     SimConfig::default(),
     runs_per_seed = 2
 );
+
+/// What a [`Confirmer`] names as its confirmation.
+#[derive(Clone, Copy)]
+enum Names {
+    /// The wall clock's nanoseconds: outside the Messages.
+    Clock,
+    /// `Said(1)`: deterministic.
+    One,
+}
+
+/// Sends `Said(0)` with [`Out::send_then`] on `Started`, naming what
+/// [`Names`] says, and asks to shut down once the confirmation arrives.
+struct Confirmer(Names);
+impl LogicDefinition for Confirmer {
+    type Command = Infallible;
+    type Outcome = Infallible;
+    fn name() -> alloc::borrow::Cow<'static, str> {
+        "confirmer".into()
+    }
+}
+impl Logic<Msg> for Confirmer {
+    fn wire(w: &mut Wiring<Self, Msg>) {
+        w.on(Self::on_started)
+            .on(Self::on_said)
+            .confirmation::<Said>();
+    }
+}
+impl Confirmer {
+    fn on_started(&mut self, _: &Started, out: &mut Out<Msg, Self>) {
+        let then = match self.0 {
+            Names::Clock => SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .expect("after the epoch")
+                .as_nanos()
+                .max(1),
+            Names::One => 1,
+        };
+        out.send_then(Said(0), Said(then));
+    }
+    /// Hears both its own `Said(0)` and the confirmation.
+    fn on_said(&mut self, said: &Said, out: &mut Out<Msg, Self>) {
+        if said.0 != 0 {
+            out.send(ShutdownRequested);
+        }
+    }
+}
+
+fn confirmer(names: Names) -> AppBuilder<Sim, Msg, impl Plugins<Sim, Msg>> {
+    App::builder()
+        .add_plugin(Confirmer(names))
+        .add_plugin(Speaker(Says::InOrder))
+}
+
+#[test]
+fn a_confirmation_named_from_the_clock_is_a_within_seed_mismatch() {
+    let report = check_determinism(
+        || confirmer(Names::Clock),
+        SimConfig::default(),
+        DEFAULT_RUNS_PER_SEED,
+    )
+    .expect_err("the confirmation differs between runs");
+    let DeterminismReport::RecordDiffers {
+        ref expected,
+        ref actual,
+        ..
+    } = report
+    else {
+        panic!("{report:?}")
+    };
+    assert!(expected.contains("Confirmation"), "{expected}");
+    assert!(actual.contains("Confirmation"), "{actual}");
+}
+
+// A confirmation's route and its place among the other plugin's Facts are
+// part of the record the macro compares.
+ganzir_test::determinism_test!(
+    the_macro_passes_an_application_that_confirms_a_fact,
+    confirmer(Names::One),
+    SimConfig::default()
+);
