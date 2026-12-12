@@ -822,14 +822,21 @@ fn audit_each_reported_delivery_has_an_envelope() {
             quantum: core::num::NonZeroU32::MIN,
         },
     );
+    let mut reported = 0;
     for _ in 0..8 {
         let pre = witness.delivered().count();
         match driver.step(VirtualTime(0), [], &mut witness, &mut scheduler) {
             ganzir::Progress::Delivered { seq } => {
                 assert_eq!(witness.delivered().count(), pre + 1);
                 assert_eq!(witness.delivered().nth(pre).map(|e| e.seq), Some(seq));
+                reported += 1;
             }
-            ganzir::Progress::Idle { .. } => return,
+            // Starting and Started are delivered before the instance can
+            // idle, so the comparison above must have run.
+            ganzir::Progress::Idle { .. } => {
+                assert!(reported >= 2, "idle after {reported} deliveries");
+                return;
+            }
             _ => panic!("unexpected exit"),
         }
     }

@@ -572,6 +572,9 @@ impl<'a, L: LogicDefinition, M: Messages> Wiring<'a, L, M> {
                     SHAPE_CANCEL => d.cancels.push(H::INPUT),
                     _ => d.inputs.push(H::INPUT),
                 }
+                // Preflight checks `PAIRED` against these pairs, and takes
+                // every Response handler to send its Request; a handler
+                // shape that registers a Response must record its pair.
                 if let Some(pair) = H::PAIR {
                     d.pairs.push(pair);
                 }
