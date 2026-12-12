@@ -7,9 +7,8 @@
 //! - `spec/` states what is claimed and what is assumed. A reviewer approves
 //!   every line of it; `obligations.toml` pins which kernel functions must
 //!   name which of its spec functions.
-//! - `proof/` is how the claims are proved: frame conditions, helper
-//!   contracts and declarations that assume nothing. Change it freely; Verus
-//!   checks it.
+//! - `proof/mod.rs` holds checked frame conditions and helper contracts.
+//!   Trusted declarations live in the owner-reviewed sibling module.
 #![allow(dead_code)]
 
 #[path = "spec/mod.rs"]

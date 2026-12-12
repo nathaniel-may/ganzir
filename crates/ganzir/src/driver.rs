@@ -500,7 +500,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
         ensures
             #[verifier::proof_note("design-basis:holds-gate-phases: a new instance keeps the driver invariant (Holds below their counters, only in Starting and Stopping)")]
             verification::inv(&d),
-            #[verifier::proof_note("design-basis:fact-confirmation: a new instance routes Messages by the table Preflight built")]
+            #[verifier::proof_note("design-basis:fact-confirmation: construction stores the supplied routing table")]
             verification::routed_by(&d, routes),
             verification::confirmation::cleared(verification::cf(&d)),
             verification::queue_empty(&d),
@@ -572,7 +572,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
             verification::no_confirmations(old(self), final(self)),
             #[verifier::proof_note("design-basis:holds-gate-phases: a Hold key is never issued twice")]
             verification::keys_fresh(old(self), final(self)),
-            #[verifier::proof_note("design-basis:fact-confirmation: Messages are routed by the table Preflight built, unchanged")]
+            #[verifier::proof_note("design-basis:fact-confirmation: this call preserves the supplied routing table")]
             verification::same_routes(old(self), final(self)),
     ))]
     pub fn start<W: Witness<M>>(&mut self, witness: &mut W, settings: DriverSettings<E>) -> bool {
@@ -714,7 +714,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
             verification::delivers(old(self), now, &r, verification::scheduler_explores::<S>()),
             #[verifier::proof_note("design-basis:fact-confirmation: a tracked Message leaves the tracking only when it is delivered, a broadcast keeps its sender and confirmation, and an exit clears the tracking")]
             verification::tracking_step(old(self), final(self), &r),
-            #[verifier::proof_note("design-basis:fact-confirmation: Messages are routed by the table Preflight built, unchanged")]
+            #[verifier::proof_note("design-basis:fact-confirmation: this call preserves the supplied routing table")]
             verification::same_routes(old(self), final(self)),
     ))]
     // Termination is not verified: `arrived` must be finite (see above), and

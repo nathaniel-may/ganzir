@@ -465,7 +465,7 @@ pub open(in crate::driver) spec fn facts_added<E: Ecosystem, M, P>(
     ).filter(fact_from(plugin)).map_values(msg_of())
 }
 
-/// `d` routes Messages by `routes`, the table Preflight built.
+/// The constructor stored the table its caller supplied.
 pub open(in crate::driver) spec fn routed_by<E: Ecosystem, M, P>(d: &Driver<E, M, P>, routes: crate::preflight::Routes) -> bool {
     d.routes == routes
 }
@@ -744,9 +744,8 @@ pub open(in crate::driver) spec fn shift<E: Ecosystem, M, P>(old: &Driver<E, M, 
     }
 }
 
-/// Flow `f` is where a step that delivered `s` can have taken it from: its
-/// front in `old` has `s`'s `seq`, or it was empty and gained `s` during
-/// the step.
+/// A candidate flow for a reported sequence. An initially empty flow
+/// qualifies for any sequence. The predicate cannot establish intake or dequeue.
 pub open(in crate::driver) spec fn took_from<E: Ecosystem, M, P>(old: &Driver<E, M, P>, s: u64, f: int) -> bool {
     &&& 0 <= f < old.flows@.len()
     &&& old.flows@[f]@.len() == 0 || old.flows@[f]@[0].seq == s
@@ -790,7 +789,7 @@ pub open spec fn sent_by_handler(r: Route) -> bool {
 }
 
 /// After delivering `s`, when `old` tracked `s` as a broadcast: every
-/// Message its handlers sent, enqueued in the step, is one `s` waits for,
+/// fresh position with a handler route has a sequence that `s` waits for,
 /// unless it was tracked already or has `s`'s own `seq`.
 pub open(in crate::driver) spec fn sends_tracked<E: Ecosystem, M, P>(
     old: &Driver<E, M, P>,
@@ -857,9 +856,9 @@ pub open(in crate::driver) spec fn confirmations_fresh<E: Ecosystem, M, P>(
             ==> i1 == i2 && j1 == j2
 }
 
-/// A step that delivered `s` took it from the front of some flow `f`, kept
-/// the rest of the queue in place, tracked what `s`'s handlers sent and
-/// enqueued only the confirmations it settled, once each.
+/// There is a candidate flow for the reported sequence that satisfies the
+/// queue-prefix, wait and confirmation constraints. An initially empty
+/// candidate supplies no evidence that a dequeue occurred.
 pub open(in crate::driver) spec fn delivery_step<E: Ecosystem, M, P>(
     old: &Driver<E, M, P>,
     new: &Driver<E, M, P>,
@@ -936,7 +935,7 @@ pub open(in crate::driver) spec fn shutdown_enqueued<E: Ecosystem, M, P>(
 }
 
 /// The plugin list's declarations, and so the number of flows, are as
-/// they were, and so is the routing table Preflight built.
+/// they were. The call preserves the routing table.
 pub open(in crate::driver) spec fn same_shape<E: Ecosystem, M, P>(
     old: &Driver<E, M, P>,
     new: &Driver<E, M, P>,
@@ -946,7 +945,7 @@ pub open(in crate::driver) spec fn same_shape<E: Ecosystem, M, P>(
     &&& same_routes(old, new)
 }
 
-/// The routing table Preflight built is as it was.
+/// The routing table equals its value at call entry.
 pub open(in crate::driver) spec fn same_routes<E: Ecosystem, M, P>(
     old: &Driver<E, M, P>,
     new: &Driver<E, M, P>,

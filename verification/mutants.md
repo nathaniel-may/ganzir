@@ -46,7 +46,7 @@ cargo-mutants changes one operator or replaces one function's result. It does no
 | `step` skips `take_in` for every Outcome | verified | verified: tranche 2 proves the whole intake loop |
 | `step` returns a made-up `Delivered` before calling `advance` | verified | verified: tranche 2 (the intake loop) or the Witness tranche (which Envelope `Delivered` names) |
 
-The confirmation tracking's adversarial review found these. Each edit's own proof calls were removed too, so the public promise is what rejects it:
+The following table records the review of PR 27 at `24911ba`. Its dispatch and ghost-record rows describe that revision. The concrete-index lookup below replaces those claims.
 
 | Edit | Before | Now |
 |---|---|---|
@@ -70,9 +70,11 @@ The confirmation tracking's adversarial review found these. Each edit's own proo
 
 Still open: an `absorb` that skips enqueuing an answer (a Response, or a stop), or the automatic `Detached` answer to a Cancel, while it delivers a broadcast waiting to be confirmed verifies, since `entries_enqueued` does not list answers. An answer is enqueued only while its Request is in the right state, which `absorb`'s checks ensure, but the proof does not carry that from the checks to the enqueuing. That belongs with the terminal-answer tranche ([request-lifecycle](../docs/design-basis/product/request-lifecycle.md)).
 
-Also open: `execute` is outside Verus (it cannot type `E::Hub`), so an `execute` that rewrites the routing table verifies; `obligations.toml` records that it is trusted to keep the table. `selected` reads the ghost record `advance` writes from what `deliver` returned; a proof block in `driver.rs` that wrote another value would verify, so that one line is trusted as written. `dispatched` says which plugins `deliver` picks for a Request, not that each one is handed it. A `deliver` that picks the provider and then skips calling it still verifies. That belongs with the proof that every target receives a delivery, the Witness tranche above.
+At `24911ba`, `execute` is outside Verus (it cannot type `E::Hub`), so an `execute` that rewrites the routing table verifies; `obligations.toml` records that it is trusted to keep the table. `selected` reads the ghost record `advance` writes from what `deliver` returned; a proof block in `driver.rs` that wrote another value would verify, so that one line is trusted as written. `dispatched` says which plugins `deliver` picks for a Request, not that each one is handed it. A `deliver` that picks the provider and then skips calling it still verifies. That belongs with the proof that every target receives a delivery, the Witness tranche above.
 
-The full mutation job was skipped. Two manual halt mutations were checked:
+In the narrowed version, Verus rejects an incorrect provider or error variant returned by `request_provider` for the index supplied. It accepts using another index, discarding the returned provider, and dropping an emitted entry before `absorb`. Confirmation simulations detect these edits. Resetting the sequence allocator inside external `execute` also verifies. A successful `deliver` now ties every wait newly added for its previously tracked Fact to a sequence in an appended Envelope, and the pinned shutdown caller requires both tracking maps to be preserved.
+
+The earlier halt review checked two manual mutations:
 
 - Mapping `Pick::Halt` to `Pick::Index(0)` in `pick` fails
   `halting_at_a_flow_choice_keeps_the_current_round`.
