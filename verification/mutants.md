@@ -10,6 +10,9 @@ Every mutant of `crates/ganzir/src/driver.rs` that Verus accepts is either rejec
 | `d87d220` | 1, plus per-step progress | 188 | 72 | 87 | 29 | 45% |
 | `285b851` | 1, after the second review | 192 | 70 | 89 | 33 | 44% |
 | `d91e765` | Confirmation tracking, with the delivering step's promises: only its own mutants (`--re 'track_answer\|::emit\|settle\|::enqueue\|answer_route\|driver\.rs:1790:\|driver\.rs:1724:'`), plus `answer_route`, now specified as a Response or Late route. The one miss deletes `answer_route`'s `Detached` arm: which of the two routes an answer takes is the terminal-answer tranche's ([request-lifecycle](../docs/design-basis/product/request-lifecycle.md)) | 25 | 23 | 1 | 1 | 96% |
+| `24911ba` | Whole driver: every mutant of `driver.rs`, from the independent review of the confirmation tracking. It reported viable mutants only | not reported | 87 | 91 | not reported | 49% |
+
+The `d91e765` row and the `24911ba` row measure different things. The `d91e765` row counts only the confirmation tracking's own mutants, selected with `--re`: 96% of those are caught. It says how well the confirmation promises pin that code, not how well the spec pins the driver. The `24911ba` row is the whole-driver baseline. It counts every viable mutant of `driver.rs`, and 87 of 178, about 49%, are caught. Quote the whole-driver figure as the driver's coverage. Quote the subset only beside it, named as the confirmation subset.
 
 At `285b851` two `take_in` mutants are missed that `d87d220` caught: its per-call promise moved to tranche 2, with the whole intake loop ([kernel-verification](../docs/design-basis/architecture/kernel-verification.md)). Every other group is as below, give or take a mutant as the code moved.
 

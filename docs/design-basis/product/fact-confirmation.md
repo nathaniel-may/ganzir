@@ -38,7 +38,7 @@ evidence:
   - claim: proved
     tier: ci
     at: verification/spec/entry_points.rs::settle_from_advance
-    asserts: "From coherent tracking, settlement for the supplied sequence removes it from the wait sets. For each Fact whose last wait is removed and whose sender has a flow, the call appends exactly one confirmation there with its recorded value and Fact sequence."
+    asserts: "From coherent tracking, settlement for the supplied sequence removes it from the wait sets. For each Fact whose last wait is removed and whose sender has a flow, the call appends exactly one confirmation there with its recorded value and Fact sequence. Simulations, not Verus, exercise the path from `send_then` through handler delivery."
 ---
 
 # A confirmed Fact tells its sender when it has been handled
@@ -100,4 +100,4 @@ Can a plugin observe its confirmation before the confirmed Fact and every Messag
 - **Declared** (test). A declared confirmation with no handler fails Preflight with UnhandledConfirmation. [Source](../../../crates/ganzir-sim/tests/confirmation.rs)
 - **Undeclared** (test). Naming an undeclared confirmation exits Miswired with UndeclaredConfirmation. [Source](../../../crates/ganzir-sim/tests/confirmation.rs)
 - **Kernel Fact** (test). Declaring ShutdownRequested as a confirmation fails Preflight with KernelConfirmation. [Source](../../../crates/ganzir-sim/tests/confirmation.rs)
-- **Proved** (ci). From coherent tracking, settlement for the supplied sequence removes it from the wait sets. For each Fact whose last wait is removed and whose sender has a flow, the call appends exactly one confirmation there with its recorded value and Fact sequence. [Source](../../../verification/spec/entry_points.rs)
+- **Proved** (ci). From coherent tracking, settlement for the supplied sequence removes it from the wait sets. For each Fact whose last wait is removed and whose sender has a flow, the call appends exactly one confirmation there with its recorded value and Fact sequence. Simulations, not Verus, exercise the path from `send_then` through handler delivery. [Source](../../../verification/spec/entry_points.rs)
