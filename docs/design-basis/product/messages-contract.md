@@ -6,7 +6,7 @@ evidence:
   - claim: macro-keeps-contract
     tier: compiler
     at: crates/ganzir-macros/src/lib.rs::messages
-    asserts: "messages! derives NAMES, KINDS and PAIRED from each variant's Message impl, numbers index() and every Contains<T>::INDEX from one list of variants, and generates inject and project from the same variant."
+    asserts: "messages! writes NAMES, KINDS and PAIRED for the kernel's six Lifecycle variants and derives them from each listed variant's Message impl, numbers index() and every Contains<T>::INDEX from one list of variants, and generates inject and project from the same variant."
   - claim: pairing-bounds
     tier: compiler
     at: crates/ganzir/src/message.rs::Request
@@ -60,5 +60,5 @@ Does Ganzir promise to behave correctly, or to say what's wrong, for a `Messages
 
 ## Evidence
 
-- **Macro keeps contract** (compiler). messages! derives NAMES, KINDS and PAIRED from each variant's Message impl, numbers index() and every Contains<T>::INDEX from one list of variants, and generates inject and project from the same variant. [Source](../../../crates/ganzir-macros/src/lib.rs)
+- **Macro keeps contract** (compiler). messages! writes NAMES, KINDS and PAIRED for the kernel's six Lifecycle variants and derives them from each listed variant's Message impl, numbers index() and every Contains<T>::INDEX from one list of variants, and generates inject and project from the same variant. [Source](../../../crates/ganzir-macros/src/lib.rs)
 - **Pairing bounds** (compiler). A Request whose Message::Paired is not its Response, or a Response whose Message::Paired is not its Request, does not compile. [Source](../../../crates/ganzir/src/message.rs)
