@@ -1,9 +1,9 @@
 //! Routes tracing events to their instance output or the default output.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 
-use ganzir_log::{Head, Key, Kind, Level, Map, Payload, PluginRef, Value};
+use ganzir_log::{Head, Kind, Level, Payload, PluginRef, Value};
 use ganzir_run::InstanceId;
 use tracing::field::{Field, Visit};
 use tracing::subscriber::Interest;
@@ -166,15 +166,15 @@ impl Visit for TagVisitor {
 
 #[derive(Default)]
 struct EventFields {
-    fields: Map,
+    fields: BTreeMap<String, Value>,
 }
 
 impl EventFields {
-    /// Records a field. An event that repeats a field name keeps one field:
-    /// the later value, in the earlier one's position. `message` is recorded
-    /// like any other field, so its repeats resolve the same way.
+    /// Records a field. An event that repeats a field name keeps the last
+    /// value recorded. `message` is recorded like any other field, so its
+    /// repeats resolve the same way.
     fn field(&mut self, field: &Field, value: Value) {
-        self.fields.set(Key::from(field.name()), value);
+        self.fields.insert(field.name().into(), value);
     }
 
     fn text(&mut self, field: &Field, text: String, formatted: bool) {
@@ -188,24 +188,21 @@ impl EventFields {
         );
     }
 
-    /// The adapter line: a text `message` becomes the line's name and
-    /// leaves the fields; any other `message` stays a field, and the name
-    /// is `event`.
-    fn into_payload(self) -> Payload {
-        let message = match self.fields.get("message") {
-            Some(Value::Str(text) | Value::Quoted(text)) => Some(text.clone()),
-            _ => None,
-        };
-        let Some(message) = message else {
-            return Payload::adapter_line("event", self.fields);
-        };
-        let mut fields = Map::new();
-        for (key, value) in &self.fields {
-            if key.as_str() != "message" {
-                fields.set(key.clone(), value.clone());
+    /// The adapter line: a text `message` leaves the fields and becomes
+    /// the line's name. Any other `message` stays a field, and the name is
+    /// `event`.
+    fn into_payload(mut self) -> Payload {
+        match self.fields.remove("message") {
+            Some(Value::Str(text) | Value::Quoted(text)) => {
+                Payload::adapter_line(text, self.fields)
+            }
+            other => {
+                if let Some(value) = other {
+                    self.fields.insert("message".into(), value);
+                }
+                Payload::adapter_line("event", self.fields)
             }
         }
-        Payload::adapter_line(message, fields)
     }
 }
 

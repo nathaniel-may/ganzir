@@ -52,7 +52,7 @@ pub ganzir_log::Value::F32(f32)
 pub ganzir_log::Value::F64(f64)
 pub ganzir_log::Value::Int(i128)
 pub ganzir_log::Value::List(alloc::vec::Vec<ganzir_log::Value>)
-pub ganzir_log::Value::Map(ganzir_log::Map)
+pub ganzir_log::Value::Map(alloc::collections::btree::map::BTreeMap<alloc::string::String, ganzir_log::Value>)
 pub ganzir_log::Value::None
 pub ganzir_log::Value::Quoted(alloc::string::String)
 pub ganzir_log::Value::Reply(u64)
@@ -78,28 +78,6 @@ pub ganzir_log::Head::time_ms: u64
 pub ganzir_log::Head::took_ms: core::option::Option<u64>
 impl ganzir_log::Head<'_>
 pub fn ganzir_log::Head<'_>::new(u64, ganzir_log::Level, ganzir_log::Kind) -> Self
-pub struct ganzir_log::Key
-impl ganzir_log::Key
-pub fn ganzir_log::Key::as_str(&self) -> &str
-impl core::cmp::Eq for ganzir_log::Key
-impl core::cmp::Ord for ganzir_log::Key
-pub fn ganzir_log::Key::cmp(&self, &Self) -> core::cmp::Ordering
-impl core::cmp::PartialEq for ganzir_log::Key
-pub fn ganzir_log::Key::eq(&self, &Self) -> bool
-impl core::cmp::PartialOrd for ganzir_log::Key
-pub fn ganzir_log::Key::partial_cmp(&self, &Self) -> core::option::Option<core::cmp::Ordering>
-impl core::convert::From<&'static str> for ganzir_log::Key
-pub fn ganzir_log::Key::from(&'static str) -> Self
-impl core::convert::From<alloc::string::String> for ganzir_log::Key
-pub fn ganzir_log::Key::from(alloc::string::String) -> Self
-impl core::convert::From<bool> for ganzir_log::Key
-pub fn ganzir_log::Key::from(bool) -> Self
-impl core::convert::From<i128> for ganzir_log::Key
-pub fn ganzir_log::Key::from(i128) -> Self
-impl core::convert::From<u128> for ganzir_log::Key
-pub fn ganzir_log::Key::from(u128) -> Self
-impl core::hash::Hash for ganzir_log::Key
-pub fn ganzir_log::Key::hash<H: core::hash::Hasher>(&self, &mut H)
 pub struct ganzir_log::Log
 impl ganzir_log::Log
 pub fn ganzir_log::Log::new(impl core::convert::Into<alloc::string::String>) -> Self
@@ -153,30 +131,9 @@ pub fn ganzir_log::LogWitness<M, S>::delivered(&mut self, &ganzir::envelope::Env
 pub fn ganzir_log::LogWitness<M, S>::started(&mut self, &ganzir::roster::Start<'_>)
 impl<M: ganzir::message::Messages + serde_core::ser::Serialize, S: ganzir_log::Sink> ganzir_run::RunWitness<M> for ganzir_log::LogWitness<M, S>
 pub fn ganzir_log::LogWitness<M, S>::run_started(&mut self, &ganzir_run::RunStart<'_>)
-pub struct ganzir_log::Map
-impl ganzir_log::Map
-pub fn ganzir_log::Map::get(&self, &str) -> core::option::Option<&ganzir_log::Value>
-pub fn ganzir_log::Map::get_mut(&mut self, &str) -> core::option::Option<&mut ganzir_log::Value>
-pub fn ganzir_log::Map::insert(&mut self, ganzir_log::Key, ganzir_log::Value) -> core::result::Result<(), ganzir_log::Error>
-pub fn ganzir_log::Map::is_empty(&self) -> bool
-pub fn ganzir_log::Map::iter(&self) -> core::slice::iter::Iter<'_, (ganzir_log::Key, ganzir_log::Value)>
-pub fn ganzir_log::Map::len(&self) -> usize
-pub fn ganzir_log::Map::new() -> Self
-pub fn ganzir_log::Map::set(&mut self, ganzir_log::Key, ganzir_log::Value)
-impl core::cmp::PartialEq for ganzir_log::Map
-pub fn ganzir_log::Map::eq(&self, &Self) -> bool
-impl core::convert::TryFrom<alloc::vec::Vec<(ganzir_log::Key, ganzir_log::Value)>> for ganzir_log::Map
-pub type ganzir_log::Map::Error = ganzir_log::Error
-pub fn ganzir_log::Map::try_from(alloc::vec::Vec<(ganzir_log::Key, ganzir_log::Value)>) -> core::result::Result<Self, ganzir_log::Error>
-impl core::fmt::Debug for ganzir_log::Map
-pub fn ganzir_log::Map::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl<'a> core::iter::traits::collect::IntoIterator for &'a ganzir_log::Map
-pub type &'a ganzir_log::Map::IntoIter = core::slice::iter::Iter<'a, (ganzir_log::Key, ganzir_log::Value)>
-pub type &'a ganzir_log::Map::Item = &'a (ganzir_log::Key, ganzir_log::Value)
-pub fn &'a ganzir_log::Map::into_iter(self) -> Self::IntoIter
 pub struct ganzir_log::Payload
 impl ganzir_log::Payload
-pub fn ganzir_log::Payload::adapter_line(impl core::convert::Into<alloc::string::String>, ganzir_log::Map) -> Self
+pub fn ganzir_log::Payload::adapter_line(impl core::convert::Into<alloc::string::String>, alloc::collections::btree::map::BTreeMap<alloc::string::String, ganzir_log::Value>) -> Self
 pub fn ganzir_log::Payload::body(&self) -> &ganzir_log::Value
 pub fn ganzir_log::Payload::from_serialize<T: serde_core::ser::Serialize + ?core::marker::Sized>(&T) -> core::result::Result<Self, ganzir_log::Error>
 pub fn ganzir_log::Payload::name(&self) -> &ganzir_log::Name

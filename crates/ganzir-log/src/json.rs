@@ -6,7 +6,6 @@ use core::fmt::Write;
 
 use crate::digest::Digests;
 use crate::head::Head;
-use crate::map::Key;
 use crate::scalar::{self, Float};
 use crate::time::write_time;
 use crate::value::{Name, Payload, Value, rid_rule};
@@ -138,7 +137,7 @@ impl Msg<'_, '_, '_> {
                         self.out.push(',');
                     }
                     first = false;
-                    json_key(self.out, key);
+                    scalar::json_str(self.out, key);
                     self.out.push(':');
                     self.value(value);
                 }
@@ -146,8 +145,4 @@ impl Msg<'_, '_, '_> {
             }
         }
     }
-}
-
-fn json_key(out: &mut String, key: &Key) {
-    scalar::json_str(out, key.as_str());
 }

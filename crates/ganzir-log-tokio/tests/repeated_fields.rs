@@ -1,4 +1,5 @@
-//! A tracing event that repeats a field name renders one field for it.
+//! A tracing event that repeats a field name renders one field for it,
+//! with the last value recorded.
 
 #![allow(clippy::expect_used, clippy::panic, reason = "tests")]
 
@@ -43,12 +44,12 @@ fn line(format: Format) -> String {
         None,
     );
     let _guard = logging.set_default();
-    tracing::info!(a = 1, b = 2, a = 3, "repeated");
+    tracing::info!(b = 2, a = 1, a = 3, "repeated");
     captured.text()
 }
 
 #[test]
-fn a_repeated_field_keeps_its_later_value_in_its_first_place() {
+fn a_repeated_field_keeps_its_last_value() {
     assert_eq!(
         line(Format::Text),
         "1970-01-01T00:00:00.000Z I - - - ¶ \"repeated\" - a=3 b=2\n"
@@ -83,7 +84,7 @@ fn message_line(text_first: bool) -> String {
 fn a_repeated_message_keeps_only_its_later_value() {
     assert_eq!(
         message_line(true),
-        "{\"ts\":\"1970-01-01T00:00:00.000Z\",\"level\":\"info\",\"kind\":\"log\",\"name\":\"event\",\"msg\":{\"message\":42,\"a\":1}}\n"
+        "{\"ts\":\"1970-01-01T00:00:00.000Z\",\"level\":\"info\",\"kind\":\"log\",\"name\":\"event\",\"msg\":{\"a\":1,\"message\":42}}\n"
     );
     assert_eq!(
         message_line(false),

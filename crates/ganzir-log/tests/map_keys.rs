@@ -1,6 +1,7 @@
 //! Property tests: no rendered JSON object has two members with the same
 //! name, and no text line repeats a payload path, whatever mix of key
-//! types a serialized or hand-built map holds.
+//! types a serialized map holds; and a key renders the same as its
+//! string form.
 
 #![allow(clippy::expect_used, clippy::panic, reason = "tests")]
 #![allow(
@@ -12,7 +13,7 @@
 use std::collections::BTreeSet;
 use std::fmt;
 
-use ganzir_log::{Error, Format, Head, Key, Kind, Level, Map, Payload, Value, render};
+use ganzir_log::{Error, Format, Head, Kind, Level, Payload, render};
 use proptest::prelude::*;
 use serde::de::{self, Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde::{Serialize, Serializer};
@@ -36,19 +37,6 @@ impl MapKey {
             MapKey::UInt(n) => n.to_string(),
             MapKey::Bool(b) => b.to_string(),
             MapKey::Char(c) => c.to_string(),
-        }
-    }
-}
-
-impl MapKey {
-    /// The same key, built by hand.
-    fn key(&self) -> Key {
-        match self {
-            MapKey::Str(s) => Key::from(s.clone()),
-            MapKey::Int(n) => Key::from(i128::from(*n)),
-            MapKey::UInt(n) => Key::from(u128::from(*n)),
-            MapKey::Bool(b) => Key::from(*b),
-            MapKey::Char(c) => Key::from(c.to_string()),
         }
     }
 }
@@ -84,6 +72,22 @@ impl Tree {
                 entries.iter().any(|(k, _)| !names.insert(k.name()))
                     || entries.iter().any(|(_, v)| v.collides())
             }
+        }
+    }
+}
+
+impl Tree {
+    /// The same tree with every map key replaced by its string form.
+    fn with_string_keys(&self) -> Tree {
+        match self {
+            Tree::Leaf(n) => Tree::Leaf(*n),
+            Tree::List(items) => Tree::List(items.iter().map(Tree::with_string_keys).collect()),
+            Tree::Map(entries) => Tree::Map(
+                entries
+                    .iter()
+                    .map(|(k, v)| (MapKey::Str(k.name()), v.with_string_keys()))
+                    .collect(),
+            ),
         }
     }
 }
@@ -196,32 +200,20 @@ proptest! {
 
 proptest! {
     #[test]
-    fn a_hand_built_map_never_holds_a_repeated_name(
-        keys in prop::collection::vec(map_key(), 0..6),
-    ) {
-        let entries: Vec<_> = keys
-            .iter()
-            .zip(0u128..)
-            .map(|(key, n)| (key.key(), Value::UInt(n)))
-            .collect();
-        let mut names = BTreeSet::new();
-        let collides = keys.iter().any(|key| !names.insert(key.name()));
-        match Map::try_from(entries) {
-            Ok(map) => {
-                prop_assert!(!collides, "accepted colliding keys: {keys:?}");
-                let head = Head::new(0, Level::Info, Kind::Log);
-                let payload = Payload::adapter_line("fields", map);
-                let line = render(Format::Json, &head, &payload, None).line;
-                let parsed = serde_json::from_str::<NoRepeats>(&line);
-                prop_assert!(parsed.is_ok(), "{parsed:?} in {line}");
-                let text = render(Format::Text, &head, &payload, None).line;
-                let repeated = repeated_path(&text);
-                prop_assert!(repeated.is_none(), "{repeated:?} repeats in {text}");
+    fn a_key_renders_as_its_string_form(tree in tree()) {
+        let head = Head::new(0, Level::Info, Kind::Fact);
+        let named = tree.with_string_keys();
+        match (Payload::from_serialize(&tree), Payload::from_serialize(&named)) {
+            (Ok(payload), Ok(twin)) => {
+                for format in [Format::Text, Format::Json] {
+                    prop_assert_eq!(
+                        render(format, &head, &payload, None).line,
+                        render(format, &head, &twin, None).line
+                    );
+                }
             }
-            Err(err) => {
-                prop_assert!(matches!(err, Error::MapKey(_)), "{err:?}");
-                prop_assert!(collides, "rejected {keys:?} with {err:?}");
-            }
+            (Err(err), Err(twin)) => prop_assert_eq!(err, twin),
+            (left, right) => prop_assert!(false, "{left:?} but {right:?}"),
         }
     }
 }

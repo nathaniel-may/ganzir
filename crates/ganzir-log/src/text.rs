@@ -6,7 +6,6 @@ use core::fmt::Write;
 
 use crate::digest::Digests;
 use crate::head::Head;
-use crate::map::Key;
 use crate::scalar::{self, Float};
 use crate::time::write_time;
 use crate::value::{Name, Payload, Value, rid_rule};
@@ -112,7 +111,7 @@ impl Tail<'_, '_, '_> {
                     if !self.path.is_empty() {
                         self.path.push('.');
                     }
-                    key_segment(&mut self.path, key);
+                    scalar::segment(&mut self.path, key);
                     self.value(value);
                     self.path.truncate(len);
                 }
@@ -174,14 +173,4 @@ impl Tail<'_, '_, '_> {
 
 pub(crate) fn is_scalar(value: &Value) -> bool {
     !matches!(value, Value::List(_) | Value::Map(_))
-}
-
-/// Writes `key` as a path segment: bare for an integer or bool key, and by
-/// the string-segment rule otherwise.
-pub(crate) fn key_segment(out: &mut String, key: &Key) {
-    if key.is_bare() {
-        out.push_str(key.as_str());
-    } else {
-        scalar::segment(out, key.as_str());
-    }
 }

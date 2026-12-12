@@ -1,8 +1,9 @@
 //! The log's own tree, and how a serialized value becomes one.
 
 use alloc::borrow::Cow;
+use alloc::collections::BTreeMap;
+use alloc::collections::btree_map::Entry;
 use alloc::string::{String, ToString};
-use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt;
 
@@ -10,15 +11,14 @@ use ganzir::REPLY_TOKEN;
 use ganzir_run::InstanceId;
 use serde::Serialize;
 
-use crate::map::{Key, Map};
 use crate::ser::{Raw, to_raw};
 use crate::{Format, Head, LOG_FORMAT, PluginRef, roster_line, run_line};
 
 /// Represents a field, list item or scalar in a log payload.
 ///
 /// Build these values directly for adapter fields or obtain them through
-/// [`Payload::from_serialize`]. Map and list entries retain their supplied
-/// order during rendering.
+/// [`Payload::from_serialize`]. List elements keep their order; map
+/// fields render in their names' lexical order.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
     /// `None` or `()`. Left out as a map's value; in a list, written `-` in
@@ -49,10 +49,10 @@ pub enum Value {
     /// A struct's fields, a map's entries, or one data variant (its name as
     /// the only key).
     ///
-    /// A [`Map`] holds no two keys with the same JSON member name, however
-    /// it was built, so no rendered object repeats a member and no text path
-    /// from the payload repeats.
-    Map(Map),
+    /// Each name identifies one value, so no rendered object repeats a
+    /// member and no text path from the payload repeats. Both outputs write
+    /// the fields in the names' lexical order.
+    Map(BTreeMap<String, Value>),
 }
 
 /// Selects how a payload name appears in a log record.
@@ -112,8 +112,8 @@ impl Payload {
     /// Returns [`Error::Serialize`] for a serializer failure,
     /// [`Error::KeyType`] for a map key of an unsupported type,
     /// [`Error::MapKey`] when two keys of one map or two fields of one
-    /// struct render as the same name, or [`Error::Reply`] for a malformed
-    /// encoded Reply.
+    /// struct have the same name, such as the integer `1` and the string
+    /// `"1"`, or [`Error::Reply`] for a malformed encoded Reply.
     ///
     /// # Panics
     ///
@@ -127,17 +127,17 @@ impl Payload {
         descend(&raw)
     }
 
-    /// Builds a payload from an adapter's message text and ordered fields.
+    /// Builds a payload from an adapter's message text and named fields.
     ///
     /// The name is [`Name::Text`] and the fields form a [`Value::Map`],
-    /// in their insertion order.
+    /// which renders them in their names' lexical order.
     /// See [`crate::render`] for an example that builds and renders an
     /// adapter line.
     ///
     /// # Panics
     ///
     /// Propagates a panic from the supplied message text's conversion.
-    pub fn adapter_line(message: impl Into<String>, fields: Map) -> Self {
+    pub fn adapter_line(message: impl Into<String>, fields: BTreeMap<String, Value>) -> Self {
         Self::new(Name::Text(message.into()), Value::Map(fields))
     }
 
@@ -164,9 +164,9 @@ impl Payload {
             startup: Some(Startup::Run),
             ..Self::adapter_line(
                 "run",
-                Map::from_distinct(vec![
-                    (Key::from("instance"), Value::Str(instance.to_string())),
-                    (Key::from("log-format"), Value::UInt(LOG_FORMAT.into())),
+                BTreeMap::from([
+                    ("instance".into(), Value::Str(instance.to_string())),
+                    ("log-format".into(), Value::UInt(LOG_FORMAT.into())),
                 ]),
             )
         }
@@ -181,7 +181,7 @@ impl Payload {
             startup: Some(Startup::Roster(plugins)),
             ..Self::adapter_line(
                 "roster",
-                Map::one(Key::from("plugins"), Value::List(labels)),
+                BTreeMap::from([("plugins".into(), Value::List(labels))]),
             )
         }
     }
@@ -229,8 +229,8 @@ pub enum Error {
     /// Supported keys are strings, integers, bools, chars, unit variants,
     /// and Reply numbers. Newtypes and `Some` can wrap a supported key.
     KeyType,
-    /// Two keys of one map, or two fields of one struct, render as this
-    /// same name, such as the integer `1` and the string `"1"`.
+    /// Two keys of one map, or two fields of one struct, have this same
+    /// name, such as the integer `1` and the string `"1"`.
     MapKey(String),
     /// An encoded [`Reply`](ganzir::Reply) held a value other than an integer fitting in `u64`.
     Reply,
@@ -244,7 +244,7 @@ impl fmt::Display for Error {
                 f.write_str("a map key is not a string, integer, bool or unit variant")
             }
             Error::MapKey(key) => {
-                f.write_str("two map keys render as the same name ")?;
+                f.write_str("two fields of one object have the same name ")?;
                 let mut quoted = String::new();
                 crate::scalar::json_str(&mut quoted, key);
                 f.write_str(&quoted)
@@ -336,31 +336,27 @@ fn normalize(raw: &Raw) -> Result<Value, Error> {
             (true, "Ok") => normalize(inner)?,
             (true, _) => {
                 let err = match normalize(inner)? {
-                    Value::None => Value::Map(Map::new()),
+                    Value::None => Value::Map(BTreeMap::new()),
                     err => err,
                 };
-                Value::Map(Map::one(Key::from("err"), err))
+                one("err", err)
             }
             (false, _) => match normalize(inner)? {
                 Value::None => Value::Str((*variant).into()),
-                value => Value::Map(Map::one(Key::from(*variant), value)),
+                value => one(variant, value),
             },
         },
         Raw::Seq(elems) | Raw::TupleStruct { elems, .. } => list(elems)?,
-        Raw::TupleVariant { variant, elems } => {
-            Value::Map(Map::one(Key::from(*variant), list(elems)?))
-        }
+        Raw::TupleVariant { variant, elems } => one(variant, list(elems)?),
         Raw::Map(entries) => {
-            let mut map = Map::new();
+            let mut map = BTreeMap::new();
             for (key, value) in entries {
-                map.insert_with(map_key(key)?, || normalize(value))?;
+                add_field(&mut map, map_key(key)?, value)?;
             }
-            Value::Map(map.without_none())
+            without_none(map)
         }
         Raw::Struct { fields, .. } => fields_value(fields)?,
-        Raw::StructVariant { variant, fields } => {
-            Value::Map(Map::one(Key::from(*variant), fields_value(fields)?))
-        }
+        Raw::StructVariant { variant, fields } => one(variant, fields_value(fields)?),
     })
 }
 
@@ -373,11 +369,38 @@ fn list(elems: &[Raw]) -> Result<Value, Error> {
 }
 
 fn fields_value(fields: &[(&'static str, Raw)]) -> Result<Value, Error> {
-    let mut map = Map::new();
+    let mut map = BTreeMap::new();
     for (key, value) in fields {
-        map.insert_with(Key::from(*key), || normalize(value))?;
+        add_field(&mut map, (*key).into(), value)?;
     }
-    Ok(Value::Map(map.without_none()))
+    Ok(without_none(map))
+}
+
+/// A map of one field.
+fn one(name: &str, value: Value) -> Value {
+    Value::Map(BTreeMap::from([(name.into(), value)]))
+}
+
+/// Adds a field, refusing a name the object already has.
+///
+/// The name is checked before the value is normalized, so a repeat is
+/// reported ahead of any error inside the value. `None` values are kept
+/// here, so a name they repeat is still refused; [`without_none`] drops
+/// them once every name is in.
+fn add_field(map: &mut BTreeMap<String, Value>, name: String, raw: &Raw) -> Result<(), Error> {
+    match map.entry(name) {
+        Entry::Occupied(entry) => Err(Error::MapKey(entry.key().clone())),
+        Entry::Vacant(entry) => {
+            entry.insert(normalize(raw)?);
+            Ok(())
+        }
+    }
+}
+
+/// The map without its `None` fields, which neither output writes.
+fn without_none(mut map: BTreeMap<String, Value>) -> Value {
+    map.retain(|_, value| !matches!(value, Value::None));
+    Value::Map(map)
 }
 
 fn reply(inner: &Raw) -> Result<u64, Error> {
@@ -388,19 +411,19 @@ fn reply(inner: &Raw) -> Result<u64, Error> {
     }
 }
 
-/// Converts a serialized map key to a [`Key`]: a string, `char` or unit
-/// variant is a string key, and a bool, an integer or a `Reply` is a bare
-/// key.
-fn map_key(raw: &Raw) -> Result<Key, Error> {
+/// Converts a serialized map key to its name, as `serde_json` does: a
+/// string, `char` or unit variant is itself, a bool is `true` or `false`,
+/// and an integer or a `Reply` is its decimal form.
+fn map_key(raw: &Raw) -> Result<String, Error> {
     match raw {
-        Raw::Str(s) => Ok(Key::from(s.clone())),
-        Raw::Char(c) => Ok(Key::from(c.to_string())),
-        Raw::Bool(b) => Ok(Key::from(*b)),
-        Raw::Int(n) => Ok(Key::from(*n)),
-        Raw::UInt(n) => Ok(Key::from(*n)),
-        Raw::UnitVariant { variant, .. } => Ok(Key::from(*variant)),
+        Raw::Str(s) => Ok(s.clone()),
+        Raw::Char(c) => Ok(c.to_string()),
+        Raw::Bool(b) => Ok(b.to_string()),
+        Raw::Int(n) => Ok(n.to_string()),
+        Raw::UInt(n) => Ok(n.to_string()),
+        Raw::UnitVariant { variant, .. } => Ok((*variant).into()),
         Raw::NewtypeStruct { name, inner } if *name == REPLY_TOKEN => {
-            reply(inner).map(|n| Key::from(u128::from(n)))
+            reply(inner).map(|n| n.to_string())
         }
         Raw::NewtypeStruct { inner, .. } | Raw::Some(inner) => map_key(inner),
         _ => Err(Error::KeyType),

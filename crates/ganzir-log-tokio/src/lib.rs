@@ -29,7 +29,7 @@ mod layer;
 mod levels;
 mod output;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs::OpenOptions;
 use std::io::{self, Write};
 use std::sync::{Arc, Mutex};
@@ -38,7 +38,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use ganzir::Adapter;
 use ganzir_ecosystem_tokio::{Tokio, TokioCx};
 use ganzir_log::{
-    Format, Head, Kind, Level, LogConfig, LogLevels, LogLevelsApplied, Map, Payload, Sink,
+    Format, Head, Kind, Level, LogConfig, LogLevels, LogLevelsApplied, Payload, Sink,
 };
 use ganzir_run::InstanceId;
 use tracing::dispatcher::{self, DefaultGuard, Dispatch, SetGlobalDefaultError};
@@ -88,7 +88,7 @@ pub fn install(config: &LogConfig) -> Result<Logging, InstallError> {
         let output = &logging.routing.default;
         if output.enabled(Level::Warn) {
             let head = Head::new(output.now_ms(), Level::Warn, Kind::Log);
-            output.write(&head, &Payload::adapter_line(MESSAGE, Map::new()));
+            output.write(&head, &Payload::adapter_line(MESSAGE, BTreeMap::new()));
         } else {
             let _ = writeln!(io::stderr().lock(), "WARN {MESSAGE}");
         }
