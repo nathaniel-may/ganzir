@@ -96,7 +96,7 @@ pub use head::{Head, Kind, Level, PluginRef};
 pub use live::{Log, LogLevelsApplied, plugin};
 pub use startup::{LOG_FORMAT, roster_line, run_line};
 pub use time::format_time;
-pub use value::{Error, Key, Name, Payload, Value};
+pub use value::{Error, Name, Payload, Value};
 pub use witness::{AllCommandsSerialize, LogWitness, Sink};
 
 use alloc::string::String;
@@ -126,10 +126,12 @@ pub struct Rendered {
 /// # Examples
 ///
 /// ```
+/// use std::collections::BTreeMap;
+///
 /// use ganzir_log::{DigestOver, Format, Head, Kind, Level, Payload, Value, render};
 ///
 /// let head = Head::new(0, Level::Info, Kind::Log);
-/// let fields = vec![("host".into(), Value::Str("example.org".into()))];
+/// let fields = BTreeMap::from([("host".into(), Value::Str("example.org".into()))]);
 /// let payload = Payload::adapter_line("connected", fields);
 /// let mut history = DigestOver::new(8);
 /// let first = render(Format::Text, &head, &payload, Some(&mut history));

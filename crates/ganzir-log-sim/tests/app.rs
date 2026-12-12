@@ -227,7 +227,8 @@ fn real_app_snapshots_both_formats() {
                 .iter()
                 .find(|line| line.contains("debug="))
                 .expect("adapter line");
-            assert!(debug.contains("debug=\"Some(7)\" unit=\"None\""));
+            assert!(debug.contains(" debug=\"Some(7)\" "), "{debug}");
+            assert!(debug.ends_with(" unit=\"None\""), "{debug}");
             assert_eq!(
                 no_rust::violation_outside_quoted_strings(&debug.replace("\"Some(7)\"", "Some(7)")),
                 Some("Some("),

@@ -15,8 +15,8 @@ use std::collections::BTreeMap;
 use common::{Msg, T, both, check, delivery, head, lines, reply_of, sleeps};
 use ganzir::{Cancel, Canceled, Cancellation, Reply, Started};
 use ganzir_log::{
-    DigestOver, DigestReport, Error, Format, Head, Key, Kind, Level, Name, Payload, PluginRef,
-    Value, format_from_args, render, report_line, roster_line, run_line,
+    DigestOver, DigestReport, Error, Format, Head, Kind, Level, Name, Payload, PluginRef, Value,
+    format_from_args, render, report_line, roster_line, run_line,
 };
 use ganzir_run::InstanceId;
 use ganzir_time::{Instant, TimeCommand, TimeIs, TimeOutcome, TimerFired, TimerRequested, When};
@@ -119,8 +119,8 @@ fn cancellation_arrives_as_a_response_with_took() {
             request: 1,
             how: Canceled::Detached,
         }),
-        "2026-11-22T06:10:37.882Z D #91 89 3:demo ← Cancellation r22 took=5ms request=1 how=Detached",
-        r#"{"ts":"2026-11-22T06:10:37.882Z","level":"debug","seq":91,"cause":89,"plugin":"3:demo","kind":"response","name":"Cancellation","rid":22,"took_ms":5,"msg":{"request":1,"how":"Detached"}}"#,
+        "2026-11-22T06:10:37.882Z D #91 89 3:demo ← Cancellation r22 took=5ms how=Detached request=1",
+        r#"{"ts":"2026-11-22T06:10:37.882Z","level":"debug","seq":91,"cause":89,"plugin":"3:demo","kind":"response","name":"Cancellation","rid":22,"took_ms":5,"msg":{"how":"Detached","request":1}}"#,
     );
 }
 
@@ -226,10 +226,8 @@ fn adapter_line() {
         }),
         ..head(Level::Info, Kind::Log)
     };
-    let payload = Payload::adapter_line(
-        "listening on port",
-        vec![(Key::from("port"), Value::UInt(8080))],
-    );
+    let fields = BTreeMap::from([("port".into(), Value::UInt(8080))]);
+    let payload = Payload::adapter_line("listening on port", fields);
     let (text, json) = lines(&head, &payload);
     assert_eq!(
         text,
@@ -339,8 +337,8 @@ fn tail_rules() {
     check(
         &head(Level::Info, Kind::Fact),
         &TestMsg::Rules(rules),
-        r#"2026-11-22T06:10:37.882Z I - - - • Rules - number=7 result=Merged write.Close.pr=3 ok=5 bad.err=boom failed.err.code=2 failed.err.reason="no space" present=4 tags=[a,b] empty=[] items.0.key=x items.1.key=y map."a.b"=5 map.plain=1 map."x=1"=5 bare=main quoted="two words" blank="" big=18446744073709551615 neg=-3"#,
-        r#"{"ts":"2026-11-22T06:10:37.882Z","level":"info","kind":"fact","name":"Rules","msg":{"number":7,"result":"Merged","write":{"Close":{"pr":3}},"ok":5,"bad":{"err":"boom"},"failed":{"err":{"code":2,"reason":"no space"}},"present":4,"tags":["a","b"],"empty":[],"items":[{"key":"x"},{"key":"y"}],"map":{"a.b":5,"plain":1,"x=1":5},"bare":"main","quoted":"two words","blank":"","big":18446744073709551615,"neg":-3}}"#,
+        r#"2026-11-22T06:10:37.882Z I - - - • Rules - bad.err=boom bare=main big=18446744073709551615 blank="" empty=[] failed.err.code=2 failed.err.reason="no space" items.0.key=x items.1.key=y map."a.b"=5 map.plain=1 map."x=1"=5 neg=-3 number=7 ok=5 present=4 quoted="two words" result=Merged tags=[a,b] write.Close.pr=3"#,
+        r#"{"ts":"2026-11-22T06:10:37.882Z","level":"info","kind":"fact","name":"Rules","msg":{"bad":{"err":"boom"},"bare":"main","big":18446744073709551615,"blank":"","empty":[],"failed":{"err":{"code":2,"reason":"no space"}},"items":[{"key":"x"},{"key":"y"}],"map":{"a.b":5,"plain":1,"x=1":5},"neg":-3,"number":7,"ok":5,"present":4,"quoted":"two words","result":"Merged","tags":["a","b"],"write":{"Close":{"pr":3}}}}"#,
     );
 }
 
@@ -374,8 +372,8 @@ fn floats_bools_chars_and_holes() {
             letter: 'x',
             holes: vec![Some(1), None],
         },
-        "2026-11-22T06:10:37.882Z I - - - • Scalars - nan=NaN inf=inf neg_inf=-inf tenth=0.1 whole=1.0 huge=1000000000000000000000.0 single=0.1 yes=true letter=x holes=[1,-]",
-        r#"{"ts":"2026-11-22T06:10:37.882Z","level":"info","kind":"fact","name":"Scalars","msg":{"nan":"NaN","inf":"inf","neg_inf":"-inf","tenth":0.1,"whole":1.0,"huge":1000000000000000000000.0,"single":0.1,"yes":true,"letter":"x","holes":[1,null]}}"#,
+        "2026-11-22T06:10:37.882Z I - - - • Scalars - holes=[1,-] huge=1000000000000000000000.0 inf=inf letter=x nan=NaN neg_inf=-inf single=0.1 tenth=0.1 whole=1.0 yes=true",
+        r#"{"ts":"2026-11-22T06:10:37.882Z","level":"info","kind":"fact","name":"Scalars","msg":{"holes":[1,null],"huge":1000000000000000000000.0,"inf":"inf","letter":"x","nan":"NaN","neg_inf":"-inf","single":0.1,"tenth":0.1,"whole":1.0,"yes":true}}"#,
     );
 }
 
@@ -411,8 +409,8 @@ fn strings_that_read_as_other_values_are_quoted() {
             digest: "sha:0123abcd/5B",
             word: "sha:words",
         },
-        r#"2026-11-22T06:10:37.882Z I - - - • LooksLike - id="42" n=42 t="true" f="false" dash="-" nan="NaN" inf="inf" neg_inf="-inf" decimal="1.5" digest="sha:0123abcd/5B" word=sha:words"#,
-        r#"{"ts":"2026-11-22T06:10:37.882Z","level":"info","kind":"fact","name":"LooksLike","msg":{"id":"42","n":42,"t":"true","f":"false","dash":"-","nan":"NaN","inf":"inf","neg_inf":"-inf","decimal":"1.5","digest":"sha:0123abcd/5B","word":"sha:words"}}"#,
+        r#"2026-11-22T06:10:37.882Z I - - - • LooksLike - dash="-" decimal="1.5" digest="sha:0123abcd/5B" f="false" id="42" inf="inf" n=42 nan="NaN" neg_inf="-inf" t="true" word=sha:words"#,
+        r#"{"ts":"2026-11-22T06:10:37.882Z","level":"info","kind":"fact","name":"LooksLike","msg":{"dash":"-","decimal":"1.5","digest":"sha:0123abcd/5B","f":"false","id":"42","inf":"inf","n":42,"nan":"NaN","neg_inf":"-inf","t":"true","word":"sha:words"}}"#,
     );
 }
 
@@ -445,8 +443,8 @@ fn keys_that_need_quoting() {
             m: BTreeMap::from([("1", 1), ("a b", 2), ("ok", 3), ("", 4)]),
             by_number: BTreeMap::from([(1, "one")]),
         },
-        r#"2026-11-22T06:10:37.882Z I - - - • Keys - m.""=4 m."1"=1 m."a b"=2 m.ok=3 by_number.1=one"#,
-        r#"{"ts":"2026-11-22T06:10:37.882Z","level":"info","kind":"fact","name":"Keys","msg":{"m":{"":4,"1":1,"a b":2,"ok":3},"by_number":{"1":"one"}}}"#,
+        r#"2026-11-22T06:10:37.882Z I - - - • Keys - by_number."1"=one m.""=4 m."1"=1 m."a b"=2 m.ok=3"#,
+        r#"{"ts":"2026-11-22T06:10:37.882Z","level":"info","kind":"fact","name":"Keys","msg":{"by_number":{"1":"one"},"m":{"":4,"1":1,"a b":2,"ok":3}}}"#,
     );
 }
 
@@ -647,8 +645,8 @@ fn the_heads_rid_wins_over_a_reply() {
             ..head(Level::Debug, Kind::Command)
         },
         &sleep,
-        "2026-11-22T06:10:37.882Z D - - - ↓ Sleep r9 when.After=60000 reply=22",
-        r#"{"ts":"2026-11-22T06:10:37.882Z","level":"debug","kind":"command","name":"Sleep","rid":9,"msg":{"when":{"After":60000},"reply":22}}"#,
+        "2026-11-22T06:10:37.882Z D - - - ↓ Sleep r9 reply=22 when.After=60000",
+        r#"{"ts":"2026-11-22T06:10:37.882Z","level":"debug","kind":"command","name":"Sleep","rid":9,"msg":{"reply":22,"when":{"After":60000}}}"#,
     );
 }
 
@@ -660,6 +658,17 @@ fn a_reply_that_is_the_whole_payload_is_only_the_rid() {
         &reply_of(&sleep),
         "2026-11-22T06:10:37.882Z D - - - ↓ - r22",
         r#"{"ts":"2026-11-22T06:10:37.882Z","level":"debug","kind":"command","rid":22}"#,
+    );
+}
+
+#[test]
+fn a_reply_map_key_is_its_number_as_a_name() {
+    let [sleep] = sleeps(22, 1).try_into().expect("one Sleep");
+    check(
+        &head(Level::Debug, Kind::Command),
+        &Pairs(vec![(reply_of(&sleep), 7)]),
+        r#"2026-11-22T06:10:37.882Z D - - - ↓ - - "22"=7"#,
+        r#"{"ts":"2026-11-22T06:10:37.882Z","level":"debug","kind":"command","msg":{"22":7}}"#,
     );
 }
 
@@ -707,16 +716,11 @@ fn http() -> Head<'static> {
 }
 
 fn long_body() -> Payload {
-    Payload::adapter_line(
-        "fetched",
-        vec![
-            (Key::from("short"), Value::Str("tiny".into())),
-            (
-                Key::from("body"),
-                Value::Str("a long string value here".into()),
-            ),
-        ],
-    )
+    let fields = BTreeMap::from([
+        ("short".into(), Value::Str("tiny".into())),
+        ("body".into(), Value::Str("a long string value here".into())),
+    ]);
+    Payload::adapter_line("fetched", fields)
 }
 
 #[test]
@@ -725,7 +729,7 @@ fn digest_over_in_text_reports_once() {
     let first = render(Format::Text, &http(), &long_body(), Some(&mut over));
     assert_eq!(
         first.line,
-        r#"2026-11-22T06:10:37.882Z I - - 2:http ¶ "fetched" - short=tiny body=sha:16cbf66e/24B"#
+        r#"2026-11-22T06:10:37.882Z I - - 2:http ¶ "fetched" - body=sha:16cbf66e/24B short=tiny"#
     );
     let report = DigestReport {
         digest: "sha:16cbf66e/24B".into(),
@@ -747,7 +751,7 @@ fn digest_over_in_json_reports_once() {
     let first = render(Format::Json, &http(), &long_body(), Some(&mut over));
     assert_eq!(
         first.line,
-        r#"{"ts":"2026-11-22T06:10:37.882Z","level":"info","plugin":"2:http","kind":"log","name":"fetched","msg":{"short":"tiny","body":"sha:16cbf66e/24B"}}"#
+        r#"{"ts":"2026-11-22T06:10:37.882Z","level":"info","plugin":"2:http","kind":"log","name":"fetched","msg":{"body":"sha:16cbf66e/24B","short":"tiny"}}"#
     );
     let report = DigestReport {
         digest: "sha:16cbf66e/24B".into(),
@@ -779,7 +783,7 @@ fn without_digest_over_long_strings_stay() {
     let (text, _) = lines(&http(), &long_body());
     assert_eq!(
         text,
-        r#"2026-11-22T06:10:37.882Z I - - 2:http ¶ "fetched" - short=tiny body="a long string value here""#
+        r#"2026-11-22T06:10:37.882Z I - - 2:http ¶ "fetched" - body="a long string value here" short=tiny"#
     );
 }
 
@@ -790,11 +794,11 @@ fn run_line_in_both_outputs() {
     let instance = InstanceId::from_seed(7);
     assert_eq!(
         run_line(Format::Text, T, instance),
-        r#"2026-11-22T06:10:37.882Z I - - - ¶ "run" - instance=d6bcf3ad-e774-46a0-aef8-1cf1a3f73610 log-format=1"#
+        r#"2026-11-22T06:10:37.882Z I - - - ¶ "run" - instance=d6bcf3ad-e774-46a0-aef8-1cf1a3f73610 log-format=2"#
     );
     assert_eq!(
         run_line(Format::Json, T, instance),
-        r#"{"ts":"2026-11-22T06:10:37.882Z","level":"info","kind":"log","name":"run","instance":"d6bcf3ad-e774-46a0-aef8-1cf1a3f73610","msg":{"instance":"d6bcf3ad-e774-46a0-aef8-1cf1a3f73610","log-format":1}}"#
+        r#"{"ts":"2026-11-22T06:10:37.882Z","level":"info","kind":"log","name":"run","instance":"d6bcf3ad-e774-46a0-aef8-1cf1a3f73610","msg":{"instance":"d6bcf3ad-e774-46a0-aef8-1cf1a3f73610","log-format":2}}"#
     );
 }
 
@@ -861,6 +865,126 @@ fn a_map_with_a_struct_key_is_an_error() {
     assert_eq!(Payload::from_serialize(&map), Err(Error::MapKey));
 }
 
+/// A map of the given entries in order, repeats included, so a test can
+/// mix key types that no Rust map type holds together.
+struct Pairs<K, V>(Vec<(K, V)>);
+
+impl<K: Serialize, V: Serialize> Serialize for Pairs<K, V> {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_map(self.0.iter().map(|(k, v)| (k, v)))
+    }
+}
+
+#[test]
+fn keys_that_render_the_same_are_an_error() {
+    #[derive(Serialize)]
+    #[serde(untagged)]
+    enum Mixed {
+        Str(&'static str),
+        Int(i32),
+        UInt(u32),
+        Bool(bool),
+    }
+    let cases = [
+        (vec![(Mixed::Int(1), 1), (Mixed::Str("1"), 2)], "1"),
+        (
+            vec![(Mixed::Bool(true), 1), (Mixed::Str("true"), 2)],
+            "true",
+        ),
+        (vec![(Mixed::Int(1), 1), (Mixed::UInt(1), 2)], "1"),
+        (vec![(Mixed::Str("a"), 1), (Mixed::Str("a"), 2)], "a"),
+    ];
+    for (entries, key) in cases {
+        assert_eq!(
+            Payload::from_serialize(&Pairs(entries)),
+            Err(Error::DuplicateField(key.into()))
+        );
+    }
+}
+
+#[test]
+fn a_repeated_key_is_reported_before_its_value_is_read() {
+    /// A value whose map key is a float, which `from_serialize` refuses.
+    #[derive(Serialize)]
+    struct FloatKeyed(Pairs<f64, u32>);
+    #[derive(Serialize)]
+    #[serde(untagged)]
+    enum Either {
+        Plain(u32),
+        Bad(FloatKeyed),
+    }
+    let map = Pairs(vec![
+        ("dup", Either::Plain(1)),
+        ("dup", Either::Bad(FloatKeyed(Pairs(vec![(1.5, 2)])))),
+    ]);
+    assert_eq!(
+        Payload::from_serialize(&map),
+        Err(Error::DuplicateField("dup".into()))
+    );
+    #[derive(Serialize)]
+    struct Renamed {
+        dup: u32,
+        #[serde(rename = "dup")]
+        bad: FloatKeyed,
+    }
+    assert_eq!(
+        Payload::from_serialize(&Renamed {
+            dup: 1,
+            bad: FloatKeyed(Pairs(vec![(1.5, 2)])),
+        }),
+        Err(Error::DuplicateField("dup".into()))
+    );
+}
+
+#[test]
+fn a_struct_field_that_repeats_a_name_is_an_error() {
+    #[derive(Serialize)]
+    struct Inner {
+        id: u32,
+    }
+    #[derive(Serialize)]
+    struct Outer {
+        id: u32,
+        #[serde(flatten)]
+        inner: Inner,
+    }
+    #[derive(Serialize)]
+    struct Renamed {
+        a: u32,
+        #[serde(rename = "a")]
+        b: u32,
+    }
+    assert_eq!(
+        Payload::from_serialize(&Outer {
+            id: 1,
+            inner: Inner { id: 2 },
+        }),
+        Err(Error::DuplicateField("id".into()))
+    );
+    assert_eq!(
+        Payload::from_serialize(&Renamed { a: 1, b: 2 }),
+        Err(Error::DuplicateField("a".into()))
+    );
+}
+
+#[test]
+fn keys_of_different_maps_may_render_the_same() {
+    #[derive(Serialize)]
+    struct Two {
+        by_number: BTreeMap<u32, u32>,
+        by_name: BTreeMap<&'static str, u32>,
+    }
+    check(
+        &head(Level::Info, Kind::Fact),
+        &Two {
+            by_number: BTreeMap::from([(1, 1)]),
+            by_name: BTreeMap::from([("1", 2)]),
+        },
+        r#"2026-11-22T06:10:37.882Z I - - - • Two - by_name."1"=2 by_number."1"=1"#,
+        r#"{"ts":"2026-11-22T06:10:37.882Z","level":"info","kind":"fact","name":"Two","msg":{"by_name":{"1":2},"by_number":{"1":1}}}"#,
+    );
+}
+
 #[test]
 fn errors_name_what_went_wrong() {
     assert_eq!(
@@ -870,6 +994,10 @@ fn errors_name_what_went_wrong() {
     assert_eq!(
         Error::MapKey.to_string(),
         "a map key is not a string, integer, bool or unit variant"
+    );
+    assert_eq!(
+        Error::DuplicateField("1".into()).to_string(),
+        r#"two fields of one object have the same name "1""#
     );
 }
 
@@ -882,7 +1010,7 @@ fn payload_exposes_its_name_and_body() {
     assert_eq!(payload.name(), &Name::Ident("TimeIs".into()));
     assert_eq!(
         payload.body(),
-        &Value::Map(vec![(Key::from("now"), Value::UInt(5))])
+        &Value::Map(BTreeMap::from([("now".into(), Value::UInt(5))]))
     );
 }
 
@@ -892,4 +1020,83 @@ fn json_flag() {
     assert_eq!(format_from_args(&args), Some(Format::Json));
     assert_eq!(format_from_args(["app", "--verbose"]), None);
     assert_eq!(format_from_args(Vec::<String>::new()), None);
+}
+
+// ---- Field names and their order ----
+
+#[test]
+fn an_integer_key_and_its_string_render_the_same() {
+    let head = head(Level::Info, Kind::Fact);
+    let by_number = Payload::from_serialize(&BTreeMap::from([(1u64, "one")])).expect("one key");
+    let by_name = Payload::from_serialize(&BTreeMap::from([("1", "one")])).expect("one key");
+    let (text, json) = lines(&head, &by_number);
+    assert_eq!(lines(&head, &by_name), (text.clone(), json.clone()));
+    assert_eq!(text, r#"2026-11-22T06:10:37.882Z I - - - • - - "1"=one"#);
+    assert_eq!(
+        json,
+        r#"{"ts":"2026-11-22T06:10:37.882Z","level":"info","kind":"fact","msg":{"1":"one"}}"#
+    );
+}
+
+#[test]
+fn an_integer_key_and_its_string_in_one_map_are_an_error() {
+    #[derive(Serialize)]
+    #[serde(untagged)]
+    enum Mixed {
+        Str(&'static str),
+        UInt(u64),
+    }
+    assert_eq!(
+        Payload::from_serialize(&Pairs(vec![(Mixed::UInt(1), 1), (Mixed::Str("1"), 2)])),
+        Err(Error::DuplicateField("1".into()))
+    );
+}
+
+#[test]
+fn fields_render_in_lexical_order() {
+    let fields = BTreeMap::from([("b".into(), Value::UInt(1)), ("a".into(), Value::UInt(2))]);
+    let (text, json) = lines(
+        &head(Level::Info, Kind::Log),
+        &Payload::adapter_line("ordered", fields),
+    );
+    assert_eq!(
+        text,
+        r#"2026-11-22T06:10:37.882Z I - - - ¶ "ordered" - a=2 b=1"#
+    );
+    assert_eq!(
+        json,
+        r#"{"ts":"2026-11-22T06:10:37.882Z","level":"info","kind":"log","name":"ordered","msg":{"a":2,"b":1}}"#
+    );
+    #[derive(Serialize)]
+    struct Fields {
+        b: u32,
+        a: u32,
+    }
+    check(
+        &head(Level::Info, Kind::Fact),
+        &Fields { b: 1, a: 2 },
+        r#"2026-11-22T06:10:37.882Z I - - - • Fields - a=2 b=1"#,
+        r#"{"ts":"2026-11-22T06:10:37.882Z","level":"info","kind":"fact","name":"Fields","msg":{"a":2,"b":1}}"#,
+    );
+}
+
+#[test]
+fn a_name_that_reads_as_a_scalar_is_quoted_in_text() {
+    let fields = BTreeMap::from([
+        ("1".into(), Value::Str("number".into())),
+        ("true".into(), Value::Str("bool".into())),
+        ("plain".into(), Value::Str("word".into())),
+    ]);
+    let (text, json) = lines(
+        &head(Level::Info, Kind::Log),
+        &Payload::adapter_line("keys", fields),
+    );
+    assert_eq!(
+        text,
+        r#"2026-11-22T06:10:37.882Z I - - - ¶ "keys" - "1"=number plain=word "true"=bool"#
+    );
+    assert_eq!(
+        json,
+        r#"{"ts":"2026-11-22T06:10:37.882Z","level":"info","kind":"log","name":"keys","msg":{"1":"number","plain":"word","true":"bool"}}"#
+    );
 }
