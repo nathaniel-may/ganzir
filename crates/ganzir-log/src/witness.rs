@@ -277,6 +277,9 @@ impl<M: Messages + Serialize, S: Sink> Witness<M> for LogWitness<M, S> {
             Route::Cancel { from, id } => (Kind::Cancel, Some(from), Some(id)),
             Route::Late { to, id } => (Kind::Late, Some(to), Some(id)),
             Route::Outcome { to } => (Kind::Outcome, Some(to), None),
+            // Logged as a Fact for its sender; the line's `cause` names the
+            // delivery that settled the broadcast.
+            Route::Confirmation { to, .. } => (Kind::Fact, Some(to), None),
         };
         let sent_at = match env.route {
             Route::Response { id, .. } => self.requests.remove(&id),

@@ -47,6 +47,13 @@ pub struct Started;
 /// The Fact that asks the instance to stop; any plugin or the runtime may
 /// send it, any number of times.
 ///
+/// It cannot be a confirmation: Preflight reports
+/// [`PreflightError::KernelConfirmation`](crate::PreflightError::KernelConfirmation)
+/// for a logic that declares it with
+/// [`Wiring::confirmation`](crate::Wiring::confirmation), because a
+/// confirmation reaches only its sender and would not ask the instance to
+/// stop.
+///
 /// Delivered while Running, it moves the instance to Stopping; later ones
 /// change nothing.
 ///
@@ -298,6 +305,22 @@ pub enum Miswired {
         /// The plugin whose delivery placed the Holds.
         plugin: PluginLabel,
     },
+    /// A plugin named a confirmation with
+    /// [`Out::send_then`](crate::Out::send_then) that its logic does not
+    /// declare with [`Wiring::confirmation`](crate::Wiring::confirmation),
+    /// so Preflight could not check that it handles it.
+    // design-basis:one-queue
+    UndeclaredConfirmation {
+        /// The plugin that sent the broadcast.
+        plugin: PluginLabel,
+        /// The confirmation's Message name.
+        confirmation: &'static str,
+        /// Whether it is the kernel's own
+        /// [`ShutdownRequested`](crate::ShutdownRequested), which can never
+        /// be a confirmation, rather than a Fact that merely shares its
+        /// name.
+        kernel: bool,
+    },
 }
 
 impl fmt::Display for ExitReason {
@@ -364,6 +387,24 @@ impl fmt::Display for Miswired {
                 write!(
                     f,
                     "`{plugin}` placed a Hold its outbox did not issue in this delivery; place Holds only with `hold` on the `Out` the handler was given"
+                )
+            }
+            Self::UndeclaredConfirmation {
+                plugin,
+                confirmation,
+                kernel: true,
+            } => write!(
+                f,
+                "`{plugin}` named the kernel's `{confirmation}` as a confirmation in `send_then`, which cannot be one; name a Fact of its own, and send `{confirmation}` with `send` from that Fact's handler"
+            ),
+            Self::UndeclaredConfirmation {
+                plugin,
+                confirmation,
+                kernel: false,
+            } => {
+                write!(
+                    f,
+                    "`{plugin}` named confirmation `{confirmation}` in `send_then` but does not declare it; add `w.confirmation::<{confirmation}>()` to its `wire`"
                 )
             }
             Self::NotCanceled { plugin, request } => {
