@@ -376,6 +376,10 @@ pub(crate) struct Decl {
     /// Message indices of the Responses its `Answer<'_, R>` handlers take
     /// (`R::Response`'s), so the Requests it sends.
     pub(crate) responses: Vec<usize>,
+    /// The Request and Response indices each `Answer<'_, R>` handler's
+    /// types pair, `R`'s and `R::Response`'s, which Preflight checks
+    /// against [`Messages::PAIRED`](crate::Messages::PAIRED).
+    pub(crate) pairs: Vec<(usize, usize)>,
     /// Message indices of the Requests whose cancel handler
     /// (`Reply<R>` alone) it wires.
     pub(crate) cancels: Vec<usize>,
@@ -398,6 +402,7 @@ impl Decl {
             inputs: Vec::new(),
             requests: Vec::new(),
             responses: Vec::new(),
+            pairs: Vec::new(),
             cancels: Vec::new(),
             adapter_outcome: None,
             confirmations: Vec::new(),
@@ -567,6 +572,9 @@ impl<'a, L: LogicDefinition, M: Messages> Wiring<'a, L, M> {
                     SHAPE_CANCEL => d.cancels.push(H::INPUT),
                     _ => d.inputs.push(H::INPUT),
                 }
+                if let Some(pair) = H::PAIR {
+                    d.pairs.push(pair);
+                }
                 if H::SHAPE != SHAPE_CANCEL {
                     d.handled.push(DeclaredInput {
                         type_id: TypeId::of::<H::Input>(),
@@ -727,6 +735,10 @@ pub trait Handler<L: LogicDefinition, M, K>: sealed::Sealed<L, M, K> {
     const INPUT: usize;
     #[doc(hidden)]
     const SHAPE: u8;
+    /// The Request and Response indices the handler's types pair, if it
+    /// answers a Request it sends.
+    #[doc(hidden)]
+    const PAIR: Option<(usize, usize)> = None;
     #[doc(hidden)]
     fn call(&self, logic: &mut L, env: &Envelope<M>, out: &mut Out<M, L>) -> bool;
 }
@@ -789,6 +801,10 @@ where
     type Input = R::Response;
     const INPUT: usize = <M as Contains<R::Response>>::INDEX;
     const SHAPE: u8 = SHAPE_RESPONSE;
+    const PAIR: Option<(usize, usize)> = Some((
+        <M as Contains<R>>::INDEX,
+        <M as Contains<R::Response>>::INDEX,
+    ));
     fn call(&self, logic: &mut L, env: &Envelope<M>, out: &mut Out<M, L>) -> bool {
         let Route::Response { id, to } = env.route else {
             return false;

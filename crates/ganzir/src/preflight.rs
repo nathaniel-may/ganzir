@@ -1,6 +1,6 @@
 //! Preflight reports wiring and composition problems before delivery.
 
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
@@ -85,7 +85,10 @@ use crate::roster::PluginLabel;
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum PreflightError {
-    /// The static variant tables of the application's [`Messages`] enum disagree.
+    /// The static variant tables of the application's [`Messages`] enum
+    /// disagree with each other, or `PAIRED` pairs a Request with a Response
+    /// other than the one its [`Request::Response`](crate::Request::Response)
+    /// type names, where a plugin wires an `Answer<'_, R>` handler for it.
     InvalidMessageTable {
         /// Which table lengths or variant pairing need correction.
         reason: String,
@@ -394,6 +397,33 @@ pub(crate) struct Routes {
     pub(crate) cancels: alloc::collections::BTreeSet<usize>,
 }
 
+/// Check the table against the pairs the Rust types name.
+///
+/// Every Request a plugin sends has an `Answer<'_, R>` handler, which
+/// records `R`'s and `R::Response`'s indices. A table can pair its entries
+/// with each other and still disagree with those types, for example by
+/// swapping the Responses of two Requests, so each pair must be the
+/// table's own in both directions.
+fn check_typed_pairs(
+    names: &[&str],
+    paired: &[usize],
+    pairs: impl Iterator<Item = (usize, usize)>,
+    errors: &mut Vec<PreflightError>,
+) {
+    let name = |i: usize| names.get(i).copied().unwrap_or("<unknown>");
+    for (request, response) in pairs.collect::<BTreeSet<_>>() {
+        if paired.get(request) != Some(&response) || paired.get(response) != Some(&request) {
+            errors.push(PreflightError::InvalidMessageTable {
+                reason: alloc::format!(
+                    "Messages::PAIRED must pair Request `{}` (index {request}) with its Response type `{}` (index {response}), as Request::Response names it",
+                    name(request),
+                    name(response)
+                ),
+            });
+        }
+    }
+}
+
 /// Validate the static tables even for variants that no plugin wires.
 fn check_message_table(
     names: &[&str],
@@ -450,6 +480,12 @@ pub(crate) fn preflight<M: Messages>(
     let mut senders: BTreeMap<usize, Vec<PluginLabel>> = BTreeMap::new();
     let mut errors = Vec::new();
     check_message_table(M::NAMES, M::KINDS, M::PAIRED, &mut errors);
+    check_typed_pairs(
+        M::NAMES,
+        M::PAIRED,
+        decls.iter().flat_map(|d| d.pairs.iter().copied()),
+        &mut errors,
+    );
 
     for (i, d) in decls.iter().enumerate() {
         let id = PluginId(i);
@@ -596,5 +632,19 @@ mod tests {
                 Some(PreflightError::InvalidMessageTable { .. })
             ));
         }
+    }
+    #[test]
+    fn rejects_a_typed_pair_the_table_does_not_hold() {
+        let names = ["Job", "JobDone", "Ping", "Pong"];
+        // Reciprocal, so the structural check passes, but swapped.
+        let paired = [3, 2, 1, 0];
+        let mut errors = Vec::new();
+        check_typed_pairs(&names, &paired, [(0, 3), (2, 1)].into_iter(), &mut errors);
+        assert!(errors.is_empty());
+        check_typed_pairs(&names, &paired, [(2, 3), (2, 3)].into_iter(), &mut errors);
+        assert!(matches!(
+            errors.as_slice(),
+            [PreflightError::InvalidMessageTable { reason }] if reason.contains("`Ping`")
+        ));
     }
 }
