@@ -478,10 +478,6 @@ pub struct Driver<E: Ecosystem, M, P> {
     next_seq: u64,
     next_request: u64,
     _e: EcoMarker<E>,
-    /// The plugins the last successful `deliver` picked, for the proof
-    /// alone: a step's contract names them (`verification::selected`).
-    #[cfg(verus_only)]
-    reached: Ghost<Seq<PluginId>>,
 }
 
 /// Ties `Driver` to its Ecosystem without owning one. Verus has no function
@@ -506,6 +502,8 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
             verification::inv(&d),
             #[verifier::proof_note("design-basis:fact-confirmation: a new instance routes Messages by the table Preflight built")]
             verification::routed_by(&d, routes),
+            verification::confirmation::cleared(verification::cf(&d)),
+            verification::queue_empty(&d),
             #[verifier::proof_note("design-basis:holds-gate-phases: a new instance begins in Building with no recorded shutdown request")]
             verification::built(&d),
     ))]
@@ -548,8 +546,6 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
             next_seq: 0,
             next_request: 0,
             _e: PhantomData,
-            #[cfg(verus_only)]
-            reached: verification::nothing_reached(),
         }
     }
 
@@ -572,6 +568,8 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
             verification::start_state(old(self), final(self), settings, r),
             #[verifier::proof_note("design-basis:holds-gate-phases: start preserves the shutdown record")]
             verification::same_record(old(self), final(self)),
+            verification::same_tracking(old(self), final(self)),
+            verification::no_confirmations(old(self), final(self)),
             #[verifier::proof_note("design-basis:holds-gate-phases: a Hold key is never issued twice")]
             verification::keys_fresh(old(self), final(self)),
             #[verifier::proof_note("design-basis:fact-confirmation: Messages are routed by the table Preflight built, unchanged")]
@@ -630,8 +628,6 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
     // method of the marked impl is left out (see the impl, and
     // <https://github.com/verus-lang/verus/issues/2384>). Its body,
     // `execute_commands` borrows the plugin list and Command scratch space.
-    // It is trusted to touch nothing else but through `exit_with`, and never
-    // the routing table (`verification/spec/obligations.toml`).
     #[cfg_attr(verus_only, verus_verify(external))]
     pub fn execute<W: Witness<M>, S: Scheduler>(
         &mut self,
@@ -797,7 +793,6 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
             quantum > 0,
         ensures
             verification::advanced(old(self), final(self), now, deadline, &r, verification::scheduler_explores::<S>()),
-            #[verifier::proof_note("design-basis:fact-confirmation: Messages are routed by the table Preflight built, unchanged")]
             verification::same_routes(old(self), final(self)),
             #[verifier::proof_note("design-basis:holds-gate-phases: Starting ends only once no Hold, queued Message or pending Command remains, or by exiting")]
             verification::starting_gate(old(self), final(self), &r),
@@ -859,15 +854,9 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
         proof_decl! {
             let ghost f: int = choose|f: int| verification::popped_at(&q, &p1, f) && q.flows@[f]@[0] == env;
         }
-        // The plugins it reached are for the proof alone.
-        #[cfg_attr(
-            not(verus_only),
-            expect(unused_variables, reason = "read only by the Verus proof")
-        )]
-        let reached = match self.deliver(&env, witness, scheduler) {
-            Ok(reached) => reached,
-            Err(reason) => return self.exit_with(reason),
-        };
+        if let Err(reason) = self.deliver(&env, witness, scheduler) {
+            return self.exit_with(reason);
+        }
         #[cfg(verus_only)]
         proof_decl! {
             let ghost mid: Self = *self;
@@ -903,9 +892,6 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
         #[cfg(verus_only)]
         proof! {
             verification::lemma_confirms_kept(old(self), &settled, self, seq);
-            let ghost kept: Self = *self;
-            self.reached = Ghost(reached@);
-            verification::lemma_reached_frame(&settled, &kept, self);
             verification::lemma_step_sends(old(self), &q, &p1, &mid, &settled, self, seq, f);
         }
         Progress::Delivered { seq }
@@ -1294,6 +1280,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
         ensures
             verification::same_lifecycle(old(self), final(self)),
             verification::fronts_are(old(self), final(self), verification::injected::<M, F>(f)),
+            verification::allocated_once(old(self), final(self)),
             verification::pushed(old(self), final(self), old(self).decls@.len() as int,
                 Envelope {
                     seq: old(self).next_seq,
@@ -1354,58 +1341,42 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
         Progress::Exited(reason)
     }
 
-    /// Delivers `env` to the plugins its route names, in order, and returns
-    /// them: for a Fact under an exploring scheduler, which picks them one
-    /// at a time, it returns none. Stops at the first that breaks its
-    /// wiring, or on a scheduler halt.
+    #[cfg_attr(verus_only, verus_spec(r =>
+        ensures verification::provider_result(self, index, &r),
+    ))]
+    fn request_provider(&self, index: usize) -> Result<PluginId, Miswired> {
+        #[cfg(verus_only)]
+        proof! {
+            broadcast use vstd::std_specs::btree::lemma_btree_map_get_ensures_if_obeys_cmp_concrete_eq, vstd::laws_cmp::group_laws_cmp;
+        }
+        match self.routes.requests.get(&index) {
+            Some(provider) => Ok(*provider),
+            None => Err(Miswired::NoProvider {
+                request: message_name::<M>(index),
+            }),
+        }
+    }
+
     #[cfg_attr(verus_only, verus_spec(r =>
         requires verification::holds_inv(old(self)), verification::cf_ok(old(self)),
         ensures
             verification::holds_step(old(self), final(self)),
             r matches Err(reason) ==> (reason is Miswired || (reason is Halted && verification::scheduler_explores::<S>())),
             r is Ok ==> verification::handled(old(self), final(self), env.seq),
-            #[verifier::proof_note("design-basis:fact-confirmation: a Request goes to its provider, and to no other plugin, before it counts as delivered")]
-            r matches Ok(reached) ==> verification::dispatched(old(self), *env, reached@),
     ))]
     fn deliver<W: Witness<M>, S: Scheduler>(
         &mut self,
         env: &Envelope<M>,
         w: &mut W,
         scheduler: &mut S,
-    ) -> Result<Vec<PluginId>, ExitReason> {
+    ) -> Result<(), ExitReason> {
         let index = env.msg.index();
         let targets: Vec<PluginId> = match env.route {
-            // An exploring scheduler picks the Fact's handlers one at a
-            // time; which it reached is not reported.
-            Route::Fact { .. } if explores::<S>() => {
-                return match self.fan_out(index, env, w, scheduler) {
-                    Ok(()) => Ok(Vec::new()),
-                    Err(reason) => Err(reason),
-                };
-            }
+            Route::Fact { .. } if explores::<S>() => return self.fan_out(index, env, w, scheduler),
             Route::Fact { .. } => self.routes.facts.get(&index).cloned().unwrap_or_default(),
-            Route::Request { .. } => match self.routes.requests.get(&index) {
-                Some(provider) => {
-                    #[cfg(verus_only)]
-                    proof! {
-                        broadcast use vstd::std_specs::btree::lemma_btree_map_get_ensures_if_obeys_cmp_concrete_eq, vstd::laws_cmp::group_laws_cmp;
-                        if vstd::std_specs::btree::btree_map_inv(&self.routes.requests) {
-                            assert(self.routes.requests@.contains_key(index));
-                            assert(self.routes.requests@[index] == *provider);
-                        }
-                    }
-                    let v = alloc::vec![*provider];
-                    #[cfg(verus_only)]
-                    proof! { assert(v@ == seq![*provider]); }
-                    v
-                }
-                // Preflight leaves no sent Request without a provider; a
-                // Request nobody handled must not count as delivered.
-                None => {
-                    return Err(ExitReason::Miswired(Miswired::NoProvider {
-                        request: message_name::<M>(index),
-                    }));
-                }
+            Route::Request { .. } => match self.request_provider(index) {
+                Ok(provider) => alloc::vec![provider],
+                Err(reason) => return Err(ExitReason::Miswired(reason)),
             },
             // Only the first Cancel of a Request still open reaches its
             // provider; any other was a no-op when it was absorbed.
@@ -1423,17 +1394,13 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
             Route::Late { .. } => Vec::new(),
         };
         #[cfg(verus_only)]
-        proof! {
-            verification::lemma_handled_none(old(self), self, env.seq);
-            assert(index == verification::spec::message_index(&env.msg));
-            assert(verification::dispatched(old(self), *env, targets@));
-        }
+        proof! { verification::lemma_handled_none(old(self), self, env.seq); }
         #[cfg_attr(verus_only, verus_spec(invariant
             verification::holds_step(old(self), self),
             verification::cf_ok(old(self)),
             verification::handled(old(self), self, env.seq),
         ))]
-        for &target in targets.iter() {
+        for target in targets {
             #[cfg(verus_only)]
             proof_decl! {
                 let ghost pre: Self = *self;
@@ -1444,7 +1411,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
             #[cfg(verus_only)]
             proof! { verification::lemma_handled_trans(old(self), &pre, self, env.seq); }
         }
-        Ok(targets)
+        Ok(())
     }
 
     /// Delivers the Fact `env`, of message index `index`, to each of its

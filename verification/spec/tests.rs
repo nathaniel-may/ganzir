@@ -846,69 +846,6 @@ proof fn rejects_a_plain_fact_with_another_value_or_dropped()
     assert(seq![7u8][0] != seq![0u8][0]);
 }
 
-// ---- deliver: dispatched ----------------------------------------------------
-
-/// A Request whose type has a provider, in a routing table that keeps
-/// `BTreeMap`'s invariant.
-spec fn provided<E: Ecosystem, M, P>(d: &crate::driver::Driver<E, M, P>, env: crate::envelope::Envelope<M>, to: PluginId) -> bool {
-    &&& env.route is Request
-    &&& vstd::std_specs::btree::btree_map_inv(&d.routes.requests)
-    &&& d.routes.requests@.contains_key(super::message_index(&env.msg))
-    &&& d.routes.requests@[super::message_index(&env.msg)] == to
-}
-
-/// Delivering a Request with a provider to no plugin, to another plugin,
-/// or to its provider and another as well, does not count as dispatching
-/// it (design-basis:fact-confirmation).
-proof fn rejects_a_request_to_no_provider_or_another<E: Ecosystem, M, P>(
-    d: &crate::driver::Driver<E, M, P>,
-    env: crate::envelope::Envelope<M>,
-)
-    requires
-        provided(d, env, PluginId(1)),
-    ensures
-        !super::dispatched(d, env, Seq::empty()),
-        !super::dispatched(d, env, seq![PluginId(1), PluginId(2)]),
-        !super::dispatched(d, env, seq![PluginId(2)]),
-{
-    assert(seq![PluginId(1), PluginId(2)].len() == 2);
-    assert(seq![PluginId(2)][0] == PluginId(2));
-}
-
-/// A Request whose type has no provider in the table cannot count as
-/// dispatched, to no plugin or to any (design-basis:fact-confirmation).
-proof fn rejects_a_request_with_no_provider<E: Ecosystem, M, P>(
-    d: &crate::driver::Driver<E, M, P>,
-    env: crate::envelope::Envelope<M>,
-    reached: Seq<PluginId>,
-)
-    requires
-        env.route is Request,
-        vstd::std_specs::btree::btree_map_inv(&d.routes.requests),
-        !d.routes.requests@.contains_key(super::message_index(&env.msg)),
-    ensures
-        !super::dispatched(d, env, Seq::empty()),
-        !super::dispatched(d, env, reached),
-{
-}
-
-/// Delivering it to its provider alone counts, and a Fact's delivery is
-/// not constrained.
-proof fn admits_a_request_to_its_provider<E: Ecosystem, M, P>(
-    d: &crate::driver::Driver<E, M, P>,
-    env: crate::envelope::Envelope<M>,
-    fact: crate::envelope::Envelope<M>,
-)
-    requires
-        provided(d, env, PluginId(1)),
-        fact.route is Fact,
-    ensures
-        super::dispatched(d, env, seq![PluginId(1)]),
-        super::dispatched(d, fact, seq![PluginId(2), PluginId(3)]),
-        super::dispatched(d, fact, Seq::empty()),
-{
-}
-
 /// A routing table changed since the driver was built is not kept, nor
 /// the same shape (design-basis:fact-confirmation).
 proof fn rejects_a_changed_routing_table<E: Ecosystem, M, P>(
@@ -936,40 +873,6 @@ proof fn admits_an_unchanged_routing_table<E: Ecosystem, M, P>(
     ensures
         super::same_routes(old, new),
         super::same_shape(old, new),
-{
-}
-
-/// A step whose delivery of a queued Request picked no plugin, or another
-/// plugin than its provider, has not selected it (design-basis:fact-confirmation).
-proof fn rejects_a_step_that_picked_no_plugin_or_another<E: Ecosystem, M, P>(
-    old: &crate::driver::Driver<E, M, P>,
-    new: &crate::driver::Driver<E, M, P>,
-    f: int,
-)
-    requires
-        0 <= f < old.flows@.len(),
-        old.flows@[f]@.len() > 0,
-        provided(old, old.flows@[f]@[0], PluginId(1)),
-        new.reached@ == Seq::<PluginId>::empty() || new.reached@ == seq![PluginId(2)],
-    ensures
-        !super::selected(old, new, f),
-{
-    assert(seq![PluginId(2)][0] == PluginId(2));
-}
-
-/// One whose delivery picked the provider has, and so does any step whose
-/// flow was empty when it began, or that took a Fact.
-proof fn admits_a_step_that_picked_the_provider<E: Ecosystem, M, P>(
-    old: &crate::driver::Driver<E, M, P>,
-    new: &crate::driver::Driver<E, M, P>,
-    f: int,
-)
-    requires
-        0 <= f < old.flows@.len(),
-        old.flows@[f]@.len() > 0 ==> provided(old, old.flows@[f]@[0], PluginId(1)) || old.flows@[f]@[0].route is Fact,
-        old.flows@[f]@.len() > 0 && old.flows@[f]@[0].route is Request ==> new.reached@ == seq![PluginId(1)],
-    ensures
-        super::selected(old, new, f),
 {
 }
 

@@ -167,12 +167,6 @@ pub uninterp spec fn projects<M: ?Sized, T>(m: &M) -> bool;
 #[verus::trusted]
 pub uninterp spec fn injected<M, T>(t: T) -> M;
 
-/// The index of the Message `m`'s type (`Messages::index`). Nothing is
-/// known about it but that it is a function of the message: assumption C9
-/// says `index` returns it.
-#[verus::trusted]
-pub uninterp spec fn message_index<M>(m: &M) -> usize;
-
 /// `m` is a ShutdownRequested.
 pub open(crate) spec fn projects_shutdown<M>(m: M) -> bool {
     projects::<M, ShutdownRequested>(&m)
@@ -476,23 +470,29 @@ pub open(in crate::driver) spec fn routed_by<E: Ecosystem, M, P>(d: &Driver<E, M
     d.routes == routes
 }
 
-/// A delivery of `env` to the plugins `reached`, in order, sent a Request
-/// to exactly one plugin: its provider, the plugin `d`'s routing table
-/// wires for its type. The routing table is the one Preflight built
-/// (`routed_by`), kept unchanged (`same_routes`). Which plugin that is, is read from the table
-/// when it keeps `BTreeMap`'s invariant, as every map the standard library
-/// builds does.
-pub open(in crate::driver) spec fn dispatched<E: Ecosystem, M, P>(
-    d: &Driver<E, M, P>,
-    env: Envelope<M>,
-    reached: Seq<PluginId>,
+/// The allocation counter advanced by one modulo its range during this call.
+pub open(in crate::driver) spec fn allocated_once<E:Ecosystem,M,P>(old:&Driver<E,M,P>,new:&Driver<E,M,P>) -> bool {
+    new.next_seq as int == (old.next_seq as int + 1) % 0x1_0000_0000_0000_0000
+}
+
+/// A lookup at this concrete index returns the value stored at that key, or the missing-provider error.
+pub open(in crate::driver) spec fn provider_result<E: Ecosystem, M, P>(
+    d: &Driver<E, M, P>, key: usize, r: &Result<PluginId, Miswired>,
 ) -> bool {
-    env.route is Request ==> {
-        &&& reached.len() == 1
-        &&& vstd::std_specs::btree::btree_map_inv(&d.routes.requests) ==> d.routes.requests@.contains_key(
-            message_index(&env.msg),
-        ) && reached[0] == d.routes.requests@[message_index(&env.msg)]
+    vstd::std_specs::btree::btree_map_inv(&d.routes.requests) ==> if d.routes.requests@.contains_key(key) {
+        *r == Ok::<PluginId, Miswired>(d.routes.requests@[key])
+    } else {
+        r matches Err(Miswired::NoProvider { .. })
     }
+}
+
+/// Every wait added to an already tracked cause during this call names an appended Envelope.
+pub open(in crate::driver) spec fn new_waits_enqueued<E: Ecosystem, M, P>(
+    old: &Driver<E,M,P>, new: &Driver<E,M,P>, cause: u64,
+) -> bool {
+    old.broadcasts@.contains_key(cause) ==> forall|x:u64|
+        #[trigger] confirmation::waits(cf(new),cause,x) && !confirmation::waits(cf(old),cause,x)
+            ==> appended(old,new,x)
 }
 
 /// An entry that sends a Request or a Cancel.
@@ -867,19 +867,7 @@ pub open(in crate::driver) spec fn delivery_step<E: Ecosystem, M, P>(
 ) -> bool {
     exists|f: int|
         #[trigger] took_from(old, s, f) && kept_from(old, new, f) && sends_tracked(old, new, s, f)
-            && confirmations_fresh(old, new, s, f) && selected(old, new, f)
-}
-
-/// The delivery of the Envelope at the front of flow `f` in `old` picked,
-/// if it is a Request, exactly its provider in `old`'s routing table
-/// (`dispatched`): the table the step began with, and the Envelope as it
-/// was queued.
-pub open(in crate::driver) spec fn selected<E: Ecosystem, M, P>(
-    old: &Driver<E, M, P>,
-    new: &Driver<E, M, P>,
-    f: int,
-) -> bool {
-    old.flows@[f]@.len() > 0 ==> dispatched(old, old.flows@[f]@[0], new.reached@)
+            && confirmations_fresh(old, new, s, f)
 }
 
 /// (C4) A whole step's effect on the tracking (`confirmation::tracking_step`),

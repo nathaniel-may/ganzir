@@ -706,3 +706,132 @@ fn an_automatic_detached_answer_to_a_handlers_cancel_is_waited_for() {
         assert!(detached < at, "seed {seed}");
     }
 }
+
+#[test]
+fn audit_shutdown_requested_while_a_confirmed_fact_waits() {
+    let app = App::<Sim, Msg>::builder()
+        .add_plugin(Asker {
+            unheard: true,
+            ..Asker::new(When::Started)
+        })
+        .build()
+        .expect("valid app");
+    let mut driver = app.into_driver();
+    let mut witness = Recorder::new();
+    let mut scheduler = ganzir::PluginOrder;
+    driver.start(
+        &mut witness,
+        ganzir::DriverSettings {
+            starting_deadline: None,
+            stopping_deadline: None,
+            quantum: core::num::NonZeroU32::MIN,
+        },
+    );
+    let mut requested = false;
+    for _ in 0..32 {
+        let r = driver.step(VirtualTime(0), [], &mut witness, &mut scheduler);
+        if !requested
+            && witness
+                .delivered()
+                .any(|e| matches!(e.msg, Msg::Started(_)))
+        {
+            driver.request_shutdown();
+            requested = true;
+        }
+        if matches!(r, ganzir::Progress::Exited(_)) {
+            break;
+        }
+    }
+    assert!(requested);
+    let log = delivered(&witness);
+    let seq = log
+        .iter()
+        .find(|e| matches!(e.msg, Msg::Unheard(_)))
+        .expect("unhandled Fact arrived")
+        .seq;
+    assert_eq!(
+        log.iter()
+            .filter(|e| matches!(e.route, Route::Confirmation { of, .. } if of == seq))
+            .count(),
+        1
+    );
+}
+
+struct Twice;
+impl LogicDefinition for Twice {
+    type Command = Infallible;
+    type Outcome = Infallible;
+    fn name() -> Cow<'static, str> {
+        "twice".into()
+    }
+}
+impl Logic<Msg> for Twice {
+    fn wire(w: &mut Wiring<Self, Msg>) {
+        w.on(|_: &mut Self, _: &Started, out: &mut Out<Msg, Self>| {
+            out.send_then(Unheard, Asked);
+            out.send_then(Unheard, Asked);
+        })
+        .on(|_: &mut Self, _: &Asked, _: &mut Out<Msg, Self>| {});
+        w.confirmation::<Asked>();
+    }
+}
+
+#[test]
+fn audit_two_identical_sends_have_two_distinct_confirmations() {
+    let mut rec = Recorder::new();
+    let out = run(
+        App::<Sim, Msg>::builder()
+            .add_plugin(Twice)
+            .build()
+            .expect("valid app"),
+        cfg(0),
+        &mut rec,
+    );
+    assert_eq!(out.exit, SimExit::Exited(ExitReason::Clean));
+    let facts: Vec<_> = rec
+        .delivered()
+        .filter(|e| matches!(e.msg, Msg::Unheard(_)))
+        .map(|e| e.seq)
+        .collect();
+    let confirmed: Vec<_> = rec
+        .delivered()
+        .filter_map(|e| match e.route {
+            Route::Confirmation { of, .. } => Some(of),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(facts.len(), 2);
+    assert_ne!(facts.first(), facts.last());
+    assert_eq!(confirmed, facts);
+}
+
+#[test]
+fn audit_each_reported_delivery_has_an_envelope() {
+    let app = App::<Sim, Msg>::builder()
+        .add_plugin(Asker::new(When::Stopping))
+        .build()
+        .expect("valid app");
+    let mut driver = app.into_driver();
+    let mut witness = Recorder::new();
+    let mut scheduler = ganzir::PluginOrder;
+    driver.start(
+        &mut witness,
+        ganzir::DriverSettings {
+            starting_deadline: None,
+            stopping_deadline: None,
+            quantum: core::num::NonZeroU32::MIN,
+        },
+    );
+    for _ in 0..8 {
+        let pre = witness.delivered().count();
+        match driver.step(VirtualTime(0), [], &mut witness, &mut scheduler) {
+            ganzir::Progress::Delivered { seq } => {
+                assert_eq!(witness.delivered().count(), pre + 1);
+                assert_eq!(witness.delivered().nth(pre).map(|e| e.seq), Some(seq));
+            }
+            ganzir::Progress::Idle { .. } => return,
+            _ => panic!("unexpected exit"),
+        }
+    }
+    panic!("never idle")
+}

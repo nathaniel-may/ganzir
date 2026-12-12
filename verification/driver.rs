@@ -15,6 +15,10 @@
 #[path = "spec/mod.rs"]
 pub(crate) mod spec;
 
+#[verus::trusted]
+#[path = "trusted_decls.rs"]
+mod trusted_decls;
+
 #[path = "proof/mod.rs"]
 pub(crate) mod proof;
 

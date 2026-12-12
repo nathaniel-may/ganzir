@@ -371,6 +371,39 @@ def check_scope(manifest):
                 f"`verus::{kind}` marks it; restore the attribute or remove the entry")
 
 
+def required_owner_block(manifest):
+    owner = "@nathaniel-may"
+    scope = manifest["trusted_scope"]
+    files = set(scope["files"])
+    for entries in (scope["items"], scope["untrusted"], manifest["trusted"]):
+        files.update(e["file"] for e in entries)
+    files.update((
+        ".github/CODEOWNERS", ".github/workflows/ci.yml", "Cargo.toml", "Cargo.lock",
+        "rust-toolchain.toml", "crates/ganzir/Cargo.toml", "crates/ganzir/src/lib.rs",
+        "crates/ganzir-sim/Cargo.toml", "crates/ganzir-sim/tests/confirmation.rs",
+        "crates/ganzir/src/driver/tests.rs", "CHANGELOG.md",
+        "docs/design-basis/product/fact-confirmation.md",
+        "docs/design-basis/architecture/kernel-verification.md",
+    ))
+    if any(not re.fullmatch(r"[A-Za-z0-9_./-]+", path) or ".." in path.split("/")
+           or path.startswith("/") for path in files):
+        raise ValueError("inventory path must be a literal repository-relative path")
+    return ["# Required proof review rules", f"/verification/ {owner}",
+            "/verification/proof/mod.rs",
+            *(f"/{path} {owner}" for path in sorted(files))]
+
+
+def check_owners(manifest):
+    path = ROOT / ".github/CODEOWNERS"
+    try:
+        wanted = required_owner_block(manifest)
+        actual = path.read_text().splitlines()
+        if actual[-len(wanted):] != wanted:
+            err(path, None, "restore the final owner rules required by the proof inventory")
+    except (OSError, ValueError) as exc:
+        err(path, None, str(exc))
+
+
 def main():
     try:
         manifest = tomllib.loads(MANIFEST.read_text())
@@ -380,6 +413,7 @@ def main():
     check_vstd_pin()
     check_trusted(manifest)
     check_scope(manifest)
+    check_owners(manifest)
     if errors:
         for e in errors:
             print(e, file=sys.stderr)

@@ -5,7 +5,7 @@
 
 use vstd::prelude::*;
 
-use super::super::super::{DriverSettings, Open, Witness};
+use super::super::{DriverSettings, Open, Witness};
 use crate::adapter::Ecosystem;
 use crate::app::{Delivery, Emitted};
 use crate::envelope::{Envelope, PluginId};

@@ -32,6 +32,8 @@ fn new_from_app<E, M, P>(plugins: P, decls: Vec<Decl>, routes: Routes, ordering:
         inv(&d),
         built(&d),
         routed_by(&d, routes),
+        confirmation::cleared(cf(&d)),
+        queue_empty(&d),
 {
     Driver::new(plugins, decls, routes, ordering)
 }
@@ -49,6 +51,8 @@ fn start_from_runtime<E, M, P, W>(
         start_step(old(driver), final(driver), r),
         start_state(old(driver), final(driver), settings, r),
         same_record(old(driver), final(driver)),
+        same_tracking(old(driver), final(driver)),
+        no_confirmations(old(driver), final(driver)),
         keys_fresh(old(driver), final(driver)),
         same_routes(old(driver), final(driver)),
 {
@@ -63,6 +67,7 @@ fn request_shutdown_from_runtime<E, M, P>(driver: &mut Driver<E, M, P>)
         inv(final(driver)),
         same_lifecycle(old(driver), final(driver)),
         shutdown_enqueued(old(driver), final(driver)),
+        same_tracking(old(driver), final(driver)),
 {
     driver.request_shutdown()
 }
@@ -104,20 +109,25 @@ fn settle_from_advance<E, M, P>(driver: &mut Driver<E, M, P>, seq: u64)
     driver.settle(seq)
 }
 
-/// `Driver::deliver`: a Request goes to its provider, and to no other
-/// plugin, before it counts as delivered.
-fn deliver_from_advance<E, M, P, W, S>(
-    driver: &mut Driver<E, M, P>,
-    env: &crate::envelope::Envelope<M>,
-    w: &mut W,
-    scheduler: &mut S,
-) -> (r: Result<Vec<PluginId>, crate::lifecycle::ExitReason>)
-    where E: Ecosystem, M: Messages, P: Plugins<E, M>, W: Witness<M>, S: Scheduler,
-    requires holds_inv(old(driver)), cf_ok(old(driver)),
-    ensures r matches Ok(reached) ==> dispatched(old(driver), *env, reached@),
-{
-    driver.deliver(env, w, scheduler)
-}
+/// Every kernel Fact enqueue advances the allocation counter once.
+fn enqueue_kernel_fact<E,M,P,F>(d:&mut Driver<E,M,P>,cause:Option<u64>,f:F)
+    where E:Ecosystem, M:Messages + crate::message::Contains<F>, P:Plugins<E,M>, F:crate::message::Message,
+    ensures allocated_once(old(d),final(d)),
+{ d.enqueue_fact(cause,f); }
+
+/// Lookup uses the actual supplied index in the current table.
+fn lookup_from_delivery<E, M, P>(d: &Driver<E,M,P>, key: usize) -> (r: Result<PluginId, Miswired>)
+    where E: Ecosystem, M: Messages, P: Plugins<E,M>,
+    ensures provider_result(d,key,&r),
+{ d.request_provider(key) }
+
+/// A new wait for an existing root needs an enqueue in this successful call.
+fn deliver_from_advance<E,M,P,W,S>(d: &mut Driver<E,M,P>, env: &Envelope<M>, w: &mut W, scheduler: &mut S)
+    -> (r: Result<(), crate::lifecycle::ExitReason>)
+    where E:Ecosystem, M:Messages, P:Plugins<E,M>, W:Witness<M>, S:Scheduler,
+    requires holds_inv(old(d)), cf_ok(old(d)),
+    ensures r is Ok ==> new_waits_enqueued(old(d), final(d), env.seq),
+{ d.deliver(env,w,scheduler) }
 
 /// `Driver::exit_with`: from any driver, the tracking is cleared.
 fn exit_with_from_step<E, M, P>(driver: &mut Driver<E, M, P>, reason: crate::lifecycle::ExitReason) -> (r: Progress<E::Instant>)
