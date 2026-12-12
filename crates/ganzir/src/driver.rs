@@ -1,6 +1,6 @@
 //! The driver: the pure state machine a runtime steps.
 
-use alloc::collections::{BTreeMap, VecDeque};
+use alloc::collections::{BTreeMap, BTreeSet, VecDeque};
 use alloc::vec::Vec;
 use core::any::Any;
 use core::fmt::{self, Debug};
@@ -202,7 +202,7 @@ impl Open {
     /// The Route the provider's answer to Request `id` travels on: back to
     /// the requester, or, once the driver has answered it `Detached`, to
     /// nobody on [`Route::Late`], so a Witness still sees it.
-    #[cfg_attr(verus_only, verus_verify)]
+    #[cfg_attr(verus_only, verus_spec(r => ensures r is Response || r is Late))]
     fn answer_route(&self, id: u64) -> Route {
         match self.cancel {
             CancelState::Detached => Route::Late { to: self.from, id },
@@ -466,11 +466,13 @@ pub struct Driver<E: Ecosystem, M, P> {
     /// For each plugin, the key its next Hold gets.
     next_hold: Vec<u64>,
     open: BTreeMap<u64, Open>,
-    /// Broadcasts sent with `Out::send_then` that are not yet confirmed, by
-    /// the `seq` of their Fact.
+    /// Broadcasts sent with [`Out::send_then`](crate::Out::send_then) that
+    /// are not yet confirmed, by the `seq` of their Fact.
+    // design-basis:fact-confirmation
     broadcasts: BTreeMap<u64, Broadcast<M>>,
-    /// Messages a handler sent while handling a broadcast in `broadcasts`,
-    /// not yet delivered: `seq` to the broadcast's `seq`.
+    /// The reverse index of `broadcasts`' waiting sets: each Message a
+    /// handler sent while handling an unconfirmed broadcast, not yet
+    /// delivered, by its `seq`, to the broadcast's `seq`.
     answers: BTreeMap<u64, u64>,
     next_seq: u64,
     next_request: u64,
@@ -584,6 +586,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
             verification::same_lifecycle(old(self), final(self)),
             #[verifier::proof_note("design-basis:holds-gate-phases: requesting shutdown enqueues a ShutdownRequested on the kernel flow unless the instance has exited")]
             verification::shutdown_enqueued(old(self), final(self)),
+            verification::same_tracking(old(self), final(self)),
     ))]
     pub fn request_shutdown(&mut self) {
         if self.phase != Phase::Exited {
@@ -700,6 +703,8 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
             verification::leaves_or_delivers(old(self), final(self), now, &r, verification::scheduler_explores::<S>()),
             #[verifier::proof_note("design-basis:flows-served-in-turn: a step that finds a Message waiting, with no deadline due, delivers one")]
             verification::delivers(old(self), now, &r, verification::scheduler_explores::<S>()),
+            #[verifier::proof_note("design-basis:fact-confirmation: a tracked Message leaves the tracking only when it is delivered, a broadcast keeps its sender and confirmation, and an exit clears the tracking")]
+            verification::tracking_step(old(self), final(self), &r),
     ))]
     // Termination is not verified: `arrived` must be finite (see above), and
     // Verus cannot see that.
@@ -729,6 +734,8 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
         // Not a `for`: Verus cannot check a `for` over a generic
         // `impl IntoIterator`, whose iterator it has no laws for.
         let mut arrived = arrived.into_iter();
+        #[cfg(verus_only)]
+        proof! { verification::lemma_outcomes_none(old(self), self); }
         #[expect(clippy::while_let_on_iterator, reason = "see above")]
         #[cfg_attr(verus_only, verus_spec(
             invariant
@@ -737,11 +744,29 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
                 verification::flows_grew(old(self), self),
                 verification::fronts_kept(old(self), self),
                 verification::new_fronts(old(self), self, |r: Route| r is Outcome),
+                verification::outcomes_added(old(self), self),
         ))]
         while let Some((owner, outcome)) = arrived.next() {
+            #[cfg(verus_only)]
+            proof_decl! {
+                let ghost pre: Self = *self;
+            }
             self.take_in(owner, outcome);
+            #[cfg(verus_only)]
+            proof! { verification::lemma_outcomes_trans(old(self), &pre, self); }
         }
-        self.advance(now, deadline, settings.quantum.get(), witness, scheduler)
+        #[cfg(verus_only)]
+        proof_decl! {
+            let ghost p0: Self = *self;
+        }
+        let r = self.advance(now, deadline, settings.quantum.get(), witness, scheduler);
+        #[cfg(verus_only)]
+        proof! {
+            if let Progress::Delivered { seq } = r {
+                verification::lemma_intake_sends(old(self), &p0, self, seq);
+            }
+        }
+        r
     }
 
     /// The rest of a step, once the Outcomes that arrived are queued (step 3
@@ -793,11 +818,19 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
                 _ => return Progress::Idle { wake_at: deadline },
             }
         }
+        #[cfg(verus_only)]
+        proof_decl! {
+            let ghost q: Self = *self;
+        }
         let next = if explores::<S>() {
             self.next_explored(quantum, scheduler, witness)
         } else {
             Ok(self.next(quantum))
         };
+        #[cfg(verus_only)]
+        proof_decl! {
+            let ghost p1: Self = *self;
+        }
         let env = match next {
             Ok(Some(env)) => env,
             Ok(None) => return Progress::Idle { wake_at: deadline },
@@ -805,10 +838,24 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
         };
         witness.delivered(&env);
         let seq = env.seq;
+        #[cfg(verus_only)]
+        proof_decl! {
+            let ghost f: int = choose|f: int| verification::popped_at(&q, &p1, f) && q.flows@[f]@[0] == env;
+        }
         if let Err(reason) = self.deliver(&env, witness, scheduler) {
             return self.exit_with(reason);
         }
+        #[cfg(verus_only)]
+        proof_decl! {
+            let ghost mid: Self = *self;
+        }
         self.settle(seq);
+        #[cfg(verus_only)]
+        proof_decl! {
+            verification::lemma_tracking_delivered(old(self), mid, self, seq);
+            verification::lemma_confirms_delivered(old(self), &mid, self, seq);
+            let ghost settled: Self = *self;
+        }
         #[cfg(verus_only)]
         proof! { verification::spec::assumptions::axiom_started_is_not_shutdown::<M>(); }
         if matches!(env.route, Route::Fact { .. })
@@ -821,8 +868,19 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
                 self.shutdown = Some((now, seq));
             }
             if self.phase == Phase::Running {
+                #[cfg(verus_only)]
+                proof_decl! {
+                    let ghost before: Self = *self;
+                }
                 self.enter(Phase::Stopping, Some(seq));
+                #[cfg(verus_only)]
+                proof! { verification::lemma_kernel_frame(&settled, &before, self); }
             }
+        }
+        #[cfg(verus_only)]
+        proof! {
+            verification::lemma_confirms_kept(old(self), &settled, self, seq);
+            verification::lemma_step_sends(old(self), &q, &p1, &mid, &settled, self, seq, f);
         }
         Progress::Delivered { seq }
     }
@@ -878,6 +936,8 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
             verification::flows_grew(old(self), final(self)),
             verification::fronts_kept(old(self), final(self)),
             verification::new_fronts(old(self), final(self), |r: Route| r is Outcome),
+            verification::same_tracking(old(self), final(self)),
+            verification::outcomes_added(old(self), final(self)),
     ))]
     fn take_in(&mut self, owner: PluginId, outcome: M) {
         // A `match`, not `and_then`: Verus sees which `Decl` it reads.
@@ -886,7 +946,16 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
             None => None,
         };
         if declared == Some(outcome.index()) {
+            #[cfg(verus_only)]
+            proof_decl! {
+                let ghost env = Envelope { seq: self.next_seq, cause: None, route: Route::Outcome { to: owner }, msg: outcome };
+            }
             let _ = self.enqueue(Some(owner), None, Route::Outcome { to: owner }, outcome);
+            #[cfg(verus_only)]
+            proof! { verification::lemma_outcome_pushed(old(self), self, owner.0 as int, env, true); }
+        } else {
+            #[cfg(verus_only)]
+            proof! { verification::lemma_outcomes_none(old(self), self); }
         }
     }
 
@@ -900,6 +969,10 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
             verification::same_lifecycle(old(self), final(self)),
             verification::popped(old(self), &r),
             verification::next_found(old(self), quantum, &r),
+            verification::same_tracking(old(self), final(self)),
+            r matches Some(env) ==> exists|f: int| verification::popped_at(old(self), final(self), f)
+                && old(self).flows@[f]@[0] == env,
+            r is None ==> verification::flows_same(old(self), final(self)),
     ))]
     fn next(&mut self, quantum: u32) -> Option<Envelope<M>> {
         // The rest of this round, then every flow of the next: enough to
@@ -911,11 +984,16 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
                 verification::flows_same(old(self), self),
                 flows == old(self).flows@.len(),
                 verification::scanning(old(self), self, quantum, it.index()),
+                verification::same_tracking(old(self), self),
         ))]
         for _ in 0..=flows.saturating_mul(2) {
             // Not a let-chain: Verus does not support `let` in conditions.
             // Not `.and_then(VecDeque::pop_front)`: through it, Verus loses
             // that an empty flow is what made the pop fail.
+            #[cfg(verus_only)]
+            proof_decl! {
+                let ghost before: Self = *self;
+            }
             let front = if self.served < quantum {
                 match self.flows.get_mut(self.turn) {
                     Some(q) => q.pop_front(),
@@ -925,7 +1003,16 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
                 None
             };
             if let Some(env) = front {
+                #[cfg(verus_only)]
+                proof_decl! {
+                    let ghost f: int = self.turn as int;
+                }
                 self.served = self.served.saturating_add(1);
+                #[cfg(verus_only)]
+                proof! {
+                    assert(verification::popped_at(old(self), self, f));
+                    assert(old(self).flows@[f]@[0] == env);
+                }
                 return Some(env);
             }
             self.served = 0;
@@ -985,6 +1072,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
         ensures
             verification::same_lifecycle(old(self), final(self)),
             verification::flows_same(old(self), final(self)),
+            verification::same_tracking(old(self), final(self)),
     ))]
     fn begin_round(&mut self) {
         self.round = self.round.wrapping_add(1);
@@ -1017,6 +1105,10 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
             verification::same_lifecycle(old(self), final(self)),
             r matches Ok(next) ==> verification::popped(old(self), &next),
             r matches Err(reason) ==> (reason is Halted && verification::flows_same(old(self), final(self))),
+            verification::same_tracking(old(self), final(self)),
+            r matches Ok(Some(env)) ==> exists|f: int| verification::popped_at(old(self), final(self), f)
+                && old(self).flows@[f]@[0] == env,
+            r matches Ok(None) ==> verification::flows_same(old(self), final(self)),
     ))]
     fn next_explored<S: Scheduler, W: Witness<M>>(
         &mut self,
@@ -1046,6 +1138,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
             invariant
                 verification::same_lifecycle(old(self), self),
                 verification::flows_same(old(self), self),
+                verification::same_tracking(old(self), self),
         ))]
         for _ in 0..2 {
             self.flow_options(self.ordering, quantum, &mut eligible);
@@ -1071,9 +1164,14 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
         if let Some(o) = self.owed.get_mut(f) {
             *o = false;
         }
+        #[cfg(verus_only)]
+        proof_decl! {
+            let ghost before: Self = *self;
+        }
         let Some(env) = self.flows.get_mut(f).and_then(VecDeque::pop_front) else {
             return Ok(None);
         };
+
         if let Some(d) = self.delivered.get_mut(f) {
             *d = d.saturating_add(1);
         }
@@ -1081,6 +1179,11 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
         // handlers refill it and it is still under the quantum, as in plugin
         // order, and otherwise rotation moves on from it.
         self.turn = f;
+        #[cfg(verus_only)]
+        proof! {
+            assert(verification::popped_at(old(self), self, f as int));
+            assert(old(self).flows@[f as int]@[0] == env);
+        }
         Ok(Some(env))
     }
 
@@ -1126,9 +1229,11 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
     }
 
     /// Enqueues `msg` on its sender's flow: plugin `from`'s, or the kernel's for
-    /// `None`.
-    #[cfg_attr(verus_only, verus_spec(
+    /// `None`, and returns the `seq` it got.
+    #[cfg_attr(verus_only, verus_spec(r =>
         ensures
+            r == old(self).next_seq,
+            final(self).next_seq as int == (old(self).next_seq as int + 1) % 0x1_0000_0000_0000_0000,
             verification::same_lifecycle(old(self), final(self)),
             verification::flows_grew(old(self), final(self)),
             verification::fronts_kept(old(self), final(self)),
@@ -1136,6 +1241,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
             verification::fronts_are(old(self), final(self), msg),
             verification::pushed(old(self), final(self), verification::flow_of(old(self), from),
                 Envelope { seq: old(self).next_seq, cause, route, msg }),
+            verification::same_tracking(old(self), final(self)),
     ))]
     fn enqueue(&mut self, from: Option<PluginId>, cause: Option<u64>, route: Route, msg: M) -> u64 {
         let seq = self.next_seq;
@@ -1169,6 +1275,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
                     route: Route::Fact { from: None },
                     msg: verification::injected::<M, F>(f),
                 }),
+            verification::same_tracking(old(self), final(self)),
     ))]
     fn enqueue_fact<F: Message>(&mut self, cause: Option<u64>, f: F)
     where
@@ -1180,6 +1287,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
     #[cfg_attr(verus_only, verus_spec(
         ensures
             verification::entered(old(self), final(self), phase),
+            verification::kernel_facts(old(self), final(self)),
             phase == Phase::Running ==> verification::fronts_are(
                 old(self),
                 final(self),
@@ -1190,9 +1298,18 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
         self.holds.clear();
         self.phase = phase;
         self.phase_began = None;
+        #[cfg(verus_only)]
+        proof_decl! {
+            let ghost pre: Self = *self;
+        }
         match phase {
             Phase::Running => self.enqueue_fact(cause, Started),
             _ => self.enqueue_fact(cause, Stopping),
+        }
+        #[cfg(verus_only)]
+        proof! {
+            verification::lemma_grew_by_one(old(self), self, old(self).decls@.len() as int);
+            verification::lemma_kernel_pushed(old(self), &pre, self, old(self).decls@.len() as int);
         }
     }
 
@@ -1212,10 +1329,11 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
     }
 
     #[cfg_attr(verus_only, verus_spec(r =>
-        requires verification::holds_inv(old(self)),
+        requires verification::holds_inv(old(self)), verification::cf_ok(old(self)),
         ensures
             verification::holds_step(old(self), final(self)),
             r matches Err(reason) ==> (reason is Miswired || (reason is Halted && verification::scheduler_explores::<S>())),
+            r is Ok ==> verification::handled(old(self), final(self), env.seq),
     ))]
     fn deliver<W: Witness<M>, S: Scheduler>(
         &mut self,
@@ -1243,11 +1361,23 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
             // A provider's answer after `Detached`: for Witnesses only.
             Route::Late { .. } => Vec::new(),
         };
-        #[cfg_attr(verus_only, verus_spec(invariant verification::holds_step(old(self), self)))]
+        #[cfg(verus_only)]
+        proof! { verification::lemma_handled_none(old(self), self, env.seq); }
+        #[cfg_attr(verus_only, verus_spec(invariant
+            verification::holds_step(old(self), self),
+            verification::cf_ok(old(self)),
+            verification::handled(old(self), self, env.seq),
+        ))]
         for target in targets {
+            #[cfg(verus_only)]
+            proof_decl! {
+                let ghost pre: Self = *self;
+            }
             if let Err(miswired) = self.deliver_to(target, env, w) {
                 return Err(ExitReason::Miswired(miswired));
             }
+            #[cfg(verus_only)]
+            proof! { verification::lemma_handled_trans(old(self), &pre, self, env.seq); }
         }
         Ok(())
     }
@@ -1257,10 +1387,11 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
     /// for a scheduler that explores. Stops on a scheduler halt or at the
     /// first handler that breaks its wiring.
     #[cfg_attr(verus_only, verus_spec(r =>
-        requires verification::holds_inv(old(self)),
+        requires verification::holds_inv(old(self)), verification::cf_ok(old(self)),
         ensures
             verification::holds_step(old(self), final(self)),
             r matches Err(reason) ==> (reason is Miswired || reason is Halted),
+            r is Ok ==> verification::handled(old(self), final(self), env.seq),
     ))]
     #[cfg_attr(verus_only, verifier::exec_allows_no_decreases_clause)]
     fn fan_out<W: Witness<M>, S: Scheduler>(
@@ -1277,10 +1408,14 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
         }
         let mut result = Ok(());
         let mut start = 0;
+        #[cfg(verus_only)]
+        proof! { verification::lemma_handled_none(old(self), self, env.seq); }
         #[cfg_attr(verus_only, verus_spec(
             invariant
                 verification::holds_step(old(self), self),
                 result matches Err(reason) ==> (reason is Miswired || reason is Halted),
+                verification::cf_ok(old(self)),
+                result is Ok ==> verification::handled(old(self), self, env.seq),
         ))]
         while let Some(rest) = remaining.get_mut(start..).filter(|r| !r.is_empty()) {
             let point = ChoicePoint::Recipient {
@@ -1295,19 +1430,41 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
                 break;
             };
             start = start.saturating_add(1);
+            #[cfg(verus_only)]
+            proof_decl! {
+                let ghost pre: Self = *self;
+            }
             if let Err(miswired) = self.deliver_to(target, env, w) {
                 result = Err(ExitReason::Miswired(miswired));
                 break;
             }
+            #[cfg(verus_only)]
+            proof! {
+                if result is Ok {
+                    verification::lemma_handled_trans(old(self), &pre, self, env.seq);
+                }
+            }
+        }
+        #[cfg(verus_only)]
+        proof_decl! {
+            let ghost pre: Self = *self;
         }
         self.remaining = remaining;
+        #[cfg(verus_only)]
+        proof! {
+            if result is Ok {
+                verification::lemma_handled_frame(old(self), &pre, old(self), self, env.seq);
+            }
+        }
         result
     }
 
     /// Delivers `env` to `target` and takes in what it emitted.
-    #[cfg_attr(verus_only, verus_spec(
-        requires verification::holds_inv(old(self)),
-        ensures verification::holds_step(old(self), final(self)),
+    #[cfg_attr(verus_only, verus_spec(r =>
+        requires verification::holds_inv(old(self)), verification::cf_ok(old(self)),
+        ensures
+            verification::holds_step(old(self), final(self)),
+            r is Ok ==> verification::handled(old(self), final(self), env.seq),
     ))]
     fn deliver_to<W: Witness<M>>(
         &mut self,
@@ -1328,6 +1485,8 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
             // rule out fails verification. Only debug builds would panic.
             #[cfg(not(verus_only))]
             debug_assert!(false, "delivery target {target:?} has no Decl");
+            #[cfg(verus_only)]
+            proof! { verification::lemma_handled_none(old(self), self, env.seq); }
             return Ok(());
         };
         let d = Delivery {
@@ -1337,7 +1496,20 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
             view: self.view(target),
         };
         let emitted = self.plugins.deliver(target, d, w);
-        self.absorb(target, label, next_hold, env.seq, emitted)
+        #[cfg(verus_only)]
+        proof_decl! {
+            let ghost pre: Self = *self;
+            let ghost sent = emitted.sent@;
+        }
+        let r = self.absorb(target, label, next_hold, env.seq, emitted);
+        #[cfg(verus_only)]
+        proof! {
+            if r is Ok {
+                verification::lemma_handled_absorb(&pre, self, env.seq, target, sent);
+                verification::lemma_handled_frame(&pre, self, old(self), self, env.seq);
+            }
+        }
+        r
     }
 
     /// What `plugin`'s handlers see of the driver: who they are, and the
@@ -1386,6 +1558,8 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
             verification::holds_checked(issued_from, &e, &r),
             #[verifier::proof_note("design-basis:holds-gate-phases: a successful gated delivery applies its Hold operations in order")]
             r is Ok ==> verification::hold_effect(old(self), final(self), plugin, e.holds@),
+            #[verifier::proof_note("design-basis:fact-confirmation: a delivery adds tracking only for the Messages it enqueued, and tracks every one of them when it delivered a broadcast waiting to be confirmed")]
+            r is Ok ==> verification::tracked(old(self), final(self), cause, plugin, e.sent@),
     ))]
     #[allow(
         clippy::too_many_lines,
@@ -1405,7 +1579,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
         };
         let mut answered = Vec::new();
         // The loop's early returns need `self` unchanged and its invariant restated.
-        #[cfg_attr(verus_only, verus_spec(invariant self == old(self), verification::holds_inv(old(self))))]
+        #[cfg_attr(verus_only, verus_spec(invariant self == old(self), verification::holds_inv(old(self)), verification::cf_ok(old(self))))]
         for s in &e.sent {
             match s {
                 Sent::Request { msg, .. } => {
@@ -1474,7 +1648,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
                         return Err(Miswired::UndeclaredConfirmation {
                             plugin: label,
                             confirmation: message_name::<M>(then.index()),
-                            kernel: then.index() == <M as Contains<ShutdownRequested>>::INDEX,
+                            kernel: <M as Contains<ShutdownRequested>>::project(then).is_some(),
                         });
                     }
                 }
@@ -1542,38 +1716,90 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
             apply_holds(&mut self.holds, plugin, &label, &e.holds);
         }
         self.next_request = e.next_request;
-        let first = self.next_seq;
-        #[cfg_attr(verus_only, verus_spec(
+        // Whether this delivery is of a broadcast waiting to be confirmed,
+        // read before any broadcast the handler sent is added. Everything
+        // below goes on `plugin`'s own flow, so with no flow there is
+        // nothing to track.
+        let tracking = plugin.0 < self.flows.len() && self.broadcasts.contains_key(&cause);
+        #[cfg(verus_only)]
+        proof_decl! {
+            let ghost sent = e.sent@;
+            verification::lemma_absorbing_start(old(self), self, cause, plugin, sent);
+        }
+        #[cfg_attr(verus_only, verus_spec(it =>
             invariant
                 verification::holds_step(old(self), self),
                 verification::counter_at(self, plugin, e.next_hold),
                 verification::hold_effect(old(self), self, plugin, e.holds@),
+                verification::cf_ok(old(self)),
+                tracking == ((plugin.0 as int) < old(self).flows@.len() && old(self).broadcasts@.contains_key(cause)),
+                it.seq() == sent,
+                verification::absorbing(old(self), self, cause, plugin, sent, it.index()),
+                verification::counted(old(self), self, plugin, sent, it.index()),
         ))]
         for s in e.sent {
+            #[cfg(verus_only)]
+            proof_decl! {
+                let ghost n: int = it.index();
+                let ghost head: Self = *self;
+                assert(s == sent[n]);
+                verification::lemma_facts_sent_step(sent, n);
+            }
             match s {
                 Sent::Fact(m) => {
-                    let _ = self.enqueue(
-                        Some(plugin),
+                    #[cfg(verus_only)]
+                    proof_decl! {
+                        let ghost pre: Self = *self;
+                    }
+                    let _ = self.emit(
+                        plugin,
                         Some(cause),
                         Route::Fact { from: Some(plugin) },
                         m,
+                        tracking,
+                        cause,
                     );
+                    #[cfg(verus_only)]
+                    proof! {
+                        verification::lemma_emitted(old(self), &pre, self, cause, plugin, tracking, sent, n, pre.next_seq);
+                        verification::lemma_skipped(old(self), self, cause, plugin, sent, n);
+                    }
                 }
                 Sent::Confirmed { msg, then } => {
-                    let seq = self.enqueue(
-                        Some(plugin),
+                    #[cfg(verus_only)]
+                    proof_decl! {
+                        let ghost pre: Self = *self;
+                    }
+                    let seq = self.emit(
+                        plugin,
                         Some(cause),
                         Route::Fact { from: Some(plugin) },
                         msg,
+                        tracking,
+                        cause,
                     );
-                    self.broadcasts.insert(
-                        seq,
-                        Broadcast {
-                            to: plugin,
-                            then: *then,
-                            waiting: 1,
-                        },
-                    );
+                    #[cfg(verus_only)]
+                    proof_decl! {
+                        verification::lemma_emitted(old(self), &pre, self, cause, plugin, tracking, sent, n, seq);
+                        let ghost mid: Self = *self;
+                    }
+                    // A seq is only taken again after 2^64 Envelopes; a
+                    // confirmed Fact still waiting under it keeps its entry.
+                    #[expect(clippy::map_entry, reason = "Verus has no spec for the entry API")]
+                    if !self.broadcasts.contains_key(&seq) {
+                        let mut waiting = BTreeSet::new();
+                        waiting.insert(seq);
+                        self.broadcasts.insert(
+                            seq,
+                            Broadcast {
+                                to: plugin,
+                                then: *then,
+                                waiting,
+                            },
+                        );
+                    }
+                    #[cfg(verus_only)]
+                    proof! { verification::lemma_rooted(old(self), &pre, &mid, self, cause, plugin, sent, n, seq); }
                 }
                 Sent::Request { id, msg } => {
                     let index = msg.index();
@@ -1586,17 +1812,43 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
                             cancel: CancelState::None,
                         },
                     );
-                    let _ = self.enqueue(
-                        Some(plugin),
+                    #[cfg(verus_only)]
+                    proof_decl! {
+                        let ghost pre: Self = *self;
+                        verification::lemma_absorbing_frame(old(self), &head, &pre, cause, plugin, sent, n);
+                    }
+                    let _ = self.emit(
+                        plugin,
                         Some(cause),
                         Route::Request { from: plugin, id },
                         msg,
+                        tracking,
+                        cause,
                     );
+                    #[cfg(verus_only)]
+                    proof! {
+                        verification::lemma_emitted(old(self), &pre, self, cause, plugin, tracking, sent, n, pre.next_seq);
+                        verification::lemma_skipped(old(self), self, cause, plugin, sent, n);
+                    }
                 }
                 Sent::Response { id, msg, .. } => {
                     if let Some(o) = self.open.remove(&id) {
                         let route = o.answer_route(id);
-                        let _ = self.enqueue(Some(plugin), Some(cause), route, msg);
+                        #[cfg(verus_only)]
+                        proof_decl! {
+                            let ghost pre: Self = *self;
+                            verification::lemma_absorbing_frame(old(self), &head, &pre, cause, plugin, sent, n);
+                        }
+                        let _ = self.emit(plugin, Some(cause), route, msg, tracking, cause);
+                        #[cfg(verus_only)]
+                        proof! { verification::lemma_emitted(old(self), &pre, self, cause, plugin, tracking, sent, n, pre.next_seq); }
+                    }
+                    #[cfg(verus_only)]
+                    proof! {
+                        if self.flows == head.flows && self.broadcasts == head.broadcasts && self.answers == head.answers && self.next_seq == head.next_seq {
+                            verification::lemma_absorbing_frame(old(self), &head, self, cause, plugin, sent, n);
+                        }
+                        verification::lemma_skipped(old(self), self, cause, plugin, sent, n);
                     }
                 }
                 Sent::Stopped { id, how, .. } => {
@@ -1606,27 +1858,62 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
                             request: o.index,
                             how,
                         });
-                        let _ = self.enqueue(Some(plugin), Some(cause), route, msg);
+                        #[cfg(verus_only)]
+                        proof_decl! {
+                            let ghost pre: Self = *self;
+                            verification::lemma_absorbing_frame(old(self), &head, &pre, cause, plugin, sent, n);
+                        }
+                        let _ = self.emit(plugin, Some(cause), route, msg, tracking, cause);
+                        #[cfg(verus_only)]
+                        proof! { verification::lemma_emitted(old(self), &pre, self, cause, plugin, tracking, sent, n, pre.next_seq); }
+                    }
+                    #[cfg(verus_only)]
+                    proof! {
+                        if self.flows == head.flows && self.broadcasts == head.broadcasts && self.answers == head.answers && self.next_seq == head.next_seq {
+                            verification::lemma_absorbing_frame(old(self), &head, self, cause, plugin, sent, n);
+                        }
+                        verification::lemma_skipped(old(self), self, cause, plugin, sent, n);
                     }
                 }
                 // Every Cancel is on the queue, so Witnesses see it. Only one
                 // absorbed while its Request is open and uncanceled does
                 // anything; any other is a no-op (design-basis:request-lifecycle).
                 Sent::Cancel { id, index, .. } => {
-                    let seq = self.enqueue(
-                        Some(plugin),
+                    #[cfg(verus_only)]
+                    proof_decl! {
+                        let ghost pre: Self = *self;
+                    }
+                    let seq = self.emit(
+                        plugin,
                         Some(cause),
                         Route::Cancel { from: plugin, id },
                         M::inject(Cancel { request: index }),
+                        tracking,
+                        cause,
                     );
+                    #[cfg(verus_only)]
+                    proof! {
+                        verification::lemma_emitted(old(self), &pre, self, cause, plugin, tracking, sent, n, seq);
+                        verification::lemma_skipped(old(self), self, cause, plugin, sent, n);
+                    }
+                    #[cfg(verus_only)]
+                    proof_decl! {
+                        let ghost canceled: Self = *self;
+                    }
                     let Some(o) = self.open.get_mut(&id) else {
+                        #[cfg(verus_only)]
+                        proof! { verification::lemma_absorbing_frame(old(self), &canceled, self, cause, plugin, sent, n + 1); }
                         continue;
                     };
                     if o.cancel != CancelState::None {
+                        #[cfg(verus_only)]
+                        proof! { verification::lemma_absorbing_frame(old(self), &canceled, self, cause, plugin, sent, n + 1); }
                         continue;
                     }
                     if self.routes.cancels.contains(&o.index) {
                         o.cancel = CancelState::Queued;
+                        #[cfg(verus_only)]
+                        proof! { verification::lemma_absorbing_frame(old(self), &canceled, self, cause, plugin, sent, n + 1); }
                         continue;
                     }
                     // Nobody can stop it: answer `Detached` now, on the
@@ -1637,53 +1924,154 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
                         request: o.index,
                         how: Canceled::Detached,
                     });
-                    let _ = self.enqueue(
-                        Some(plugin),
+                    #[cfg(verus_only)]
+                    proof_decl! {
+                        let ghost pre2: Self = *self;
+                        verification::lemma_absorbing_frame(old(self), &canceled, &pre2, cause, plugin, sent, n + 1);
+                    }
+                    let _ = self.emit(
+                        plugin,
                         Some(seq),
                         Route::Response { to: plugin, id },
                         msg,
+                        tracking,
+                        cause,
                     );
+                    #[cfg(verus_only)]
+                    proof! { verification::lemma_emitted(old(self), &pre2, self, cause, plugin, tracking, sent, n + 1, pre2.next_seq); }
                 }
             }
         }
-        self.track_answers(cause, first);
+        #[cfg(verus_only)]
+        proof! { verification::lemma_distinct(old(self), self, plugin); }
         Ok(())
     }
 
-    /// Counts every Message enqueued from `first` on as an answer to the
-    /// broadcast `cause`, when `cause` is one waiting to be confirmed.
-    // design-basis:one-queue
-    fn track_answers(&mut self, cause: u64, first: u64) {
-        let Some(b) = self.broadcasts.get_mut(&cause) else {
-            return;
-        };
-        let mut seq = first;
-        while seq != self.next_seq {
-            self.answers.insert(seq, cause);
-            b.waiting = b.waiting.saturating_add(1);
-            seq = seq.wrapping_add(1);
+    /// Enqueues `msg` on `plugin`'s flow, as `enqueue` does, and, when
+    /// `tracking`, tracks it as a Message the broadcast `root` waits for.
+    // design-basis:fact-confirmation
+    #[cfg_attr(verus_only, verus_spec(r =>
+        requires
+            verification::cf_ok(old(self)),
+            tracking ==> old(self).broadcasts@.contains_key(root),
+            !(route is Confirmation),
+        ensures
+            r == old(self).next_seq,
+            final(self).next_seq as int == (old(self).next_seq as int + 1) % 0x1_0000_0000_0000_0000,
+            verification::same_lifecycle(old(self), final(self)),
+            verification::pushed(old(self), final(self), plugin.0 as int,
+                Envelope { seq: old(self).next_seq, cause, route, msg }),
+            verification::emitted(old(self), final(self), plugin, r),
+            verification::answer_tracked(old(self), final(self), root, r, tracking),
+    ))]
+    fn emit(
+        &mut self,
+        plugin: PluginId,
+        cause: Option<u64>,
+        route: Route,
+        msg: M,
+        tracking: bool,
+        root: u64,
+    ) -> u64 {
+        let seq = self.enqueue(Some(plugin), cause, route, msg);
+        if tracking {
+            self.track_answer(root, seq);
         }
+        seq
     }
 
-    /// Records that the Message `seq` has been delivered, and enqueues each
-    /// confirmation that leaves with nothing more to wait for.
-    // design-basis:one-queue, design-basis:flows-served-in-turn
+    /// Tracks the Message `seq` as one the broadcast `root` waits for,
+    /// unless it is `root` itself or already tracked, which only a seq
+    /// taken again after 2^64 Envelopes can be.
+    // design-basis:fact-confirmation
+    #[cfg_attr(verus_only, verus_spec(
+        requires
+            verification::cf_ok(old(self)),
+            old(self).broadcasts@.contains_key(root),
+        ensures
+            verification::answer_tracked(old(self), final(self), root, seq, true),
+            verification::same_lifecycle(old(self), final(self)),
+            verification::flows_same(old(self), final(self)),
+            final(self).next_seq == old(self).next_seq,
+    ))]
+    fn track_answer(&mut self, root: u64, seq: u64) {
+        #[cfg(verus_only)]
+        proof_decl! {
+            let ghost pre: Self = *self;
+        }
+        if seq != root && !self.answers.contains_key(&seq) {
+            if let Some(b) = self.broadcasts.get_mut(&root) {
+                b.waiting.insert(seq);
+            }
+            self.answers.insert(seq, root);
+        }
+        #[cfg(verus_only)]
+        proof! { verification::lemma_track_answer(&pre, self, root, seq); }
+    }
+
+    /// Records that the Message `seq` has been delivered, and enqueues the
+    /// confirmation of each broadcast that has nothing left to wait for:
+    /// the one `seq` answered, then `seq`'s own.
+    // design-basis:fact-confirmation, design-basis:flows-served-in-turn
+    #[cfg_attr(verus_only, verus_spec(
+        requires
+            verification::cf_ok(old(self)),
+        ensures
+            #[verifier::proof_note("design-basis:fact-confirmation: a delivered Message leaves the tracking, and a broadcast is confirmed once, exactly when nothing it waits for is left")]
+            verification::settled(old(self), final(self), seq),
+            verification::same_lifecycle(old(self), final(self)),
+    ))]
     fn settle(&mut self, seq: u64) {
-        if let Some(root) = self.answers.remove(&seq) {
+        #[cfg(verus_only)]
+        proof_decl! {
+            let ghost s0: Self = *self;
+            let ghost was_answer = self.answers@.contains_key(seq);
+            let ghost r1 = self.answers@[seq];
+        }
+        let answered = self.answers.remove(&seq);
+        #[cfg(verus_only)]
+        proof_decl! {
+            let ghost s0p: Self = *self;
+            verification::lemma_unindexed(&s0, self, seq, was_answer, r1);
+        }
+        if let Some(root) = answered {
             self.settle_one(root, seq);
         }
+        #[cfg(verus_only)]
+        proof_decl! {
+            let ghost s1: Self = *self;
+            verification::lemma_settling_own(self, seq);
+        }
         self.settle_one(seq, seq);
+        #[cfg(verus_only)]
+        proof! { verification::lemma_settled(&s0, &s0p, &s1, self, seq, was_answer, r1); }
     }
 
+    /// Takes `by` out of what the broadcast `root` waits for, and enqueues
+    /// its confirmation if nothing is left.
+    #[cfg_attr(verus_only, verus_spec(
+        requires
+            verification::settling(old(self), root, by),
+        ensures
+            verification::settled_one(old(self), final(self), root, by),
+            verification::same_lifecycle(old(self), final(self)),
+    ))]
     fn settle_one(&mut self, root: u64, by: u64) {
-        let Some(b) = self.broadcasts.get_mut(&root) else {
-            return;
+        let done = match self.broadcasts.get_mut(&root) {
+            Some(b) => {
+                b.waiting.remove(&by);
+                b.waiting.is_empty()
+            }
+            None => false,
         };
-        b.waiting = b.waiting.saturating_sub(1);
-        if b.waiting > 0 {
+        if !done {
+            #[cfg(verus_only)]
+            proof! { verification::lemma_settle_one_coherent(old(self), self, root, by); }
             return;
         }
         if let Some(b) = self.broadcasts.remove(&root) {
+            #[cfg(verus_only)]
+            proof! { verification::lemma_settle_one_coherent(old(self), self, root, by); }
             let _ = self.enqueue(
                 Some(b.to),
                 Some(by),
@@ -1694,15 +2082,24 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
     }
 }
 
-/// A broadcast sent with `Out::send_then`, waiting to be confirmed.
-// design-basis:one-queue
+/// A broadcast sent with [`Out::send_then`](crate::Out::send_then), waiting
+/// to be confirmed.
+// design-basis:fact-confirmation
+#[cfg_attr(
+    verus_only,
+    vstd::prelude::verus_verify,
+    verifier::reject_recursive_types(M)
+)]
 struct Broadcast<M> {
     /// The plugin that sent it, which the confirmation goes back to.
     to: PluginId,
     /// The confirmation it named.
     then: M,
-    /// Its Fact and the answers to it that are not yet delivered.
-    waiting: u64,
+    /// The `seq`s it still waits for: its own Fact until that is
+    /// delivered, and each Message a handler sent while handling it, until
+    /// that is delivered. Never empty: the confirmation is enqueued, and
+    /// the entry removed, when the last one is delivered.
+    waiting: BTreeSet<u64>,
 }
 
 /// Asks `scheduler` at `point` when it has at least two options, makes an

@@ -78,14 +78,38 @@ fn absorb_from_delivery<E, M, P>(
     requires
         holds_inv(old(driver)),
         counter_at(old(driver), plugin, issued_from),
+        cf_ok(old(driver)),
     ensures
         holds_inv(final(driver)),
         keys_fresh(old(driver), final(driver)),
         counter_kept(final(driver), plugin, e.next_hold, &r),
         holds_checked(issued_from, &e, &r),
         r is Ok ==> hold_effect(old(driver), final(driver), plugin, e.holds@),
+        cf_ok(final(driver)),
+        r is Ok ==> tracked(old(driver), final(driver), cause, plugin, e.sent@),
 {
     driver.absorb(plugin, label, issued_from, cause, e)
+}
+
+/// `Driver::settle`: after any delivery, from coherent tracking.
+fn settle_from_advance<E, M, P>(driver: &mut Driver<E, M, P>, seq: u64)
+    where E: Ecosystem, M: Messages, P: Plugins<E, M>,
+    requires cf_ok(old(driver)),
+    ensures
+        settled(old(driver), final(driver), seq),
+        same_lifecycle(old(driver), final(driver)),
+{
+    driver.settle(seq)
+}
+
+/// `Driver::exit_with`: from any driver, the tracking is cleared.
+fn exit_with_from_step<E, M, P>(driver: &mut Driver<E, M, P>, reason: crate::lifecycle::ExitReason) -> (r: Progress<E::Instant>)
+    where E: Ecosystem, M: Messages, P: Plugins<E, M>,
+    ensures
+        cf_ok(final(driver)),
+        confirmation::cleared(cf(final(driver))),
+{
+    driver.exit_with(reason)
 }
 
 /// `apply_holds`: on any well-formed map.
@@ -123,6 +147,7 @@ fn advance_from_step<E, M, P, W, S>(
         settles(old(driver), final(driver), &r),
         stops_on_request(old(driver), final(driver), &r),
         records_first_request(old(driver), final(driver), now, &r),
+        tracking_step(old(driver), final(driver), &r),
 {
     driver.advance(now, deadline, quantum, witness, scheduler)
 }
@@ -156,6 +181,7 @@ fn step_from_runtime<E, M, P, W, S, A>(
         acts_on_deadline(old(driver), now, &r),
         leaves_or_delivers(old(driver), final(driver), now, &r, scheduler_explores::<S>()),
         delivers(old(driver), now, &r, scheduler_explores::<S>()),
+        tracking_step(old(driver), final(driver), &r),
 {
     driver.step(now, arrived, witness, scheduler)
 }

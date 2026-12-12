@@ -9,6 +9,9 @@ Every mutant of `crates/ganzir/src/driver.rs` that Verus accepts is either rejec
 | `52d01b4` | 1, Lifecycle and Holds (safety only) | 188 | 63 | 96 | 29 | 40% (may be skewed: see below) |
 | `d87d220` | 1, plus per-step progress | 188 | 72 | 87 | 29 | 45% |
 | `285b851` | 1, after the second review | 192 | 70 | 89 | 33 | 44% |
+| `6700872` | Confirmation tracking: only its own mutants (`--re 'track_answers\|settle\|driver\.rs:1601:'`: `track_answers`, `settle`, `settle_one`, `advance`'s settled guards, and `absorb`'s check before tracking a confirmed Fact) | 16 | 16 | 0 | 0 | 100% |
+| `d48c99e` | Confirmation tracking, after its contract was strengthened: only its own mutants (`--re 'track_answer\|::emit\|settle\|::enqueue\|driver\.rs:1645:\|driver\.rs:1581:'`: `track_answer`, `emit`, `enqueue`, `settle`, `settle_one`, `advance`'s settled guards, and `absorb`'s tracking flag and check before tracking a confirmed Fact) | 23 | 23 | 0 | 0 | 100% |
+| `9deea0c` | Confirmation tracking, with the delivering step's promises: only its own mutants (`--re 'track_answer\|::emit\|settle\|::enqueue\|answer_route\|driver\.rs:1790:\|driver\.rs:1724:'`), plus `answer_route`, now specified as a Response or Late route. The one miss deletes `answer_route`'s `Detached` arm: which of the two routes an answer takes is the terminal-answer tranche's ([request-lifecycle](../docs/design-basis/product/request-lifecycle.md)) | 25 | 23 | 1 | 1 | 96% |
 
 At `285b851` two `take_in` mutants are missed that `d87d220` caught: its per-call promise moved to tranche 2, with the whole intake loop ([kernel-verification](../docs/design-basis/architecture/kernel-verification.md)). Every other group is as below, give or take a mutant as the code moved.
 
@@ -44,6 +47,19 @@ cargo-mutants changes one operator or replaces one function's result. It does no
 | C3's axiom ensures `false` | 3 canaries failed | `canary_assumptions` verifies, and the check fails |
 | `step` skips `take_in` for every Outcome | verified | verified: tranche 2 proves the whole intake loop |
 | `step` returns a made-up `Delivered` before calling `advance` | verified | verified: tranche 2 (the intake loop) or the Witness tranche (which Envelope `Delivered` names) |
+
+The confirmation tracking's adversarial review found these. Each edit's own proof calls were removed too, so the public promise is what rejects it:
+
+| Edit | Before | Now |
+|---|---|---|
+| `advance` settles only when `seq == 0` | verified | rejected: `confirms_delivered`, through `advanced` |
+| `absorb` enqueues a `send_then`'s Fact without tracking it | verified | rejected: `roots_for` |
+| `enqueue` does not advance `next_seq` | verified | rejected: `distinct_seqs` |
+| `deliver_to` passes `absorb` the cause `0`, not the delivered `seq` | verified | rejected: `sends_tracked`, through `handled` |
+| `advance` enqueues a second copy of a delivered confirmation | verified | rejected: `confirmations_fresh` |
+| Two equal `send_then`s share one tracked Fact | allowed by the spec (found by reading it) | rejected: `roots_for`, which pairs each entry with its own place among the Facts sent |
+| `advance` pushes a delivered confirmation back unchanged | allowed by the spec (found by reading it) | rejected: `confirmations_fresh`, which tells what a step enqueued by position |
+| A step enqueues a confirmation of the delivered `seq` that nothing tracked | allowed by the spec (found by reading it) | rejected: `confirms_step` |
 
 The full mutation job was skipped. Two manual halt mutations were checked:
 
