@@ -1,7 +1,7 @@
 pub mod ganzir_log
 #[non_exhaustive] pub enum ganzir_log::Error
-pub ganzir_log::Error::KeyType
-pub ganzir_log::Error::MapKey(alloc::string::String)
+pub ganzir_log::Error::DuplicateField(alloc::string::String)
+pub ganzir_log::Error::MapKey
 pub ganzir_log::Error::Reply
 pub ganzir_log::Error::Serialize(alloc::string::String)
 impl core::error::Error for ganzir_log::Error

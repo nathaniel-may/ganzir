@@ -191,7 +191,7 @@ proptest! {
                 prop_assert!(repeated.is_none(), "{repeated:?} repeats in {text}");
             }
             Err(err) => {
-                prop_assert!(matches!(err, Error::MapKey(_)), "{err:?}");
+                prop_assert!(matches!(err, Error::DuplicateField(_)), "{err:?}");
                 prop_assert!(tree.collides(), "rejected {tree:?} with {err:?}");
             }
         }

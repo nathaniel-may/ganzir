@@ -862,7 +862,7 @@ fn a_map_with_a_struct_key_is_an_error() {
         x: u32,
     }
     let map = BTreeMap::from([(Point { x: 1 }, 2)]);
-    assert_eq!(Payload::from_serialize(&map), Err(Error::KeyType));
+    assert_eq!(Payload::from_serialize(&map), Err(Error::MapKey));
 }
 
 /// A map of the given entries in order, repeats included, so a test can
@@ -897,7 +897,7 @@ fn keys_that_render_the_same_are_an_error() {
     for (entries, key) in cases {
         assert_eq!(
             Payload::from_serialize(&Pairs(entries)),
-            Err(Error::MapKey(key.into()))
+            Err(Error::DuplicateField(key.into()))
         );
     }
 }
@@ -919,7 +919,7 @@ fn a_repeated_key_is_reported_before_its_value_is_read() {
     ]);
     assert_eq!(
         Payload::from_serialize(&map),
-        Err(Error::MapKey("dup".into()))
+        Err(Error::DuplicateField("dup".into()))
     );
     #[derive(Serialize)]
     struct Renamed {
@@ -932,7 +932,7 @@ fn a_repeated_key_is_reported_before_its_value_is_read() {
             dup: 1,
             bad: FloatKeyed(Pairs(vec![(1.5, 2)])),
         }),
-        Err(Error::MapKey("dup".into()))
+        Err(Error::DuplicateField("dup".into()))
     );
 }
 
@@ -959,11 +959,11 @@ fn a_struct_field_that_repeats_a_name_is_an_error() {
             id: 1,
             inner: Inner { id: 2 },
         }),
-        Err(Error::MapKey("id".into()))
+        Err(Error::DuplicateField("id".into()))
     );
     assert_eq!(
         Payload::from_serialize(&Renamed { a: 1, b: 2 }),
-        Err(Error::MapKey("a".into()))
+        Err(Error::DuplicateField("a".into()))
     );
 }
 
@@ -992,11 +992,11 @@ fn errors_name_what_went_wrong() {
         "the value failed to serialize: refused"
     );
     assert_eq!(
-        Error::KeyType.to_string(),
+        Error::MapKey.to_string(),
         "a map key is not a string, integer, bool or unit variant"
     );
     assert_eq!(
-        Error::MapKey("1".into()).to_string(),
+        Error::DuplicateField("1".into()).to_string(),
         r#"two fields of one object have the same name "1""#
     );
 }
@@ -1048,7 +1048,7 @@ fn an_integer_key_and_its_string_in_one_map_are_an_error() {
     }
     assert_eq!(
         Payload::from_serialize(&Pairs(vec![(Mixed::UInt(1), 1), (Mixed::Str("1"), 2)])),
-        Err(Error::MapKey("1".into()))
+        Err(Error::DuplicateField("1".into()))
     );
 }
 

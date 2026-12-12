@@ -22,7 +22,7 @@ evidence:
   - claim: distinct-members
     tier: test
     at: crates/ganzir-log/tests/map_keys.rs::no_rendered_object_repeats_a_member_name
-    asserts: "Generated maps mixing string, integer, bool and char keys render no JSON object with a repeated member name and no text line with a repeated payload path, and fail with MapKey exactly when two keys share a name."
+    asserts: "Generated maps mixing string, integer, bool and char keys render no JSON object with a repeated member name and no text line with a repeated payload path, and fail with DuplicateField exactly when two keys share a name."
   - claim: string-names
     tier: test
     at: crates/ganzir-log/tests/map_keys.rs::a_key_renders_as_its_string_form
@@ -128,9 +128,9 @@ The tail represents the normalized payload as `key=value` pairs separated by sin
 Beyond those:
 
 - **Strings that read as other values are quoted,** so `id="42"` and `id=42` stay distinct. That covers anything that parses as a number (`NaN`, `inf` and `-inf` included), `true`, `false`, `-`, and anything shaped like a digest (`sha:<8 hex>/<n>B`).
-- **Every field name is a string.** A supported map key becomes its string form once, when the payload is built, as `serde_json` writes it: a string, `char` or unit variant is itself, a bool is `true` or `false`, and an integer is its decimal form. Newtypes and `Some` unwrap, and a `Reply` key becomes its Request number. Any other key type, a float included, is not a supported key and produces `KeyType` when building the payload. So the integer key `1` and the string key `"1"` give byte-identical lines in both outputs.
+- **Every field name is a string.** A supported map key becomes its string form once, when the payload is built, as `serde_json` writes it: a string, `char` or unit variant is itself, a bool is `true` or `false`, and an integer is its decimal form. Newtypes and `Some` unwrap, and a `Reply` key becomes its Request number. Any other key type, a float included, is not a supported key and produces `MapKey` when building the payload. So the integer key `1` and the string key `"1"` give byte-identical lines in both outputs.
 - **Each name is one path segment**, quoted by the string rule: a name is JSON-quoted when it isn't bare, contains a `.`, or reads as an integer or a bool. That holds for struct fields, map keys and variant segments alike: `m."a.b"=5`, `m."x=1"=5`, `m."1"=1`, `m."true"=2`.
-- **Each name identifies one value.** An object holds at most one field per name. `from_serialize` fails with `MapKey`, naming it, when two keys of one map share a name after conversion, such as the integer `1` and the string `"1"`, or `true` and `"true"`. Two struct fields with the same name, as `#[serde(flatten)]` or `#[serde(rename)]` can make, fail the same way. A hand-built `Value::Map` is a `BTreeMap<String, Value>`, which holds one value per name by construction.
+- **Each name identifies one value.** An object holds at most one field per name. `from_serialize` fails with `DuplicateField`, naming it, when two keys of one map share a name after conversion, such as the integer `1` and the string `"1"`, or `true` and `"true"`. Two struct fields with the same name, as `#[serde(flatten)]` or `#[serde(rename)]` can make, fail the same way. A hand-built `Value::Map` is a `BTreeMap<String, Value>`, which holds one value per name by construction.
 - **The promise covers the payload's own paths.** No object in `msg` repeats a member, and no two payload fields share a text path. Text can show a payload field beside one of the renderer's own fields with the same name, such as a Response's `took=12ms` and a payload field `took=3`. JSON keeps the renderer's fields (`took_ms`) outside `msg`, so the two never collide there. Use JSON to parse.
 - **`bool`** is `true`/`false`. **A float** uses its shortest round-trip decimal form, with no exponent, and an integral float keeps `.0` (`1.0`), so it never reads as an integer. NaN and the infinities are bare `NaN`, `inf` and `-inf` in text. **Bytes** are a list of integers.
 - **A struct, map or `Err(())` left empty** after dropping is `<path>={}`, so the field doesn't vanish.
@@ -231,7 +231,7 @@ Do the full line snapshots and generated payload checks still match format 2, do
 - Pass — JSON includes an instance id on each instance record. Each instance uses a separate destination for text.
 - Fail — A Debug fallback would emit Rust punctuation and implementation names for an unencodable payload.
 - Pass — A map keyed by the integer `1` alone and one keyed by the string `"1"` alone write byte-identical lines in each output: `"1"=one` in text and `{"1":"one"}` in JSON.
-- Pass — A map with the keys `1` and `"1"` fails to build with `MapKey("1")`, so neither output writes `"1"` twice. A tracing event that repeats a field name renders that field once.
+- Pass — A map with the keys `1` and `"1"` fails to build with `DuplicateField("1")`, so neither output writes `"1"` twice. A tracing event that repeats a field name renders that field once.
 - Pass — Fields supplied as `b`, `a` render as `a=… b=…` in text and `{"a":…,"b":…}` in JSON.
 - Fail — Writing both entries of such a map would give JSON two members named `"1"`, and a reader may keep only one.
 - Fail — A tracing event `info!(a = 1, a = 3)` written as `a=1 a=3`, a repeated text path.
@@ -262,7 +262,7 @@ Do the full line snapshots and generated payload checks still match format 2, do
 - **Late line** (test). The Late line retains the RID without a duration. [Source](../../../tests/snapshots.rs)
 - **No debug** (test). The negative control demonstrates the generated-payload checker rejects Debug-formatted text. [Source](../../../tests/no_rust.rs)
 - **Installed Witness output** (test). A simulated application’s text and JSON output match the complete text and JSONL fixtures. [Source](../../../../ganzir-log-sim/tests/app.rs)
-- **Distinct members** (test). Generated maps mixing string, integer, bool and char keys render no JSON object with a repeated member name and no text line with a repeated payload path, and fail with `MapKey` exactly when two keys share a name. [Source](../../../tests/map_keys.rs)
+- **Distinct members** (test). Generated maps mixing string, integer, bool and char keys render no JSON object with a repeated member name and no text line with a repeated payload path, and fail with `DuplicateField` exactly when two keys share a name. [Source](../../../tests/map_keys.rs)
 - **String names** (test). A generated map renders the same text and JSON lines as the same map with every key replaced by its string form, and fails with the same error. [Source](../../../tests/map_keys.rs)
 - **Lexical order** (test). Fields supplied as b then a render as a then b, in text and JSON, from a hand-built map and from a struct. [Source](../../../tests/snapshots.rs)
 - **Repeated tracing field** (test). A tracing event that repeats a field name renders one field with the last value recorded, in text and JSON. [Source](../../../../ganzir-log-tokio/tests/repeated_fields.rs)

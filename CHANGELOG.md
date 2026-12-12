@@ -10,14 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Breaking changes
 
 - **`ganzir-log` writes log format 2.** The run line reads `log-format=2`. A payload object's field names are strings, and each name identifies one value. Payload fields render in their names' lexical order in both text and JSON, where 0.3.0 kept the order they were supplied in. The fixed head keeps its defined order. In text, every field name follows the string path-segment quoting rule, so a name that reads as an integer or a bool is quoted: the integer key `1` renders as `"1"`, where 0.3.0 wrote a bare `1`.
-- **`Value::Map` holds a `BTreeMap<String, Value>`.** The `Key` type is removed. A supported Serde map key becomes its string form when the payload is built, as `serde_json` writes it: integers, bools and chars become their text, so the integer `1` and the string `"1"` are the same name. `Payload::from_serialize` fails with `Error::MapKey(name)` when two keys of one map, or two fields of one struct after `rename` or `flatten`, share a name. `Payload::adapter_line` takes a `BTreeMap<String, Value>` instead of a `Vec`. The error for a map key of an unsupported type is renamed `Error::KeyType`.
+- **`Value::Map` holds a `BTreeMap<String, Value>`.** The `Key` type is removed. A supported Serde map key becomes its string form when the payload is built, as `serde_json` writes it: integers, bools and chars become their text, so the integer `1` and the string `"1"` are the same name. `Payload::from_serialize` fails with the new `Error::DuplicateField(name)` when two keys of one map, or two fields of one struct after `rename` or `flatten`, share a name. `Error::MapKey` still means a map key of an unsupported type. `Payload::adapter_line` takes a `BTreeMap<String, Value>` instead of a `Vec`.
 - **`ganzir-log-tokio` writes a repeated tracing field once.** An event such as `info!(a = 1, a = 3)`, which 0.3.0 wrote as `a=1 a=3`, renders one `a` with the last value recorded. A repeated `message` follows the same rule.
 
 ### Upgrade from v0.3.0
 
 1. Update any log reader that checks `log-format` to accept `2`. A reader that matched payload fields by position must match them by name, since fields now come in lexical order. In text, read a quoted field name such as `"1"` as the name `1`.
 2. Build a payload's fields as a `BTreeMap<String, Value>`: replace `vec![(Key::from("port"), value)]` with `BTreeMap::from([("port".into(), value)])`, and a `Key::Int`, `Key::UInt` or `Key::Bool` key with its string form, such as `"1".into()`. Pass the map to `Payload::adapter_line` or wrap it in `Value::Map`.
-3. Match `Error::KeyType` where you matched `Error::MapKey`, and handle `Error::MapKey(name)` for a payload whose map or struct repeats a name, such as a map serialized with both `1` and `"1"` as keys.
 
 ## [0.3.0]
 

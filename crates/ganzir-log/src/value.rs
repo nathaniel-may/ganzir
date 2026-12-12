@@ -110,10 +110,10 @@ impl Payload {
     /// # Errors
     ///
     /// Returns [`Error::Serialize`] for a serializer failure,
-    /// [`Error::KeyType`] for a map key of an unsupported type,
-    /// [`Error::MapKey`] when two keys of one map or two fields of one
-    /// struct have the same name, such as the integer `1` and the string
-    /// `"1"`, or [`Error::Reply`] for a malformed encoded Reply.
+    /// [`Error::MapKey`] for a map key of an unsupported type,
+    /// [`Error::DuplicateField`] when two keys of one map or two fields of
+    /// one struct have the same name, such as the integer `1` and the
+    /// string `"1"`, or [`Error::Reply`] for a malformed encoded Reply.
     ///
     /// # Panics
     ///
@@ -224,32 +224,36 @@ impl Payload {
 pub enum Error {
     /// The value's `Serialize` impl failed, with its message.
     Serialize(String),
-    /// A map key's type cannot be rendered as a name.
+    /// A map key cannot be represented as a path segment.
     ///
     /// Supported keys are strings, integers, bools, chars, unit variants,
     /// and Reply numbers. Newtypes and `Some` can wrap a supported key.
-    KeyType,
-    /// Two keys of one map, or two fields of one struct, have this same
-    /// name, such as the integer `1` and the string `"1"`.
-    MapKey(String),
+    MapKey,
     /// An encoded [`Reply`](ganzir::Reply) held a value other than an integer fitting in `u64`.
     Reply,
+    /// One object would hold two fields with this name.
+    ///
+    /// Two keys of one map, or two fields of one struct, have the same
+    /// name, such as the integer key `1` and the string key `"1"`, or a
+    /// struct field and another made the same by `#[serde(rename)]` or
+    /// `#[serde(flatten)]`.
+    DuplicateField(String),
 }
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::Serialize(msg) => write!(f, "the value failed to serialize: {msg}"),
-            Error::KeyType => {
+            Error::MapKey => {
                 f.write_str("a map key is not a string, integer, bool or unit variant")
             }
-            Error::MapKey(key) => {
+            Error::Reply => f.write_str("a Reply does not hold a Request number"),
+            Error::DuplicateField(name) => {
                 f.write_str("two fields of one object have the same name ")?;
                 let mut quoted = String::new();
-                crate::scalar::json_str(&mut quoted, key);
+                crate::scalar::json_str(&mut quoted, name);
                 f.write_str(&quoted)
             }
-            Error::Reply => f.write_str("a Reply does not hold a Request number"),
         }
     }
 }
@@ -389,7 +393,7 @@ fn one(name: &str, value: Value) -> Value {
 /// them once every name is in.
 fn add_field(map: &mut BTreeMap<String, Value>, name: String, raw: &Raw) -> Result<(), Error> {
     match map.entry(name) {
-        Entry::Occupied(entry) => Err(Error::MapKey(entry.key().clone())),
+        Entry::Occupied(entry) => Err(Error::DuplicateField(entry.key().clone())),
         Entry::Vacant(entry) => {
             entry.insert(normalize(raw)?);
             Ok(())
@@ -426,7 +430,7 @@ fn map_key(raw: &Raw) -> Result<String, Error> {
             reply(inner).map(|n| n.to_string())
         }
         Raw::NewtypeStruct { inner, .. } | Raw::Some(inner) => map_key(inner),
-        _ => Err(Error::KeyType),
+        _ => Err(Error::MapKey),
     }
 }
 
