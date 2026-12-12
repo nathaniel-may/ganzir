@@ -63,13 +63,10 @@ pub(crate) fn text_str(out: &mut String, s: &str) {
     }
 }
 
-/// Writes a string path segment: bare by rule 5 without `.`, which
-/// separates segments, unless it reads as another kind of key (an integer,
-/// `true` or `false`); JSON-quoted otherwise.
+/// Writes a key's path segment: bare by rule 5 without `.`, which
+/// separates segments; JSON-quoted otherwise.
 pub(crate) fn segment(out: &mut String, s: &str) {
-    let reads_as_key =
-        matches!(s, "true" | "false") || s.parse::<i128>().is_ok() || s.parse::<u128>().is_ok();
-    if is_bare(s) && !s.contains('.') && !reads_as_key {
+    if is_bare(s) && !s.contains('.') {
         out.push_str(s);
     } else {
         json_str(out, s);

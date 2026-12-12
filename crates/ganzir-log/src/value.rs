@@ -1,6 +1,7 @@
 //! The log's own tree, and how a serialized value becomes one.
 
 use alloc::borrow::Cow;
+use alloc::collections::BTreeSet;
 use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
@@ -47,28 +48,52 @@ pub enum Value {
     List(Vec<Value>),
     /// A struct's fields, a map's entries, or one data variant (its name as
     /// the only key).
+    ///
+    /// [`Payload::from_serialize`] never builds a map with two equal keys.
+    /// A map built by hand must keep its keys distinct too: the renderers
+    /// write each entry whose value is not [`Value::None`] as given, so a
+    /// repeated key with two such values becomes a repeated JSON member and
+    /// a repeated text path.
     Map(Vec<(Key, Value)>),
 }
 
-/// Names a [`Value::Map`] entry with a string, boolean or integer.
+/// Names a [`Value::Map`] entry by the one string both outputs render.
 ///
-/// JSON uses object member names for every key type. Distinct keys such as
-/// a boolean and its string spelling can render to the same member name.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Key {
-    /// A field name, a variant name, or a string key.
-    Str(Cow<'static, str>),
-    /// A boolean rendered as an unquoted text segment or a JSON member name.
-    Bool(bool),
-    /// A signed integer rendered as a decimal segment or member name.
-    Int(i128),
-    /// An unsigned integer rendered as a decimal segment or member name.
-    UInt(u128),
+/// JSON writes the string as the member name and text as the path segment.
+/// [`Payload::from_serialize`] converts each serialized map key to this
+/// string: a string, `char` or unit variant is itself, a bool is `true` or
+/// `false`, and an integer or a [`Reply`](ganzir::Reply) key is its decimal
+/// form. Two keys of one map that convert to the same string fail with
+/// [`Error::MapKey`].
+///
+/// # Examples
+///
+/// ```
+/// use ganzir_log::Key;
+///
+/// let key = Key::from("port");
+/// assert_eq!(key.as_str(), "port");
+/// assert_eq!(Key::from(String::from("1")), Key::from("1"));
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Key(Cow<'static, str>);
+
+impl Key {
+    /// Returns the rendered name.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
 }
 
 impl From<&'static str> for Key {
     fn from(name: &'static str) -> Self {
-        Key::Str(Cow::Borrowed(name))
+        Key(Cow::Borrowed(name))
+    }
+}
+
+impl From<String> for Key {
+    fn from(name: String) -> Self {
+        Key(Cow::Owned(name))
     }
 }
 
@@ -127,8 +152,10 @@ impl Payload {
     /// # Errors
     ///
     /// Returns [`Error::Serialize`] for a serializer failure,
-    /// [`Error::MapKey`] for an unsupported map key or [`Error::Reply`]
-    /// for a malformed encoded Reply.
+    /// [`Error::KeyType`] for a map key of an unsupported type,
+    /// [`Error::MapKey`] when two keys of one map or two fields of one
+    /// struct render as the same name, or [`Error::Reply`] for a malformed
+    /// encoded Reply.
     ///
     /// # Panics
     ///
@@ -144,7 +171,9 @@ impl Payload {
 
     /// Builds a payload from an adapter's message text and ordered fields.
     ///
-    /// The name is [`Name::Text`] and the fields form a [`Value::Map`].
+    /// The name is [`Name::Text`] and the fields form a [`Value::Map`],
+    /// in the given order. The fields are not checked: give each a
+    /// distinct key, or two fields that both render repeat a name.
     /// See [`crate::render`] for an example that builds and renders an
     /// adapter line.
     ///
@@ -156,6 +185,9 @@ impl Payload {
     }
 
     /// Pairs an explicit record name with its body for direct rendering.
+    ///
+    /// The body is not checked: every [`Value::Map`] in it must keep its
+    /// keys distinct, or two entries that both render repeat a name.
     ///
     /// # Examples
     ///
@@ -235,11 +267,14 @@ impl Payload {
 pub enum Error {
     /// The value's `Serialize` impl failed, with its message.
     Serialize(String),
-    /// A map key cannot be represented as a path segment.
+    /// A map key's type cannot be rendered as a name.
     ///
     /// Supported keys are strings, integers, bools, chars, unit variants,
     /// and Reply numbers. Newtypes and `Some` can wrap a supported key.
-    MapKey,
+    KeyType,
+    /// Two keys of one map, or two fields of one struct, render as this
+    /// same name, such as the integer `1` and the string `"1"`.
+    MapKey(String),
     /// An encoded [`Reply`](ganzir::Reply) held a value other than an integer fitting in `u64`.
     Reply,
 }
@@ -248,8 +283,14 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::Serialize(msg) => write!(f, "the value failed to serialize: {msg}"),
-            Error::MapKey => {
+            Error::KeyType => {
                 f.write_str("a map key is not a string, integer, bool or unit variant")
+            }
+            Error::MapKey(key) => {
+                f.write_str("two map keys render as the same name ")?;
+                let mut quoted = String::new();
+                crate::scalar::json_str(&mut quoted, key);
+                f.write_str(&quoted)
             }
             Error::Reply => f.write_str("a Reply does not hold a Request number"),
         }
@@ -353,9 +394,10 @@ fn normalize(raw: &Raw) -> Result<Value, Error> {
             Value::Map(vec![(Key::from(*variant), list(elems)?)])
         }
         Raw::Map(entries) => {
+            let mut names = Names::default();
             let mut map = Vec::with_capacity(entries.len());
             for (key, value) in entries {
-                let key = map_key(key)?;
+                let key = names.add(map_key(key)?)?;
                 match normalize(value)? {
                     Value::None => {}
                     value => map.push((key, value)),
@@ -379,14 +421,31 @@ fn list(elems: &[Raw]) -> Result<Value, Error> {
 }
 
 fn fields_value(fields: &[(&'static str, Raw)]) -> Result<Value, Error> {
+    let mut names = Names::default();
     let mut map = Vec::with_capacity(fields.len());
     for (key, value) in fields {
+        let key = names.add(Key::from(*key))?;
         match normalize(value)? {
             Value::None => {}
-            value => map.push((Key::from(*key), value)),
+            value => map.push((key, value)),
         }
     }
     Ok(Value::Map(map))
+}
+
+/// The names one map or struct has rendered so far.
+#[derive(Default)]
+struct Names(BTreeSet<Key>);
+
+impl Names {
+    /// Returns `key`, or [`Error::MapKey`] if an earlier key rendered the same.
+    fn add(&mut self, key: Key) -> Result<Key, Error> {
+        if self.0.insert(key.clone()) {
+            Ok(key)
+        } else {
+            Err(Error::MapKey(key.0.into_owned()))
+        }
+    }
 }
 
 fn reply(inner: &Raw) -> Result<u64, Error> {
@@ -397,19 +456,21 @@ fn reply(inner: &Raw) -> Result<u64, Error> {
     }
 }
 
+/// Converts a serialized map key to its one rendered name.
 fn map_key(raw: &Raw) -> Result<Key, Error> {
     match raw {
-        Raw::Str(s) => Ok(Key::Str(Cow::Owned(s.clone()))),
-        Raw::Char(c) => Ok(Key::Str(Cow::Owned(c.to_string()))),
-        Raw::Bool(b) => Ok(Key::Bool(*b)),
-        Raw::Int(n) => Ok(Key::Int(*n)),
-        Raw::UInt(n) => Ok(Key::UInt(*n)),
+        Raw::Str(s) => Ok(Key::from(s.clone())),
+        Raw::Char(c) => Ok(Key::from(c.to_string())),
+        Raw::Bool(true) => Ok(Key::from("true")),
+        Raw::Bool(false) => Ok(Key::from("false")),
+        Raw::Int(n) => Ok(Key::from(n.to_string())),
+        Raw::UInt(n) => Ok(Key::from(n.to_string())),
         Raw::UnitVariant { variant, .. } => Ok(Key::from(*variant)),
         Raw::NewtypeStruct { name, inner } if *name == REPLY_TOKEN => {
-            reply(inner).map(|n| Key::UInt(n.into()))
+            reply(inner).map(|n| Key::from(n.to_string()))
         }
         Raw::NewtypeStruct { inner, .. } | Raw::Some(inner) => map_key(inner),
-        _ => Err(Error::MapKey),
+        _ => Err(Error::KeyType),
     }
 }
 

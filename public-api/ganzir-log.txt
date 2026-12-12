@@ -1,6 +1,7 @@
 pub mod ganzir_log
 #[non_exhaustive] pub enum ganzir_log::Error
-pub ganzir_log::Error::MapKey
+pub ganzir_log::Error::KeyType
+pub ganzir_log::Error::MapKey(alloc::string::String)
 pub ganzir_log::Error::Reply
 pub ganzir_log::Error::Serialize(alloc::string::String)
 impl core::error::Error for ganzir_log::Error
@@ -11,13 +12,6 @@ pub fn ganzir_log::Error::custom<T: core::fmt::Display>(T) -> Self
 pub enum ganzir_log::Format
 pub ganzir_log::Format::Json
 pub ganzir_log::Format::Text
-pub enum ganzir_log::Key
-pub ganzir_log::Key::Bool(bool)
-pub ganzir_log::Key::Int(i128)
-pub ganzir_log::Key::Str(alloc::borrow::Cow<'static, str>)
-pub ganzir_log::Key::UInt(u128)
-impl core::convert::From<&'static str> for ganzir_log::Key
-pub fn ganzir_log::Key::from(&'static str) -> Self
 pub enum ganzir_log::Kind
 pub ganzir_log::Kind::Cancel
 pub ganzir_log::Kind::Command
@@ -84,6 +78,13 @@ pub ganzir_log::Head::time_ms: u64
 pub ganzir_log::Head::took_ms: core::option::Option<u64>
 impl ganzir_log::Head<'_>
 pub fn ganzir_log::Head<'_>::new(u64, ganzir_log::Level, ganzir_log::Kind) -> Self
+pub struct ganzir_log::Key(_)
+impl ganzir_log::Key
+pub fn ganzir_log::Key::as_str(&self) -> &str
+impl core::convert::From<&'static str> for ganzir_log::Key
+pub fn ganzir_log::Key::from(&'static str) -> Self
+impl core::convert::From<alloc::string::String> for ganzir_log::Key
+pub fn ganzir_log::Key::from(alloc::string::String) -> Self
 pub struct ganzir_log::Log
 impl ganzir_log::Log
 pub fn ganzir_log::Log::new(impl core::convert::Into<alloc::string::String>) -> Self

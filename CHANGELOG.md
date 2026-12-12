@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking changes
+
+- **`ganzir-log` map keys render as one name, and two keys with the same name are an error.** `Key` is now a string newtype instead of an enum of `Str`, `Bool`, `Int` and `UInt`. `Payload::from_serialize` converts each map key to the name it renders as, so the integer `1` and the string `"1"` are the same key, and it fails with `Error::MapKey(name)` when two keys of one map, or two fields of one struct, render the same. No JSON object of a payload built this way repeats a member name. Payloads built by hand with `Payload::new` or `Payload::adapter_line` are not checked, and their maps must keep their keys distinct. The error for a map key of an unsupported type is renamed `Error::KeyType`. In text, a string key that reads as a number or a bool is no longer quoted: `m."1"=1` is now `m.1=1`. The log format stays `log-format=1`, so format 1 text logs can hold either spelling, and a log written by 0.3.0 can hold both `m.1` and `m."1"` in one map.
+
+### Upgrade from v0.3.0
+
+1. Replace `Key::Str(name)` with `Key::from(name)`, which takes a `&'static str` or a `String`; for a `Cow<'static, str>`, use `Key::from(name.into_owned())`. Replace `Key::Int(n)`, `Key::UInt(n)` and `Key::Bool(b)` with `Key::from(n.to_string())` or `Key::from(b.to_string())`. Read a key's name with `Key::as_str`.
+2. Match `Error::KeyType` where you matched `Error::MapKey`, and handle `Error::MapKey(name)` for a payload whose map repeats a rendered name, such as a map serialized with both `1` and `"1"` as keys.
+3. Update any text-log parser or snapshot that expects a string key spelled like a number or a bool to be quoted. Read each segment as a string by its exact spelling: unquote a quoted segment and keep a bare one verbatim, never converting it to a number, so `m.01` and `m.1` stay two keys. To keep every field of a line written by 0.3.0, where `m.1` and `m."1"` were an integer and a string key, key them by their spelling as written, quotes included.
+
 ## [0.3.0]
 
 Released as the Git tag `v0.3.0` of <https://github.com/nathaniel-may/ganzir>. Install it as a Git dependency.

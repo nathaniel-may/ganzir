@@ -148,14 +148,5 @@ impl Msg<'_, '_, '_> {
 }
 
 fn json_key(out: &mut String, key: &Key) {
-    match key {
-        Key::Str(s) => scalar::json_str(out, s),
-        Key::Bool(b) => out.push_str(if *b { "\"true\"" } else { "\"false\"" }),
-        Key::Int(n) => {
-            let _ = write!(out, "\"{n}\"");
-        }
-        Key::UInt(n) => {
-            let _ = write!(out, "\"{n}\"");
-        }
-    }
+    scalar::json_str(out, key.as_str());
 }

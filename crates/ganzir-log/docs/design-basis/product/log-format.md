@@ -19,6 +19,10 @@ evidence:
     tier: test
     at: crates/ganzir-log-sim/tests/app.rs::real_app_snapshots_both_formats
     asserts: "A simulated application's text and JSON output match the complete text and JSONL fixtures."
+  - claim: distinct-members
+    tier: test
+    at: crates/ganzir-log/tests/map_keys.rs::no_rendered_object_repeats_a_member_name
+    asserts: "Generated maps mixing string, integer, bool and char keys render no JSON object with a repeated member name, and fail with MapKey exactly when two keys render the same."
   - claim: live-levels
     tier: test
     at: crates/ganzir-log/tests/live.rs::live_edits_update_stdout_and_file_independently
@@ -112,7 +116,9 @@ The tail represents the normalized payload as `key=value` pairs separated by sin
 Beyond those:
 
 - **Strings that read as other values are quoted,** so `id="42"` and `id=42` stay distinct. That covers anything that parses as a number (`NaN`, `inf` and `-inf` included), `true`, `false`, `-`, and anything shaped like a digest (`sha:<8 hex>/<n>B`).
-- **Map keys** become path segments when they are strings, integers, bools, `char`s or unit variants. Newtypes and `Some` unwrap, and a `Reply` key becomes its Request number. An unsupported key produces `MapKey` when building the payload. A string key is JSON-quoted as its segment when it isn't bare, contains a `.`, or reads as an integer or a bool: `m."a.b"=5`, `m."x=1"=5`, `m."1"=1`. Float keys are refused, since their `.` would read as a separator.
+- **Map keys** are strings, integers, bools, `char`s or unit variants. Newtypes and `Some` unwrap, and a `Reply` key becomes its Request number. Building the payload converts each key to its one rendered name: a string, `char` or unit variant is itself, a bool is `true` or `false`, and an integer is its decimal form. Text writes that name as the path segment and JSON as the member name. An unsupported key produces `KeyType` when building the payload. Float keys are refused, since their `.` would read as a separator.
+- **No two keys of one map render the same.** Keys that convert to the same name, such as the integer `1` and the string `"1"`, or `true` and `"true"`, produce `MapKey` naming that key when building the payload. So do two struct fields with the same name, as `#[serde(flatten)]` or `#[serde(rename)]` can make. So a payload built by `from_serialize` repeats no path in text and no member in any JSON object. A payload built by hand, with `Payload::new` or `Payload::adapter_line`, is not checked: its maps must keep their own keys distinct.
+- **A key segment is JSON-quoted** when it isn't bare or contains a `.`: `m."a.b"=5`, `m."x=1"=5`, `m.""=4`. A segment that reads as a number or a bool stays bare (`m.1=1`, `m.true=1`), since a key has no type beyond its name.
 - **`bool`** is `true`/`false`. **A float** uses its shortest round-trip decimal form, with no exponent, and an integral float keeps `.0` (`1.0`), so it never reads as an integer. NaN and the infinities are bare `NaN`, `inf` and `-inf` in text. **Bytes** are a list of integers.
 - **A struct, map or `Err(())` left empty** after dropping is `<path>={}`, so the field doesn't vanish.
 - **A bare scalar at the top**, after descent, is `value=<v>`.
@@ -144,14 +150,16 @@ The keys are `ts level seq cause plugin kind name rid took_ms instance msg`, in 
 - `msg` is a nested object built by the tail's rules: newtypes unwrap, data variants become keys (`{"when":{"After":60000}}`), `Ok` and `Some` are transparent, `None` and `()` are left out, and `Err` becomes `"err"`.
 - JSON follows the same NAME, RID and `digest-over` rules as text.
 - Absent fields are left out, never `null`. The one `null` is an absent element inside a list.
-- JSON writes integer and boolean map keys as strings. For example, the number `1` and the string `"1"` produce the same key.
+- JSON writes every map key as its rendered name, a string. A payload built with `from_serialize` has no two keys of one map that render the same, so none of its objects repeats a member name. A hand-built payload is the caller's to keep distinct.
 - Nonfinite floats render as the strings `"NaN"`, `"inf"`, or `"-inf"` and share their JSON representation with those strings.
 
 An adapter line's `name` holds its message text, and its `msg` holds its fields.
 
 ### Defaults and versioning
 
-The defaults are text on stdout and JSON in a file. `--json` on `main`'s command line switches stdout to JSON (`format_from_args`). `log-format=1` versions the format. Any change to the text head, the glyphs, the tail rules or the JSON shape bumps it.
+The defaults are text on stdout and JSON in a file. `--json` on `main`'s command line switches stdout to JSON (`format_from_args`). `log-format=1` versions the format. Any change to the text head, the glyphs, the tail rules or the JSON shape bumps it, with one recorded exception below.
+
+**The map-key exception.** Ganzir 0.4.0 changed two map-key rules within format 1. A string key that reads as a number or a bool is no longer quoted in text (`m.1=1`, where 0.3.0 wrote `m."1"=1`), and a payload whose map repeats a rendered name fails to build instead of rendering. JSON is unchanged for every payload that still builds. The format stays 1 because JSON is unchanged and, in lines written from 0.4.0 on, a text segment is exactly the JSON member name: bare when it is bare and has no `.`, JSON-quoted otherwise. A reader keeps every field by reading each segment as a string by its exact spelling. It unquotes a quoted segment and keeps a bare one verbatim, never converting it to a number, so `m.01` and `m.1` stay two keys. Lines written before 0.4.0 can hold both `m.1` (an integer key) and `m."1"` (a string key) in one map. A reader of those lines that must keep both fields keys them by their spelling as written, quotes included, instead of merging them.
 
 ### Cancel and Late lines
 
@@ -190,7 +198,6 @@ the lint reasons cite the tracing issues. The log ignores the value of
 
 ## Not promised
 
-- Distinct JSON member names for a map whose keys mix strings, integers and bools. Such a map can render two members with the same name, and a JSON reader may keep only one.
 - A log is not a recording. It need not hold everything a run needs to be reproduced; reconstructing a run from a log is best effort. Use a recording to reproduce a run exactly.
 - Concurrent Adapters may emit records in different orders across runs.
 - Digest reports can collide when distinct values have the same recorded prefix and byte length.
@@ -198,16 +205,18 @@ the lint reasons cite the tracing issues. The log ignores the value of
 
 ## Stability
 
-Format 1 fixes the text head, glyphs, tail rules and JSON shape described here. A change to those rules requires a new format version. The tracing implementation and sink internals may change.
+Format 1 fixes the text head, glyphs, tail rules and JSON shape described here. A change to those rules requires a new format version, except the map-key change recorded under [Defaults and versioning](#defaults-and-versioning). The tracing implementation and sink internals may change.
 
 ## Test
 
-Do the full line snapshots and generated payload checks still match format 1? A shape change without a format bump, a Debug fallback, or ambiguous RID extraction fails.
+Do the full line snapshots and generated payload checks still match format 1, and does every object rendered from a `from_serialize` payload name each member once? A shape change without a format bump, other than the recorded map-key exception, a Debug fallback, ambiguous RID extraction, or a `from_serialize` payload that renders a repeated member name fails. A hand-built payload's repeated keys are its builder's error, not the renderer's.
 
 ## Cases
 
 - Pass — JSON includes an instance id on each instance record. Each instance uses a separate destination for text.
 - Fail — A Debug fallback would emit Rust punctuation and implementation names for an unencodable payload.
+- Pass — A map with the keys `1` and `"1"` fails to build with `MapKey("1")`, so neither output writes `"1"` twice.
+- Fail — Writing both entries of such a map would give JSON two members named `"1"`, and a reader may keep only one.
 
 ## Rejected
 
@@ -221,6 +230,7 @@ Do the full line snapshots and generated payload checks still match format 1? A 
 - **Bare plugin names always**, splitting the head on spaces. Rejected: The kernel accepts arbitrary plugin names, so a name may hold a space and would shift every later field.
 - **A RID from every `Reply`**, such as the first one. Rejected: with two, the line would name one Request and hide the other. RID `-`, with both in the tail, says nothing false.
 - **Index segments for every list**, instead of `[a,b]` for scalars. Rejected: `tags.0=a tags.1=b` costs more tokens for the common case, and loses that the value was one list.
+- **Keeping each map key's type**, quoting a string key that reads as a number (`m."1"`) to tell it from the integer key. Rejected: JSON member names have no type, so the two keys still collided there. One rendered name per key makes a repeat detectable when the payload is built.
 - **Leaving map keys unquoted**, as logfmt does. Rejected: `m.a.b=5` would read as two levels, and `m.x=1=5` can't be split.
 - **Dropping an absent list element.** Rejected: it would renumber the other elements. `-` and `null` keep their places.
 - **Writing a float NaN as `null` in JSON**, as `serde_json` does. Rejected: `null` would read as "absent". A string is lossy only against the same string.
@@ -233,4 +243,5 @@ Do the full line snapshots and generated payload checks still match format 1? A 
 - **Late line** (test). The Late line retains the RID without a duration. [Source](../../../tests/snapshots.rs)
 - **No debug** (test). The negative control demonstrates the generated-payload checker rejects Debug-formatted text. [Source](../../../tests/no_rust.rs)
 - **Installed Witness output** (test). A simulated application’s text and JSON output match the complete text and JSONL fixtures. [Source](../../../../ganzir-log-sim/tests/app.rs)
+- **Distinct members** (test). Generated maps mixing string, integer, bool and char keys render no JSON object with a repeated member name, and fail with `MapKey` exactly when two keys render the same. [Source](../../../tests/map_keys.rs)
 - **Live levels** (test). The stdout and file captures admit debug lines at different times after live edits. [Source](../../../tests/live.rs)

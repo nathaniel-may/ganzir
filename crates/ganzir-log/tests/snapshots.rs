@@ -445,7 +445,7 @@ fn keys_that_need_quoting() {
             m: BTreeMap::from([("1", 1), ("a b", 2), ("ok", 3), ("", 4)]),
             by_number: BTreeMap::from([(1, "one")]),
         },
-        r#"2026-11-22T06:10:37.882Z I - - - • Keys - m.""=4 m."1"=1 m."a b"=2 m.ok=3 by_number.1=one"#,
+        r#"2026-11-22T06:10:37.882Z I - - - • Keys - m.""=4 m.1=1 m."a b"=2 m.ok=3 by_number.1=one"#,
         r#"{"ts":"2026-11-22T06:10:37.882Z","level":"info","kind":"fact","name":"Keys","msg":{"m":{"":4,"1":1,"a b":2,"ok":3},"by_number":{"1":"one"}}}"#,
     );
 }
@@ -858,7 +858,93 @@ fn a_map_with_a_struct_key_is_an_error() {
         x: u32,
     }
     let map = BTreeMap::from([(Point { x: 1 }, 2)]);
-    assert_eq!(Payload::from_serialize(&map), Err(Error::MapKey));
+    assert_eq!(Payload::from_serialize(&map), Err(Error::KeyType));
+}
+
+/// A map of the given entries in order, repeats included, so a test can
+/// mix key types that no Rust map type holds together.
+struct Pairs<K, V>(Vec<(K, V)>);
+
+impl<K: Serialize, V: Serialize> Serialize for Pairs<K, V> {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_map(self.0.iter().map(|(k, v)| (k, v)))
+    }
+}
+
+#[test]
+fn keys_that_render_the_same_are_an_error() {
+    #[derive(Serialize)]
+    #[serde(untagged)]
+    enum Mixed {
+        Str(&'static str),
+        Int(i32),
+        UInt(u32),
+        Bool(bool),
+    }
+    let cases = [
+        (vec![(Mixed::Int(1), 1), (Mixed::Str("1"), 2)], "1"),
+        (
+            vec![(Mixed::Bool(true), 1), (Mixed::Str("true"), 2)],
+            "true",
+        ),
+        (vec![(Mixed::Int(1), 1), (Mixed::UInt(1), 2)], "1"),
+        (vec![(Mixed::Str("a"), 1), (Mixed::Str("a"), 2)], "a"),
+    ];
+    for (entries, key) in cases {
+        assert_eq!(
+            Payload::from_serialize(&Pairs(entries)),
+            Err(Error::MapKey(key.into()))
+        );
+    }
+}
+
+#[test]
+fn a_struct_field_that_repeats_a_name_is_an_error() {
+    #[derive(Serialize)]
+    struct Inner {
+        id: u32,
+    }
+    #[derive(Serialize)]
+    struct Outer {
+        id: u32,
+        #[serde(flatten)]
+        inner: Inner,
+    }
+    #[derive(Serialize)]
+    struct Renamed {
+        a: u32,
+        #[serde(rename = "a")]
+        b: u32,
+    }
+    assert_eq!(
+        Payload::from_serialize(&Outer {
+            id: 1,
+            inner: Inner { id: 2 },
+        }),
+        Err(Error::MapKey("id".into()))
+    );
+    assert_eq!(
+        Payload::from_serialize(&Renamed { a: 1, b: 2 }),
+        Err(Error::MapKey("a".into()))
+    );
+}
+
+#[test]
+fn keys_of_different_maps_may_render_the_same() {
+    #[derive(Serialize)]
+    struct Two {
+        by_number: BTreeMap<u32, u32>,
+        by_name: BTreeMap<&'static str, u32>,
+    }
+    check(
+        &head(Level::Info, Kind::Fact),
+        &Two {
+            by_number: BTreeMap::from([(1, 1)]),
+            by_name: BTreeMap::from([("1", 2)]),
+        },
+        r#"2026-11-22T06:10:37.882Z I - - - • Two - by_number.1=1 by_name.1=2"#,
+        r#"{"ts":"2026-11-22T06:10:37.882Z","level":"info","kind":"fact","name":"Two","msg":{"by_number":{"1":1},"by_name":{"1":2}}}"#,
+    );
 }
 
 #[test]
@@ -868,8 +954,12 @@ fn errors_name_what_went_wrong() {
         "the value failed to serialize: refused"
     );
     assert_eq!(
-        Error::MapKey.to_string(),
+        Error::KeyType.to_string(),
         "a map key is not a string, integer, bool or unit variant"
+    );
+    assert_eq!(
+        Error::MapKey("1".into()).to_string(),
+        r#"two map keys render as the same name "1""#
     );
 }
 

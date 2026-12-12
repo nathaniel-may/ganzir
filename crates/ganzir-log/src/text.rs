@@ -177,14 +177,5 @@ pub(crate) fn is_scalar(value: &Value) -> bool {
 
 /// Writes `key` as a path segment.
 pub(crate) fn key_segment(out: &mut String, key: &Key) {
-    match key {
-        Key::Str(s) => scalar::segment(out, s),
-        Key::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
-        Key::Int(n) => {
-            let _ = write!(out, "{n}");
-        }
-        Key::UInt(n) => {
-            let _ = write!(out, "{n}");
-        }
-    }
+    scalar::segment(out, key.as_str());
 }
