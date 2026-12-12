@@ -2178,6 +2178,8 @@ pub(in crate::driver) proof fn lemma_step_sends<E: Ecosystem, M, P>(
         same_tracking(st, fin),
         flows_extended(st, fin) || st.flows == fin.flows,
         kernel_facts(st, fin) || st.flows == fin.flows,
+        same_routes(old, p1),
+        dispatched(p1, q.flows@[f]@[0], fin.reached@),
     ensures
         delivery_step(old, fin, s),
 {
@@ -2266,6 +2268,7 @@ pub(in crate::driver) proof fn lemma_step_sends<E: Ecosystem, M, P>(
     }
     assert(sends_tracked(old, fin, s, f));
     assert(confirmations_fresh(old, fin, s, f));
+    assert(selected(old, fin, f));
 }
 
 /// Intake before `advance`: what `advance` promises of the step from
@@ -2279,6 +2282,7 @@ pub(in crate::driver) proof fn lemma_intake_sends<E: Ecosystem, M, P>(
     requires
         outcomes_added(old, p0),
         same_tracking(old, p0),
+        same_routes(old, p0),
         delivery_step(p0, fin, s),
     ensures
         delivery_step(old, fin, s),
@@ -2286,7 +2290,7 @@ pub(in crate::driver) proof fn lemma_intake_sends<E: Ecosystem, M, P>(
     assert(cf(old) == cf(p0));
     let f = choose|f: int|
         #[trigger] took_from(p0, s, f) && kept_from(p0, fin, f) && sends_tracked(p0, fin, s, f)
-            && confirmations_fresh(p0, fin, s, f);
+            && confirmations_fresh(p0, fin, s, f) && selected(p0, fin, f);
     assert(kept_from(p0, fin, f));
     // `p0` is `old` with Outcomes after each flow.
     assert forall|i: int, k: int| 0 <= i < p0.flows@.len() && 0 <= k < p0.flows@[i]@.len() implies (k < old.flows@[i]@.len()
@@ -2365,6 +2369,7 @@ pub(in crate::driver) proof fn lemma_intake_sends<E: Ecosystem, M, P>(
     }
     assert(sends_tracked(old, fin, s, f));
     assert(confirmations_fresh(old, fin, s, f));
+    assert(selected(old, fin, f));
 }
 
 /// Putting a kernel Fact at the back of flow `flow` leaves `kernel_facts`.
@@ -2554,6 +2559,41 @@ pub open(in crate::driver) spec fn told<E: Ecosystem, M, P>(
     n: int,
 ) -> bool {
     (plugin.0 as int) < old.flows@.len() ==> facts_added(old, new, plugin) == facts_said(sent, n)
+}
+
+/// Recording what a delivery reached changes nothing else a step promises.
+pub(in crate::driver) proof fn lemma_reached_frame<E: Ecosystem, M, P>(
+    st: &Driver<E, M, P>,
+    a: &Driver<E, M, P>,
+    b: &Driver<E, M, P>,
+)
+    requires
+        b.flows == a.flows,
+        b.broadcasts == a.broadcasts,
+        b.answers == a.answers,
+        flows_extended(st, a) || st.flows == a.flows,
+        kernel_facts(st, a) || st.flows == a.flows,
+        same_tracking(st, a),
+    ensures
+        flows_extended(st, b) || st.flows == b.flows,
+        kernel_facts(st, b) || st.flows == b.flows,
+        same_tracking(st, b),
+{
+    if kernel_facts(st, a) {
+        assert forall|i: int, j: int| #[trigger] new_at(st, b, i, j) implies b.flows@[i]@[j].route == Route::Fact {
+            from: None,
+        } by {
+            assert(new_at(st, a, i, j));
+        }
+    }
+}
+
+/// The ghost record of a new driver's last delivery: none yet.
+pub(in crate::driver) fn nothing_reached() -> (r: Ghost<Seq<PluginId>>)
+    ensures
+        r@ == Seq::<PluginId>::empty(),
+{
+    Ghost(Seq::empty())
 }
 
 /// A filter of a sequence with one more element at its back.

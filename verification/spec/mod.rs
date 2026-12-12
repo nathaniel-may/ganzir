@@ -867,7 +867,19 @@ pub open(in crate::driver) spec fn delivery_step<E: Ecosystem, M, P>(
 ) -> bool {
     exists|f: int|
         #[trigger] took_from(old, s, f) && kept_from(old, new, f) && sends_tracked(old, new, s, f)
-            && confirmations_fresh(old, new, s, f)
+            && confirmations_fresh(old, new, s, f) && selected(old, new, f)
+}
+
+/// The delivery of the Envelope at the front of flow `f` in `old` picked,
+/// if it is a Request, exactly its provider in `old`'s routing table
+/// (`dispatched`): the table the step began with, and the Envelope as it
+/// was queued.
+pub open(in crate::driver) spec fn selected<E: Ecosystem, M, P>(
+    old: &Driver<E, M, P>,
+    new: &Driver<E, M, P>,
+    f: int,
+) -> bool {
+    old.flows@[f]@.len() > 0 ==> dispatched(old, old.flows@[f]@[0], new.reached@)
 }
 
 /// (C4) A whole step's effect on the tracking (`confirmation::tracking_step`),

@@ -65,10 +65,12 @@ The confirmation tracking's adversarial review found these. Each edit's own proo
 | `deliver` sends a Request to no plugin while it is part of a broadcast waiting to be confirmed | allowed by the spec (found by reading it) | rejected: `dispatched`, which names a Request's provider as its only target |
 | `deliver` counts a Request whose type has no provider as delivered to no plugin | verified | rejected: `dispatched`, which requires exactly one target; `deliver` stops the instance `Miswired::NoProvider` instead |
 | `advance` rewires a Request's type to another plugin, or clears the routing table, just before delivering it | verified | rejected: `same_routes`, which `start`, `step` and `advance` promise, keeping the table `Driver::new` was given (`routed_by`) |
+| `advance` swaps in another routing table only for the call to `deliver`, then restores it | verified | rejected: `selected`, through `delivery_step`, which checks the plugins `deliver` picked against the table the step began with |
+| `advance` hands `deliver` the dequeued Request re-routed as `Late`, so it picks no plugin | verified | rejected: `selected`, which checks the pick against the Envelope as it was queued |
 
 Still open: an `absorb` that skips enqueuing an answer (a Response, or a stop), or the automatic `Detached` answer to a Cancel, while it delivers a broadcast waiting to be confirmed verifies, since `entries_enqueued` does not list answers. An answer is enqueued only while its Request is in the right state, which `absorb`'s checks ensure, but the proof does not carry that from the checks to the enqueuing. That belongs with the terminal-answer tranche ([request-lifecycle](../docs/design-basis/product/request-lifecycle.md)).
 
-Also open: `dispatched` says which plugins `deliver` picks for a Request, not that each one is handed it. A `deliver` that picks the provider and then skips calling it still verifies. That belongs with the proof that every target receives a delivery, the Witness tranche above.
+Also open: `execute` is outside Verus (it cannot type `E::Hub`), so an `execute` that rewrites the routing table verifies; `obligations.toml` records that it is trusted to keep the table. `dispatched` says which plugins `deliver` picks for a Request, not that each one is handed it. A `deliver` that picks the provider and then skips calling it still verifies. That belongs with the proof that every target receives a delivery, the Witness tranche above.
 
 The full mutation job was skipped. Two manual halt mutations were checked:
 

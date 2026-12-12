@@ -939,4 +939,38 @@ proof fn admits_an_unchanged_routing_table<E: Ecosystem, M, P>(
 {
 }
 
+/// A step whose delivery of a queued Request picked no plugin, or another
+/// plugin than its provider, has not selected it (design-basis:fact-confirmation).
+proof fn rejects_a_step_that_picked_no_plugin_or_another<E: Ecosystem, M, P>(
+    old: &crate::driver::Driver<E, M, P>,
+    new: &crate::driver::Driver<E, M, P>,
+    f: int,
+)
+    requires
+        0 <= f < old.flows@.len(),
+        old.flows@[f]@.len() > 0,
+        provided(old, old.flows@[f]@[0], PluginId(1)),
+        new.reached@ == Seq::<PluginId>::empty() || new.reached@ == seq![PluginId(2)],
+    ensures
+        !super::selected(old, new, f),
+{
+    assert(seq![PluginId(2)][0] == PluginId(2));
+}
+
+/// One whose delivery picked the provider has, and so does any step whose
+/// flow was empty when it began, or that took a Fact.
+proof fn admits_a_step_that_picked_the_provider<E: Ecosystem, M, P>(
+    old: &crate::driver::Driver<E, M, P>,
+    new: &crate::driver::Driver<E, M, P>,
+    f: int,
+)
+    requires
+        0 <= f < old.flows@.len(),
+        old.flows@[f]@.len() > 0 ==> provided(old, old.flows@[f]@[0], PluginId(1)) || old.flows@[f]@[0].route is Fact,
+        old.flows@[f]@.len() > 0 && old.flows@[f]@[0].route is Request ==> new.reached@ == seq![PluginId(1)],
+    ensures
+        super::selected(old, new, f),
+{
+}
+
 } // verus!

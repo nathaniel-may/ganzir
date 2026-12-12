@@ -152,7 +152,7 @@ file = "crates/ganzir/src/driver.rs"
 kind = "external"
 item = "execute"
 class = "B"
-assumes = "execute is outside Verus because it cannot type E::Hub. execute_commands borrows only plugins and commanding. A scheduler halt can move an active phase to Exited with Halted even with work outstanding, and this transition requires S::EXPLORES. That path calls the verified exit_with, so its exited postcondition holds"
+assumes = "execute is outside Verus because it cannot type E::Hub. execute_commands borrows only plugins and commanding. A scheduler halt can move an active phase to Exited with Halted even with work outstanding, and this transition requires S::EXPLORES. That path calls the verified exit_with, so its exited postcondition holds. Its body touches only plugins and commanding besides that call, so the routing table Preflight built is unchanged (same_routes holds across execute by this assumption, not by proof)"
 
 [[trusted]]
 file = "crates/ganzir/src/driver.rs"
@@ -255,6 +255,20 @@ kind = "cfg(not(verus_only))"
 item = "deliver_to:debug_assert!"
 class = "cfg"
 assumes = "Verus checks deliver_to without its debug-only panic on a plugin with no label; a panic cannot make a postcondition true"
+
+[[trusted]]
+file = "crates/ganzir/src/driver.rs"
+kind = "cfg(verus_only)"
+item = "reached: Ghost<Seq<PluginId>>,"
+class = "cfg"
+assumes = "a zero-sized ghost field Verus sees and normal builds lack: the plugins the last delivery picked, which only proof code writes and only the step contract reads (verification::selected)"
+
+[[trusted]]
+file = "crates/ganzir/src/driver.rs"
+kind = "cfg(verus_only)"
+item = "reached: verification::nothing_reached()"
+class = "cfg"
+assumes = "Driver::new initializes the ghost field above with the empty record; normal builds have no field to initialize"
 
 # ---- termination ------------------------------------------------------------
 

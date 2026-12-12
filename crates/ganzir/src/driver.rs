@@ -478,6 +478,10 @@ pub struct Driver<E: Ecosystem, M, P> {
     next_seq: u64,
     next_request: u64,
     _e: EcoMarker<E>,
+    /// The plugins the last successful `deliver` picked, for the proof
+    /// alone: a step's contract names them (`verification::selected`).
+    #[cfg(verus_only)]
+    reached: Ghost<Seq<PluginId>>,
 }
 
 /// Ties `Driver` to its Ecosystem without owning one. Verus has no function
@@ -544,6 +548,8 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
             next_seq: 0,
             next_request: 0,
             _e: PhantomData,
+            #[cfg(verus_only)]
+            reached: verification::nothing_reached(),
         }
     }
 
@@ -789,6 +795,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
             quantum > 0,
         ensures
             verification::advanced(old(self), final(self), now, deadline, &r, verification::scheduler_explores::<S>()),
+            #[verifier::proof_note("design-basis:fact-confirmation: Messages are routed by the table Preflight built, unchanged")]
             verification::same_routes(old(self), final(self)),
             #[verifier::proof_note("design-basis:holds-gate-phases: Starting ends only once no Hold, queued Message or pending Command remains, or by exiting")]
             verification::starting_gate(old(self), final(self), &r),
@@ -850,9 +857,15 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
         proof_decl! {
             let ghost f: int = choose|f: int| verification::popped_at(&q, &p1, f) && q.flows@[f]@[0] == env;
         }
-        if let Err(reason) = self.deliver(&env, witness, scheduler) {
-            return self.exit_with(reason);
-        }
+        // The plugins it reached are for the proof alone.
+        #[cfg_attr(
+            not(verus_only),
+            expect(unused_variables, reason = "read only by the Verus proof")
+        )]
+        let reached = match self.deliver(&env, witness, scheduler) {
+            Ok(reached) => reached,
+            Err(reason) => return self.exit_with(reason),
+        };
         #[cfg(verus_only)]
         proof_decl! {
             let ghost mid: Self = *self;
@@ -888,6 +901,9 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
         #[cfg(verus_only)]
         proof! {
             verification::lemma_confirms_kept(old(self), &settled, self, seq);
+            let ghost kept: Self = *self;
+            self.reached = Ghost(reached@);
+            verification::lemma_reached_frame(&settled, &kept, self);
             verification::lemma_step_sends(old(self), &q, &p1, &mid, &settled, self, seq, f);
         }
         Progress::Delivered { seq }
