@@ -381,6 +381,7 @@ def required_owner_block(manifest):
         ".github/CODEOWNERS", ".github/workflows/ci.yml", "Cargo.toml", "Cargo.lock",
         "rust-toolchain.toml", "crates/ganzir/Cargo.toml", "crates/ganzir/src/lib.rs",
         "crates/ganzir-sim/Cargo.toml", "crates/ganzir-sim/tests/confirmation.rs",
+        "crates/ganzir/build.rs", "crates/ganzir-sim/build.rs", "scripts/check-design-basis.py",
         "crates/ganzir/src/driver/tests.rs", "CHANGELOG.md",
         "docs/design-basis/product/fact-confirmation.md",
         "docs/design-basis/architecture/kernel-verification.md",
@@ -388,7 +389,8 @@ def required_owner_block(manifest):
     if any(not re.fullmatch(r"[A-Za-z0-9_./-]+", path) or ".." in path.split("/")
            or path.startswith("/") for path in files):
         raise ValueError("inventory path must be a literal repository-relative path")
-    return ["# Required proof review rules", f"/verification/ {owner}",
+    return ["# Required proof review rules", f"/.cargo/ {owner}",
+            f"/.github/workflows/ {owner}", f"/.github/actions/ {owner}", f"/verification/ {owner}",
             "/verification/proof/mod.rs",
             *(f"/{path} {owner}" for path in sorted(files))]
 

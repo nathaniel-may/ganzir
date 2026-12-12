@@ -6,7 +6,7 @@ evidence:
   - claim: confirmed-after-everything-sent
     tier: test
     at: crates/ganzir-sim/tests/confirmation.rs::the_confirmation_follows_every_handler_and_everything_they_sent
-    asserts: "Under every seed the confirmation is delivered after the Fact, every handler of it, and every Message they sent, a Request counting once its provider has handled it."
+    asserts: "Under each tested seed the confirmation is delivered after the Fact, every handler of it, and every Message they sent, a Request counting once its provider has handled it."
   - claim: one-level
     tier: test
     at: crates/ganzir-sim/tests/confirmation.rs::only_what_the_handlers_sent_is_waited_for_not_what_it_causes
@@ -37,8 +37,8 @@ evidence:
     asserts: "Declaring ShutdownRequested as a confirmation fails Preflight with KernelConfirmation."
   - claim: proved
     tier: ci
-    at: verification/spec/confirmation.rs::settles
-    asserts: "Verus proves that a tracked Message leaves the tracking only when it is delivered, that a confirmation is enqueued exactly when the last one is, once, and that an exit clears the tracking."
+    at: verification/spec/entry_points.rs::settle_from_advance
+    asserts: "From coherent tracking, settlement for the supplied sequence removes it from the wait sets. For each Fact whose last wait is removed and whose sender has a flow, the call appends exactly one confirmation there with its recorded value and Fact sequence."
 ---
 
 # A confirmed Fact tells its sender when it has been handled
@@ -92,7 +92,7 @@ Can a plugin observe its confirmation before the confirmed Fact and every Messag
 
 ## Evidence
 
-- **Confirmed after everything sent** (test). Under every seed the confirmation is delivered after the Fact, every handler of it, and every Message they sent, a Request counting once its provider has handled it. [Source](../../../crates/ganzir-sim/tests/confirmation.rs)
+- **Confirmed after everything sent** (test). Under each tested seed the confirmation is delivered after the Fact, every handler of it, and every Message they sent, a Request counting once its provider has handled it. [Source](../../../crates/ganzir-sim/tests/confirmation.rs)
 - **One level** (test). A Message caused by an answer is not waited for. [Source](../../../crates/ganzir-sim/tests/confirmation.rs)
 - **Only its sender** (test). Another plugin that handles the confirmation's type never sees it. [Source](../../../crates/ganzir-sim/tests/confirmation.rs)
 - **Unhandled Fact** (test). A confirmed Fact with no handler is confirmed right after it is delivered. [Source](../../../crates/ganzir-sim/tests/confirmation.rs)
@@ -100,4 +100,4 @@ Can a plugin observe its confirmation before the confirmed Fact and every Messag
 - **Declared** (test). A declared confirmation with no handler fails Preflight with UnhandledConfirmation. [Source](../../../crates/ganzir-sim/tests/confirmation.rs)
 - **Undeclared** (test). Naming an undeclared confirmation exits Miswired with UndeclaredConfirmation. [Source](../../../crates/ganzir-sim/tests/confirmation.rs)
 - **Kernel Fact** (test). Declaring ShutdownRequested as a confirmation fails Preflight with KernelConfirmation. [Source](../../../crates/ganzir-sim/tests/confirmation.rs)
-- **Proved** (ci). Verus proves that a tracked Message leaves the tracking only when it is delivered, that a confirmation is enqueued exactly when the last one is, once, and that an exit clears the tracking. [Source](../../../verification/spec/confirmation.rs)
+- **Proved** (ci). From coherent tracking, settlement for the supplied sequence removes it from the wait sets. For each Fact whose last wait is removed and whose sender has a flow, the call appends exactly one confirmation there with its recorded value and Fact sequence. [Source](../../../verification/spec/entry_points.rs)

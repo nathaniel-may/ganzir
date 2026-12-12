@@ -1,5 +1,8 @@
 # Owner approval covers kernel assumptions, consumer claims and their checks.
 # Required proof review rules
+/.cargo/ @nathaniel-may
+/.github/workflows/ @nathaniel-may
+/.github/actions/ @nathaniel-may
 /verification/ @nathaniel-may
 /verification/proof/mod.rs
 /.github/CODEOWNERS @nathaniel-may
@@ -8,8 +11,10 @@
 /Cargo.lock @nathaniel-may
 /Cargo.toml @nathaniel-may
 /crates/ganzir-sim/Cargo.toml @nathaniel-may
+/crates/ganzir-sim/build.rs @nathaniel-may
 /crates/ganzir-sim/tests/confirmation.rs @nathaniel-may
 /crates/ganzir/Cargo.toml @nathaniel-may
+/crates/ganzir/build.rs @nathaniel-may
 /crates/ganzir/src/adapter.rs @nathaniel-may
 /crates/ganzir/src/app.rs @nathaniel-may
 /crates/ganzir/src/cancel.rs @nathaniel-may
@@ -26,6 +31,7 @@
 /docs/design-basis/architecture/kernel-verification.md @nathaniel-may
 /docs/design-basis/product/fact-confirmation.md @nathaniel-may
 /rust-toolchain.toml @nathaniel-may
+/scripts/check-design-basis.py @nathaniel-may
 /verification/driver.rs @nathaniel-may
 /verification/spec/assumptions.rs @nathaniel-may
 /verification/spec/mod.rs @nathaniel-may
