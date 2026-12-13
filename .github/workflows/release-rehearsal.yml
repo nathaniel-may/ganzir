@@ -69,13 +69,7 @@ jobs:
           tool: cargo-semver-checks@0.52.0
           fallback: none
 
-      # The rehearsal scans the candidate for private names. The patterns are
-      # the repository secret GANZIR_PRIVATE_PATTERNS, one regular expression
-      # per line; without it the rehearsal fails rather than skip the scan.
-      # The script reads the variable once at start-up and removes it from its
-      # environment before running anything, so no build script, test or other
-      # command it runs on the candidate inherits the patterns.
-      - name: Rehearse the release
-        env:
-          GANZIR_PRIVATE_PATTERNS: ${{ secrets.GANZIR_PRIVATE_PATTERNS }}
-        run: python3 -I scripts/rehearse-release.py
+      # This job runs the candidate's own code, so it gets no secrets. The
+      # private-name scan runs in release-private-names.yml instead, from the
+      # trusted side, reading the candidate's files as data.
+      - run: python3 -I scripts/rehearse-release.py --skip-private-names

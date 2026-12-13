@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""Scan a checkout's tracked files for private names, reading them as data.
+
+The Private names workflow runs this script from the trusted side (the base
+branch, or `main` itself) against a pull request's checkout, so nothing the
+pull request changed runs while the patterns are in reach. The patterns are
+`--private-pattern` values plus each line of `GANZIR_PRIVATE_PATTERNS`, which
+the script removes from its environment before running Git. It reports which
+paths match, never the pattern or the matching text.
+
+    python3 -I scripts/scan-private-names.py <checkout>
+"""
+
+import argparse
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+VARIABLE = "GANZIR_PRIVATE_PATTERNS"
+
+
+def read_patterns(given, environ):
+    """`given` plus each non-blank line of the variable, which is removed from `environ`."""
+    lines = list(given) + environ.pop(VARIABLE, "").splitlines()
+    return [re.compile(line) for line in lines if line.strip()]
+
+
+def tracked_files(tree):
+    """The checkout's tracked paths, from Git's index: Git runs, nothing in the tree does."""
+    result = subprocess.run(
+        ["git", "-C", str(tree), "ls-files", "-z"], capture_output=True, text=True, check=True,
+    )
+    return sorted(name for name in result.stdout.split("\0") if name)
+
+
+def scan(tree, names, patterns):
+    """The tracked paths whose name or contents match a pattern.
+
+    A symbolic link is scanned as its target text and never followed, so a
+    link cannot point the scan at a file outside the checkout.
+    """
+    matches = []
+    for name in names:
+        path = tree / name
+        if any(pattern.search(name) for pattern in patterns):
+            matches.append(f"{name}: its path matches a private-name pattern")
+            continue
+        if path.is_symlink():
+            text = os.readlink(path)
+        elif path.is_file():
+            text = path.read_bytes().decode("utf-8", errors="surrogateescape")
+        else:
+            continue
+        if any(pattern.search(text) for pattern in patterns):
+            matches.append(f"{name}: matches a private-name pattern")
+    return matches
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("tree", type=Path, help="the checkout to scan")
+    parser.add_argument("--private-pattern", action="append", default=[], metavar="REGEX")
+    args = parser.parse_args()
+    try:
+        patterns = read_patterns(args.private_pattern, os.environ)
+    except re.error as error:
+        parser.error(f"invalid private-name regex ({error.msg})")
+    if not patterns:
+        parser.error(f"no private-name patterns given: set {VARIABLE} or pass --private-pattern")
+    names = tracked_files(args.tree)
+    matches = scan(args.tree, names, patterns)
+    for match in matches:
+        print(match, file=sys.stderr)
+    if matches:
+        return 1
+    print(f"{len(names)} tracked files passed the scan with {len(patterns)} private-name patterns.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

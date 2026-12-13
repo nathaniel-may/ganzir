@@ -40,5 +40,16 @@ class PrivatePatterns(unittest.TestCase):
             )
 
 
+    def test_the_skip_flag_skips_the_scan_without_patterns(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            rehearsal = rehearse.Rehearsal(Path(scratch), [], crates_io=False, skip_private_names=True)
+            rehearsal.private_names()
+            self.assertIn("Skipped", rehearsal.lines[-1])
+        with tempfile.TemporaryDirectory() as scratch:
+            without = rehearse.Rehearsal(Path(scratch), [], crates_io=False)
+            with self.assertRaisesRegex(rehearse.CheckFailed, "no private-name patterns"):
+                without.private_names()
+
+
 if __name__ == "__main__":
     unittest.main()

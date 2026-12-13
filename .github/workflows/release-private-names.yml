@@ -1,0 +1,44 @@
+# Private names: scans each pull request's tracked files, and each push to
+# `main`, for the private-name patterns in the repository secret
+# GANZIR_PRIVATE_PATTERNS (one regular expression per line). Tag release
+# requires this check on the release commit.
+#
+# The secret must never reach code the pull request controls. On
+# `pull_request_target`, GitHub runs this workflow as it is on the base branch,
+# and the job runs the base branch's scanner; the pull request's head is
+# checked out only as files to read. Nothing in that checkout runs. Release
+# rehearsal (release-rehearsal.yml) builds and tests the candidate in a job
+# without secrets, and skips its own scan.
+name: Private names
+
+on:
+  pull_request_target:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    name: Private names
+    runs-on: ubuntu-latest
+    steps:
+      # The scanner: the base branch for a pull request, the pushed commit for main.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          path: trusted
+          persist-credentials: false
+
+      # The candidate, as data only.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: candidate
+          persist-credentials: false
+
+      - name: Scan the candidate
+        env:
+          GANZIR_PRIVATE_PATTERNS: ${{ secrets.GANZIR_PRIVATE_PATTERNS }}
+        run: python3 -I trusted/scripts/scan-private-names.py candidate

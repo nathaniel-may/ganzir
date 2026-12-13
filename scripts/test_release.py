@@ -1,5 +1,6 @@
 """Unit tests for scripts/release.py. Run: python3 -I -m unittest discover -s scripts -p 'test_*.py'."""
 
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -228,39 +229,52 @@ class Semver(unittest.TestCase):
 
 
 class ConfiguredChecks(unittest.TestCase):
+    RULES = [
+        {"type": "pull_request", "parameters": {}},
+        {"type": "required_status_checks", "parameters": {"required_status_checks": [
+            {"context": "Quality gate", "integration_id": 15368},
+            {"context": "External CI"},
+            {"context": "Anyone", "integration_id": -1},
+        ]}},
+    ]
+
+    def gh(self, pages, returncode=0):
+        """Stand in for `gh api --paginate --slurp`, which prints a JSON array of pages."""
+        calls = []
+
+        def run(command, **kwargs):
+            calls.append(command)
+            return release.subprocess.CompletedProcess(command, returncode, json.dumps(pages), "HTTP 403")
+
+        return calls, mock.patch.object(release.subprocess, "run", run)
+
     def test_a_ruleset_only_branch(self):
-        rules = [
-            {"type": "pull_request", "parameters": {}},
-            {"type": "required_status_checks", "parameters": {"required_status_checks": [
-                {"context": "Quality gate", "integration_id": 15368},
-                {"context": "External CI"},
-                {"context": "Anyone", "integration_id": -1},
-            ]}},
-        ]
-        paths = []
-
-        def gh_json(path):
-            paths.append(path)
-            return rules
-
-        with mock.patch.object(release, "gh_json", gh_json):
+        calls, patch = self.gh([self.RULES])
+        with patch:
             required = release.configured_checks("owner/repo", "main")
-        self.assertEqual(paths, ["repos/owner/repo/rules/branches/main"])
+        self.assertEqual(calls, [["gh", "api", "--paginate", "--slurp", "repos/owner/repo/rules/branches/main?per_page=100"]])
         self.assertEqual(required, {
             release.Required("Quality gate", 15368),
             release.Required("External CI", None),
             release.Required("Anyone", None),
         })
 
+    def test_a_required_check_on_the_second_page(self):
+        second = [{"type": "required_status_checks", "parameters": {"required_status_checks": [
+            {"context": "Late check", "integration_id": 7},
+        ]}}]
+        _, patch = self.gh([[{"type": "deletion", "parameters": {}}] * 100, second])
+        with patch:
+            self.assertEqual(release.configured_checks("owner/repo", "main"), {release.Required("Late check", 7)})
+
     def test_a_branch_without_rules(self):
-        with mock.patch.object(release, "gh_json", lambda path: []):
+        _, patch = self.gh([[]])
+        with patch:
             self.assertEqual(release.configured_checks("owner/repo", "main"), set())
 
     def test_a_failed_rules_read_fails(self):
-        def gh_json(path):
-            raise Refused("`gh api` failed: HTTP 403")
-
-        with mock.patch.object(release, "gh_json", gh_json), self.assertRaises(Refused):
+        _, patch = self.gh([], returncode=1)
+        with patch, self.assertRaisesRegex(Refused, "HTTP 403"):
             release.configured_checks("owner/repo", "main")
 
 

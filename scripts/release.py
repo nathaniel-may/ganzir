@@ -753,6 +753,14 @@ def gh_json(path):
     return json.loads(result.stdout)
 
 
+def gh_list(path):
+    """Every item of a paged GitHub list endpoint, following each page. A failed read raises."""
+    result = subprocess.run(["gh", "api", "--paginate", "--slurp", path], capture_output=True, text=True)
+    if result.returncode:
+        raise Refused(f"`gh api --paginate {path}` failed: {result.stderr.strip()}")
+    return [item for page in json.loads(result.stdout) for item in page]
+
+
 def app_or_any(app_id):
     # A ruleset writes no integration_id (or -1) for "any App".
     return None if app_id in (None, -1) else app_id
@@ -766,7 +774,7 @@ def configured_checks(repo, branch):
     `--require` list is the floor whatever the rules say.
     """
     required = set()
-    for rule in gh_json(f"repos/{repo}/rules/branches/{branch}"):
+    for rule in gh_list(f"repos/{repo}/rules/branches/{branch}?per_page=100"):
         if rule.get("type") == "required_status_checks":
             for check in rule.get("parameters", {}).get("required_status_checks", []):
                 required.add(Required(check["context"], app_or_any(check.get("integration_id"))))

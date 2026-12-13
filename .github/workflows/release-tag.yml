@@ -67,7 +67,7 @@ jobs:
         run: >-
           python3 -I scripts/release.py required-checks --repo "$GITHUB_REPOSITORY"
           --require "Quality gate" --require Verus --require MSRV --require "Public API" --require Semver
-          --require "Release rehearsal" --exclude "Plan tag" --exclude "Tag release"
+          --require "Release rehearsal" --require "Private names" --exclude "Plan tag" --exclude "Tag release"
           --output "$RUNNER_TEMP/required-checks.json"
 
       - name: Wait for the required checks
@@ -91,10 +91,15 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           APP_SLUG: ${{ steps.app.outputs.app-slug }}
+        # A re-run of only this job reuses the plan, so the tag may already be
+        # here from the first attempt; it is then on this commit, and the push
+        # of an identical tag is a no-op.
         run: |
-          user_id=$(gh api "/users/${APP_SLUG}[bot]" --jq .id)
-          git -c user.name="${APP_SLUG}[bot]" -c user.email="${user_id}+${APP_SLUG}[bot]@users.noreply.github.com" \
-            tag -a "$TAG" -m "Ganzir $TAG" "$GITHUB_SHA"
+          if ! git rev-parse --quiet --verify "refs/tags/$TAG" >/dev/null; then
+            user_id=$(gh api "/users/${APP_SLUG}[bot]" --jq .id)
+            git -c user.name="${APP_SLUG}[bot]" -c user.email="${user_id}+${APP_SLUG}[bot]@users.noreply.github.com" \
+              tag -a "$TAG" -m "Ganzir $TAG" "$GITHUB_SHA"
+          fi
           git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "refs/tags/$TAG"
 
       - name: Publish the GitHub Release

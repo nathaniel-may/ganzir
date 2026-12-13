@@ -345,9 +345,10 @@ def ganzir_dependency(spec, crates_io):
 
 
 class Rehearsal:
-    def __init__(self, scratch, patterns, crates_io=False):
+    def __init__(self, scratch, patterns, crates_io=False, skip_private_names=False):
         self.scratch = scratch
         self.patterns = patterns
+        self.skip_private_names = skip_private_names
         self.crates_io = crates_io
         self.candidate = None
         self.dev_only = set()
@@ -620,6 +621,11 @@ class Rehearsal:
         self.record("Archive licenses and normalized dependency tables checked. The packaged kernel builds with `verus`.")
 
     def private_names(self):
+        if self.skip_private_names:
+            # CI keeps the patterns from candidate code: the Private names workflow
+            # (release-private-names.yml) scans the candidate's files as data.
+            self.record("Skipped: `--skip-private-names`; scripts/scan-private-names.py scans the candidate.")
+            return
         require(self.patterns, "no private-name patterns given")
         if self.crates_io:
             trees = {
@@ -911,6 +917,10 @@ def main():
     if sys.version_info < (3, 11, 4):
         parser.error("Python 3.11.4 or newer is required")
     parser.add_argument("--private-pattern", action="append", default=[], metavar="REGEX")
+    parser.add_argument(
+        "--skip-private-names", action="store_true",
+        help="skip step 10's scan, which CI runs separately with scripts/scan-private-names.py",
+    )
     parser.add_argument("--from", dest="start", type=int, choices=range(1, len(STEPS) + 1), default=1)
     parser.add_argument(
         "--crates-io", action="store_true",
@@ -927,7 +937,8 @@ def main():
     if temporary_base.is_relative_to(ROOT):
         temporary_base = ROOT.parent
     with tempfile.TemporaryDirectory(prefix="ganzir-release-", dir=temporary_base) as scratch:
-        return Rehearsal(Path(scratch).resolve(), compiled, args.crates_io).rehearse(args.start)
+        rehearsal = Rehearsal(Path(scratch).resolve(), compiled, args.crates_io, args.skip_private_names)
+        return rehearsal.rehearse(args.start)
 
 
 if __name__ == "__main__":
