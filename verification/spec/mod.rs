@@ -307,13 +307,15 @@ pub open(in crate::driver) spec fn holds_inv<E: Ecosystem, M, P>(d: &Driver<E, M
 }
 
 /// What every public method keeps (`lifecycle::inv`), with the tracking of
-/// unconfirmed broadcasts coherent (`cf_ok`) and cleared once exited.
+/// unconfirmed broadcasts coherent (`cf_ok`) and cleared once exited, and
+/// every queued Request carrying its provider (`requests_routed`).
 pub open(in crate::driver) spec fn inv<E: Ecosystem, M, P>(d: &Driver<E, M, P>) -> bool {
     &&& vstd::std_specs::btree::btree_map_inv(&d.holds)
     &&& d.flows@.len() == d.decls@.len() + 1
     &&& lifecycle::inv(lc(d))
     &&& cf_ok(d)
     &&& d.phase == Phase::Exited ==> confirmation::cleared(cf(d))
+    &&& requests_routed(d)
 }
 
 /// The tracking of broadcasts sent with `send_then`, as the Confirmation
@@ -408,7 +410,7 @@ pub open spec fn fact_sent<M>() -> spec_fn(Sent<M>) -> bool {
 }
 
 /// An Envelope carrying a Fact from `plugin`.
-pub open spec fn fact_from<M>(plugin: PluginId) -> spec_fn(Envelope<M>) -> bool {
+pub open(crate) spec fn fact_from<M>(plugin: PluginId) -> spec_fn(Envelope<M>) -> bool {
     |e: Envelope<M>| e.route == Route::Fact { from: Some(plugin) }
 }
 
@@ -448,7 +450,7 @@ pub open(in crate::driver) spec fn facts_said<M>(sent: Seq<Sent<M>>, k: int) -> 
 }
 
 /// An Envelope's Message.
-pub open spec fn msg_of<M>() -> spec_fn(Envelope<M>) -> M {
+pub open(crate) spec fn msg_of<M>() -> spec_fn(Envelope<M>) -> M {
     |e: Envelope<M>| e.msg
 }
 
@@ -475,15 +477,59 @@ pub open(in crate::driver) spec fn allocated_once<E:Ecosystem,M,P>(old:&Driver<E
     new.next_seq as int == (old.next_seq as int + 1) % 0x1_0000_0000_0000_0000
 }
 
-/// A lookup at this concrete index returns the value stored at that key, or the missing-provider error.
-pub open(in crate::driver) spec fn provider_result<E: Ecosystem, M, P>(
-    d: &Driver<E, M, P>, key: usize, r: &Result<PluginId, Miswired>,
-) -> bool {
-    vstd::std_specs::btree::btree_map_inv(&d.routes.requests) ==> if d.routes.requests@.contains_key(key) {
-        *r == Ok::<PluginId, Miswired>(d.routes.requests@[key])
+/// The provider on `sender`'s validated route for the Request with message
+/// index `index`: `None` when `sender` did not declare that Request
+/// (design-basis:request-lifecycle).
+pub open(crate) spec fn route(routes: &crate::preflight::Routes, sender: PluginId, index: usize) -> Option<PluginId> {
+    if (sender.0 as int) < routes.requests@.len()
+        && (index as int) < routes.requests@[sender.0 as int]@.len() {
+        routes.requests@[sender.0 as int]@[index as int]
     } else {
-        r matches Err(Miswired::NoProvider { .. })
+        None
     }
+}
+
+/// Delivery hands a Request Envelope `env` to the provider stored with it,
+/// and to no other plugin: `targets` is exactly that provider
+/// (design-basis:request-lifecycle).
+pub open(crate) spec fn request_target<M>(env: &Envelope<M>, targets: Seq<PluginId>) -> bool {
+    match env.provider {
+        Some(p) => targets == seq![p],
+        None => targets == Seq::<PluginId>::empty(),
+    }
+}
+
+/// Delivery may hand Envelope `env` to `target`: a Request only to the
+/// provider stored with it (design-basis:request-lifecycle). Every other
+/// route says nothing here.
+pub open(crate) spec fn addressed<M>(env: Envelope<M>, target: PluginId) -> bool {
+    env.route is Request ==> env.provider == Some(target)
+}
+
+/// An Envelope that is a Request carries a provider.
+pub open(crate) spec fn routed<M>(e: Envelope<M>) -> bool {
+    e.route is Request ==> e.provider is Some
+}
+
+/// Every Request waiting on `d`'s queue carries the provider it is
+/// delivered to (design-basis:request-lifecycle, design-basis:one-queue).
+pub open(in crate::driver) spec fn requests_routed<E: Ecosystem, M, P>(d: &Driver<E, M, P>) -> bool {
+    forall|f: int, i: int|
+        0 <= f < d.flows@.len() && 0 <= i < d.flows@[f]@.len() ==> routed(#[trigger] d.flows@[f]@[i])
+}
+
+/// A call that keeps every queued Request carrying its provider.
+pub open(in crate::driver) spec fn keeps_routed<E: Ecosystem, M, P>(old: &Driver<E, M, P>, new: &Driver<E, M, P>) -> bool {
+    requests_routed(old) ==> requests_routed(new)
+}
+
+/// Every Request among `sent` from `sender` has a validated route: one the
+/// sender declared.
+pub open(in crate::driver) spec fn requests_declared<M>(
+    routes: &crate::preflight::Routes, sender: PluginId, sent: Seq<Sent<M>>,
+) -> bool {
+    forall|j: int| 0 <= j < sent.len() ==> (#[trigger] sent[j] matches Sent::Request { index, .. }
+        ==> route(routes, sender, index) is Some)
 }
 
 /// Every wait added to an already tracked cause during this call names an appended Envelope.
@@ -501,7 +547,7 @@ pub open spec fn ask_sent<M>() -> spec_fn(Sent<M>) -> bool {
 }
 
 /// An Envelope carrying a Request or a Cancel from `plugin`.
-pub open spec fn ask_from<M>(plugin: PluginId) -> spec_fn(Envelope<M>) -> bool {
+pub open(crate) spec fn ask_from<M>(plugin: PluginId) -> spec_fn(Envelope<M>) -> bool {
     |e: Envelope<M>|
         match e.route {
             Route::Request { from, .. } => from == plugin,
@@ -510,39 +556,41 @@ pub open spec fn ask_from<M>(plugin: PluginId) -> spec_fn(Envelope<M>) -> bool {
         }
 }
 
-/// The route and Message of the Envelope that a Request or Cancel entry
-/// of `plugin`'s outbox enqueues: the Request as sent, or the `Cancel` of
-/// the Request it withdraws.
-pub open(in crate::driver) spec fn ask_of<M>(plugin: PluginId) -> spec_fn(Sent<M>) -> (Route, M) {
+/// The route, Message and provider of the Envelope that a Request or
+/// Cancel entry of `plugin`'s outbox enqueues: the Request as sent, with the
+/// provider of `plugin`'s validated route for it in `routes`, or the
+/// `Cancel` of the Request it withdraws, with none.
+pub open(in crate::driver) spec fn ask_of<M>(plugin: PluginId, routes: crate::preflight::Routes) -> spec_fn(Sent<M>) -> (Route, M, Option<PluginId>) {
     |x: Sent<M>|
         match x {
-            Sent::Request { id, msg } => (Route::Request { from: plugin, id }, msg),
+            Sent::Request { id, index, msg } => (Route::Request { from: plugin, id }, msg, route(&routes, plugin, index)),
             Sent::Cancel { id, index, .. } => (
                 Route::Cancel { from: plugin, id },
                 injected::<M, Cancel>(Cancel { request: index }),
+                None,
             ),
             _ => arbitrary(),
         }
 }
 
-/// An Envelope's route and Message.
-pub open spec fn shape<M>() -> spec_fn(Envelope<M>) -> (Route, M) {
-    |e: Envelope<M>| (e.route, e.msg)
+/// An Envelope's route, Message and provider.
+pub open(crate) spec fn shape<M>() -> spec_fn(Envelope<M>) -> (Route, M, Option<PluginId>) {
+    |e: Envelope<M>| (e.route, e.msg, e.provider)
 }
 
-/// The routes and Messages that the Requests and Cancels among the first
-/// `k` entries of `plugin`'s outbox `sent` enqueue, in order.
-pub open(in crate::driver) spec fn asks_sent<M>(plugin: PluginId, sent: Seq<Sent<M>>, k: int) -> Seq<(Route, M)> {
-    sent.subrange(0, k).filter(ask_sent()).map_values(ask_of(plugin))
+/// The routes, Messages and providers that the Requests and Cancels among
+/// the first `k` entries of `plugin`'s outbox `sent` enqueue, in order.
+pub open(in crate::driver) spec fn asks_sent<M>(plugin: PluginId, routes: crate::preflight::Routes, sent: Seq<Sent<M>>, k: int) -> Seq<(Route, M, Option<PluginId>)> {
+    sent.subrange(0, k).filter(ask_sent()).map_values(ask_of(plugin, routes))
 }
 
-/// The routes and Messages of the Requests and Cancels from `plugin`
-/// added to its flow since `old`, in order.
+/// The routes, Messages and providers of the Requests and Cancels from
+/// `plugin` added to its flow since `old`, in order.
 pub open(in crate::driver) spec fn asks_added<E: Ecosystem, M, P>(
     old: &Driver<E, M, P>,
     new: &Driver<E, M, P>,
     plugin: PluginId,
-) -> Seq<(Route, M)> {
+) -> Seq<(Route, M, Option<PluginId>)> {
     new.flows@[plugin.0 as int]@.subrange(
         old.flows@[plugin.0 as int]@.len() as int,
         new.flows@[plugin.0 as int]@.len() as int,
@@ -553,7 +601,8 @@ pub open(in crate::driver) spec fn asks_added<E: Ecosystem, M, P>(
 /// flow: the Facts from `plugin` added to it carry the Messages of the
 /// Facts `sent` has, in order, plain or sent with `send_then`, and the
 /// Requests and Cancels from `plugin` added to it are those `sent` has, in
-/// order, each with its own route, id and Message. With
+/// order, each with its own route, id and Message, and each Request with
+/// the provider of `plugin`'s validated route for it in `old`'s table. With
 /// `tracked_by`, a delivery of a broadcast waiting to be confirmed tracks
 /// each of them. Answers, and the automatic `Detached` answer to a
 /// Cancel, are not covered: that they are enqueued is not proved yet
@@ -566,7 +615,7 @@ pub open(in crate::driver) spec fn entries_enqueued<E: Ecosystem, M, P>(
 ) -> bool {
     (plugin.0 as int) < old.flows@.len() ==> {
         &&& facts_added(old, new, plugin) == facts_said(sent, sent.len() as int)
-        &&& asks_added(old, new, plugin) == asks_sent(plugin, sent, sent.len() as int)
+        &&& asks_added(old, new, plugin) == asks_sent(plugin, old.routes, sent, sent.len() as int)
     }
 }
 
@@ -675,6 +724,7 @@ pub open(in crate::driver) spec fn confirms<E: Ecosystem, M, P>(
         cf(new),
         of,
     ) && old.broadcasts@[of].to == to && e.msg == old.broadcasts@[of].then && e.cause == Some(s)
+        && e.provider is None
 }
 
 /// (C3) `settle`, after the delivery of `s`: the tracking settles
@@ -731,6 +781,7 @@ pub open(in crate::driver) spec fn confirms_delivered<E: Ecosystem, M, P>(
                 cause: Some(s),
                 route: Route::Confirmation { to: old.broadcasts@[b].to, of: b },
                 msg: old.broadcasts@[b].then,
+                provider: None,
             })
 }
 
@@ -923,6 +974,7 @@ pub open(in crate::driver) spec fn shutdown_enqueued<E: Ecosystem, M, P>(
         cause: None,
         route: Route::Fact { from: None },
         msg: injected::<M, ShutdownRequested>(ShutdownRequested),
+        provider: None,
     };
     &&& new.flows@.len() == old.flows@.len()
     &&& forall|i: int|

@@ -117,6 +117,14 @@ pub enum Route {
 /// Plain data, so it can be recorded and compared.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
+// Marked for Verus directly, not through a proxy in `verification/proof/types.rs`:
+// a proxy cannot show Verus a field less visible than its type, and
+// `provider` is crate-private.
+#[cfg_attr(
+    verus_only,
+    vstd::prelude::verus_verify,
+    verifier::reject_recursive_types(M)
+)]
 pub struct Envelope<M> {
     /// Enqueue order: unique per Envelope within an instance, increasing in
     /// the order Envelopes were enqueued. Not delivery order: Messages wait
@@ -138,6 +146,11 @@ pub struct Envelope<M> {
     pub route: Route,
     /// The Message itself, as the application's message enum.
     pub msg: M,
+    /// On a [`Route::Request`], the provider admission selected from the
+    /// sender's validated route, which delivery hands it to; `None` on
+    /// every other route.
+    // design-basis:request-lifecycle, design-basis:messages-contract
+    pub(crate) provider: Option<PluginId>,
 }
 
 /// The right to answer one Request of type `R`, passed to its handler.

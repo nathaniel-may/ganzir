@@ -179,6 +179,7 @@ fn halting_at_a_flow_choice_keeps_the_current_round() {
         None,
         Route::Fact { from: Some(id) },
         Msg::ShutdownRequested(ShutdownRequested),
+        None,
     );
     // Both flows can deliver, and all turns owed in this round were served.
     driver.delivered = vec![0, 0];
@@ -201,38 +202,61 @@ fn halting_at_a_flow_choice_keeps_the_current_round() {
 }
 
 #[test]
-fn a_request_with_no_provider_stops_the_instance_rather_than_count_as_delivered() {
-    struct Quiet;
-
-    impl Witness<Msg> for Quiet {
-        fn started(&mut self, _: &Start<'_>) {}
-
-        fn delivered(&mut self, _: &Envelope<Msg>) {}
-
-        fn commanded<C: core::fmt::Debug + core::any::Any>(&mut self, _: PluginId, _: &C) {}
-
-        fn chose(&mut self, _: &ChoicePoint<'_>, _: usize) {}
-    }
-
-    let id = PluginId(0);
-    let decl = Decl {
-        name: "requester".into(),
-        type_path: "tests::Requester",
-        ..Decl::new(core::any::TypeId::of::<()>())
-    };
-    let mut driver =
-        Driver::<Here, Msg, Nil>::new(Nil, vec![decl], Routes::default(), OrderingLevel::default());
+fn a_request_goes_to_the_provider_stored_with_it_whatever_its_message() {
+    // The Message's run-time index names no Request at all: delivery never
+    // looks it up, so only the stored provider decides.
     let env = Envelope {
         seq: 0,
         cause: None,
-        route: Route::Request { from: id, id: 1 },
+        route: Route::Request {
+            from: PluginId(0),
+            id: 1,
+        },
         msg: Msg::Cancel(Cancel { request: 0 }),
+        provider: Some(PluginId(3)),
     };
-    let r = driver.deliver(&env, &mut Quiet, &mut crate::schedule::PluginOrder);
+    assert_eq!(
+        Driver::<Here, Msg, Nil>::request_target(&env),
+        vec![PluginId(3)]
+    );
+}
+
+#[test]
+fn an_undeclared_request_enqueues_nothing_it_was_sent_with() {
+    // The Fact comes first, so a check made while enqueueing would already
+    // have queued it when the Request failed.
+    let id = PluginId(0);
+    let decl = Decl {
+        name: "asker".into(),
+        type_path: "tests::Asker",
+        ..Decl::new(core::any::TypeId::of::<()>())
+    };
+    let label = decl.label(id);
+    let mut driver =
+        Driver::<Here, Msg, Nil>::new(Nil, vec![decl], Routes::default(), OrderingLevel::default());
+    driver.phase = Phase::Running;
+    driver.next_hold = vec![0];
+    let initial_request = driver.next_request;
+    let initial_seq = driver.next_seq;
+    let emitted = Emitted {
+        sent: vec![
+            Sent::Fact(Msg::Started(Started)),
+            Sent::Request {
+                id: initial_request,
+                index: 4,
+                msg: Msg::Cancel(Cancel { request: 0 }),
+            },
+        ],
+        holds: Vec::new(),
+        next_hold: 0,
+        next_request: initial_request + 1,
+    };
     assert!(matches!(
-        r,
-        Err(ExitReason::Miswired(Miswired::NoProvider {
-            request: "Cancel"
-        }))
+        driver.absorb(id, label, 0, 0, emitted),
+        Err(Miswired::UnhandledResponse { .. })
     ));
+    assert!(driver.flows.iter().all(VecDeque::is_empty));
+    assert!(driver.open.is_empty());
+    assert_eq!(driver.next_seq, initial_seq);
+    assert_eq!(driver.next_request, initial_request);
 }

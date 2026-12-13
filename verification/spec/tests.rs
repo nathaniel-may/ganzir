@@ -696,34 +696,46 @@ proof fn admits_a_scheduler_halt_with_work_waiting()
 
 // ---- (C2) entries_enqueued ----------------------------------------------------
 
-/// A Request and a Cancel from plugin 0, one Fact, and one Response.
+/// A Request (of message index 7) and a Cancel from plugin 0, one Fact,
+/// and one Response.
 spec fn outbox() -> Seq<crate::plugin::Sent<u8>> {
     seq![
-        crate::plugin::Sent::Request { id: 1, msg: 9u8 },
+        crate::plugin::Sent::Request { id: 1, index: 7, msg: 9u8 },
         crate::plugin::Sent::Fact(0u8),
         crate::plugin::Sent::Cancel { id: 1, from: PluginId(0), index: 3, request: "" },
         crate::plugin::Sent::Response { id: 2, from: PluginId(1), request: "", msg: 0u8 },
     ]
 }
 
-/// The Request's Envelope, then the Cancel's: what the outbox's Requests
-/// and Cancels enqueue, in order.
-spec fn asks() -> Seq<(crate::envelope::Route, u8)> {
+/// A routing table in which plugin 0's route for the Request of message
+/// index 7 leads to plugin 2.
+spec fn routes_to_2(routes: crate::preflight::Routes) -> bool {
+    super::route(&routes, PluginId(0), 7) == Some(PluginId(2))
+}
+
+/// The Request's Envelope, with plugin 0's route's provider, then the
+/// Cancel's, with none: what the outbox's Requests and Cancels enqueue, in
+/// order.
+spec fn asks() -> Seq<(crate::envelope::Route, u8, Option<PluginId>)> {
     seq![
-        (crate::envelope::Route::Request { from: PluginId(0), id: 1 }, 9u8),
+        (crate::envelope::Route::Request { from: PluginId(0), id: 1 }, 9u8, Some(PluginId(2))),
         (
             crate::envelope::Route::Cancel { from: PluginId(0), id: 1 },
             super::injected::<u8, crate::cancel::Cancel>(crate::cancel::Cancel { request: 3 }),
+            None,
         ),
     ]
 }
 
 /// An outbox's Requests and Cancels are listed in order, each with its own
-/// route, id and Message, and its Facts are counted apart from them
-/// (design-basis:fact-confirmation).
-proof fn admits_each_request_and_cancel_in_order()
+/// route, id and Message, and the Request with the provider of its sender's
+/// route; its Facts are counted apart from them
+/// (design-basis:fact-confirmation, design-basis:request-lifecycle).
+proof fn admits_each_request_and_cancel_in_order(routes: crate::preflight::Routes)
+    requires
+        routes_to_2(routes),
     ensures
-        super::asks_sent(PluginId(0), outbox(), 4) == asks(),
+        super::asks_sent(PluginId(0), routes, outbox(), 4) == asks(),
         super::facts_sent(outbox(), 4) == 1,
 {
     reveal_with_fuel(Seq::filter, 5);
@@ -735,30 +747,116 @@ proof fn admits_each_request_and_cancel_in_order()
     assert(seq![s[0]].drop_last() =~= Seq::<crate::plugin::Sent<u8>>::empty());
     assert(s.filter(super::ask_sent()) =~= seq![s[0], s[2]]);
     assert(s.filter(super::fact_sent()) =~= seq![s[1]]);
-    assert(s.filter(super::ask_sent()).map_values(super::ask_of(PluginId(0))) =~= asks());
+    assert(s.filter(super::ask_sent()).map_values(super::ask_of(PluginId(0), routes)) =~= asks());
 }
 
 /// A flow that enqueued the Request as a Cancel, or dropped it, does not
 /// match the outbox.
-proof fn rejects_a_request_enqueued_as_a_cancel_or_dropped()
+proof fn rejects_a_request_enqueued_as_a_cancel_or_dropped(routes: crate::preflight::Routes)
+    requires
+        routes_to_2(routes),
     ensures
         seq![
-            (crate::envelope::Route::Cancel { from: PluginId(0), id: 1 }, 9u8),
+            (crate::envelope::Route::Cancel { from: PluginId(0), id: 1 }, 9u8, Some(PluginId(2))),
             (
                 crate::envelope::Route::Cancel { from: PluginId(0), id: 1 },
                 super::injected::<u8, crate::cancel::Cancel>(crate::cancel::Cancel { request: 3 }),
+                None,
             ),
-        ] != super::asks_sent(PluginId(0), outbox(), 4),
+        ] != super::asks_sent(PluginId(0), routes, outbox(), 4),
         seq![
             (
                 crate::envelope::Route::Cancel { from: PluginId(0), id: 1 },
                 super::injected::<u8, crate::cancel::Cancel>(crate::cancel::Cancel { request: 3 }),
+                None,
             ),
-        ] != super::asks_sent(PluginId(0), outbox(), 4),
+        ] != super::asks_sent(PluginId(0), routes, outbox(), 4),
 {
-    admits_each_request_and_cancel_in_order();
+    admits_each_request_and_cancel_in_order(routes);
     assert(asks()[0].0 is Request);
     assert(asks().len() == 2);
+}
+
+/// Admission that stores another provider with the Request than its
+/// sender's route names, or none, does not match the outbox
+/// (design-basis:request-lifecycle).
+proof fn rejects_a_request_admitted_with_another_provider_or_none(routes: crate::preflight::Routes)
+    requires
+        routes_to_2(routes),
+    ensures
+        seq![
+            (crate::envelope::Route::Request { from: PluginId(0), id: 1 }, 9u8, Some(PluginId(1))),
+            (
+                crate::envelope::Route::Cancel { from: PluginId(0), id: 1 },
+                super::injected::<u8, crate::cancel::Cancel>(crate::cancel::Cancel { request: 3 }),
+                None,
+            ),
+        ] != super::asks_sent(PluginId(0), routes, outbox(), 4),
+        seq![
+            (crate::envelope::Route::Request { from: PluginId(0), id: 1 }, 9u8, None),
+            (
+                crate::envelope::Route::Cancel { from: PluginId(0), id: 1 },
+                super::injected::<u8, crate::cancel::Cancel>(crate::cancel::Cancel { request: 3 }),
+                None,
+            ),
+        ] != super::asks_sent(PluginId(0), routes, outbox(), 4),
+{
+    admits_each_request_and_cancel_in_order(routes);
+    assert(asks()[0].2 == Some(PluginId(2)));
+}
+
+/// A Request Envelope is delivered to exactly the provider stored with it
+/// (design-basis:request-lifecycle).
+proof fn admits_delivering_a_request_to_its_stored_provider()
+    ensures
+        super::request_target(&request_to(Some(PluginId(2))), seq![PluginId(2)]),
+{
+}
+
+/// Delivering it to another plugin, to its provider and another, or to
+/// nobody is rejected.
+proof fn rejects_delivering_a_request_elsewhere()
+    ensures
+        !super::request_target(&request_to(Some(PluginId(2))), seq![PluginId(1)]),
+        !super::request_target(&request_to(Some(PluginId(2))), seq![PluginId(2), PluginId(1)]),
+        !super::request_target(&request_to(Some(PluginId(2))), Seq::<PluginId>::empty()),
+{
+    assert(seq![PluginId(2)].len() != seq![PluginId(2), PluginId(1)].len());
+    assert(seq![PluginId(2)].len() != Seq::<PluginId>::empty().len());
+    assert(seq![PluginId(2)][0] != seq![PluginId(1)][0]);
+}
+
+/// A Request may be handed only to the provider stored with it: not to its
+/// requester, another plugin, or anyone when it has no provider
+/// (design-basis:request-lifecycle).
+proof fn rejects_handing_a_request_to_another_plugin()
+    ensures
+        super::addressed(request_to(Some(PluginId(2))), PluginId(2)),
+        !super::addressed(request_to(Some(PluginId(2))), PluginId(0)),
+        !super::addressed(request_to(Some(PluginId(2))), PluginId(1)),
+        !super::addressed(request_to(None), PluginId(2)),
+{
+}
+
+/// A Request from plugin 0 carrying `provider`.
+spec fn request_to(provider: Option<PluginId>) -> crate::envelope::Envelope<u8> {
+    crate::envelope::Envelope {
+        seq: 5,
+        cause: Some(4),
+        route: crate::envelope::Route::Request { from: PluginId(0), id: 1 },
+        msg: 9u8,
+        provider,
+    }
+}
+
+/// A queue holding a Request with no provider is rejected by the queue
+/// invariant; one whose Request has one is admitted
+/// (design-basis:request-lifecycle).
+proof fn rejects_a_queued_request_without_a_provider()
+    ensures
+        !super::routed(request_to(None)),
+        super::routed(request_to(Some(PluginId(2)))),
+{
 }
 
 /// Another plugin's Request, or a Response routed back, is not counted as
@@ -770,12 +868,14 @@ proof fn rejects_counting_another_plugins_request_or_an_answer()
             cause: Some(4),
             route: crate::envelope::Route::Request { from: PluginId(1), id: 1 },
             msg: 0u8,
+            provider: None,
         }),
         !super::ask_from(PluginId(0))(crate::envelope::Envelope {
             seq: 5,
             cause: Some(4),
             route: crate::envelope::Route::Response { to: PluginId(0), id: 1 },
             msg: 0u8,
+            provider: None,
         }),
 {
 }
@@ -788,12 +888,14 @@ proof fn admits_counting_its_own_request_and_cancel()
             cause: Some(4),
             route: crate::envelope::Route::Request { from: PluginId(0), id: 1 },
             msg: 0u8,
+            provider: None,
         }),
         super::ask_from(PluginId(0))(crate::envelope::Envelope {
             seq: 6,
             cause: Some(4),
             route: crate::envelope::Route::Cancel { from: PluginId(0), id: 1 },
             msg: 0u8,
+            provider: None,
         }),
 {
 }
@@ -827,7 +929,7 @@ proof fn admits_each_fact_with_its_message()
 spec fn said() -> Seq<crate::plugin::Sent<u8>> {
     seq![
         crate::plugin::Sent::Fact(4u8),
-        crate::plugin::Sent::Request { id: 1, msg: 9u8 },
+        crate::plugin::Sent::Request { id: 1, index: 7, msg: 9u8 },
         crate::plugin::Sent::Confirmed { msg: 5u8, then: alloc::boxed::Box::new(6u8) },
     ]
 }

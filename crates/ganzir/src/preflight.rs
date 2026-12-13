@@ -383,7 +383,14 @@ fn list(f: &mut fmt::Formatter<'_>, labels: &[PluginLabel]) -> fmt::Result {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Routes {
     pub(crate) facts: BTreeMap<usize, Vec<PluginId>>,
-    pub(crate) requests: BTreeMap<usize, PluginId>,
+    /// Each sender's validated Request routes: `requests[sender][r]` is the
+    /// one provider of the Request with message index `r`, if `sender`
+    /// declares it by wiring its `Answer<'_, R>` handler, and `None`
+    /// otherwise. A Request is admitted only on one of these routes, and
+    /// carries its provider from then on. A dense table rather than a map,
+    /// so the proofs read it with no assumption about a key's order.
+    // design-basis:request-lifecycle
+    pub(crate) requests: Vec<Vec<Option<PluginId>>>,
     /// The Requests whose provider wires a cancel handler.
     pub(crate) cancels: alloc::collections::BTreeSet<usize>,
 }
@@ -403,9 +410,12 @@ pub(crate) fn preflight<M: Messages>(
     };
     let name = |i: usize| M::NAMES.get(i).copied().unwrap_or("<unknown>");
     let kind = |i: usize| M::KINDS.get(i).copied();
-    let mut routes = Routes::default();
+    let mut routes = Routes {
+        requests: alloc::vec![alloc::vec![None; M::NAMES.len()]; decls.len()],
+        ..Routes::default()
+    };
     let mut handlers: BTreeMap<usize, Vec<(PluginId, PluginLabel)>> = BTreeMap::new();
-    let mut senders: BTreeMap<usize, Vec<PluginLabel>> = BTreeMap::new();
+    let mut senders: BTreeMap<usize, Vec<(PluginId, PluginLabel)>> = BTreeMap::new();
     let mut errors = Vec::new();
 
     for (i, d) in decls.iter().enumerate() {
@@ -474,7 +484,7 @@ pub(crate) fn preflight<M: Messages>(
         // (a second pairing is a conflicting impl), which is its `PAIRED`.
         for &resp in &d.responses {
             if let Some(&r) = M::PAIRED.get(resp) {
-                senders.entry(r).or_default().push(plugin());
+                senders.entry(r).or_default().push((id, plugin()));
             }
         }
         // A confirmation reaches only its sender, through a `&C` handler.
@@ -508,23 +518,38 @@ pub(crate) fn preflight<M: Messages>(
             });
         }
     }
-    for (req, s) in senders {
-        if !handlers.contains_key(&req) {
+    for (req, s) in &senders {
+        if !handlers.contains_key(req) {
             errors.push(MissingRequestHandler {
-                request: name(req),
-                senders: s,
+                request: name(*req),
+                senders: s.iter().map(|(_, l)| l.clone()).collect(),
             });
         }
     }
+    let mut providers = BTreeMap::new();
     for (req, hs) in handlers {
         match hs.as_slice() {
             [(id, _)] => {
-                routes.requests.insert(req, *id);
+                providers.insert(req, *id);
             }
             _ => errors.push(DuplicateRequestHandler {
                 request: name(req),
                 handlers: hs.into_iter().map(|h| h.1).collect(),
             }),
+        }
+    }
+    // Each sender's route to each Request it declares, to its one provider.
+    for (req, s) in senders {
+        if let Some(&provider) = providers.get(&req) {
+            for (sender, _) in s {
+                if let Some(slot) = routes
+                    .requests
+                    .get_mut(sender.0)
+                    .and_then(|row| row.get_mut(req))
+                {
+                    *slot = Some(provider);
+                }
+            }
         }
     }
     if errors.is_empty() {

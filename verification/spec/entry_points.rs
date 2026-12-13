@@ -94,6 +94,7 @@ fn absorb_from_delivery<E, M, P>(
         r is Ok ==> hold_effect(old(driver), final(driver), plugin, e.holds@),
         cf_ok(final(driver)),
         r is Ok ==> tracked(old(driver), final(driver), cause, plugin, e.sent@),
+        r is Ok ==> requests_declared(&old(driver).routes, plugin, e.sent@),
 {
     driver.absorb(plugin, label, issued_from, cause, e)
 }
@@ -115,18 +116,28 @@ fn enqueue_kernel_fact<E,M,P,F>(d:&mut Driver<E,M,P>,cause:Option<u64>,f:F)
     ensures allocated_once(old(d),final(d)),
 { d.enqueue_fact(cause,f); }
 
-/// Lookup uses the actual supplied index in the current table.
-fn lookup_from_delivery<E, M, P>(d: &Driver<E,M,P>, key: usize) -> (r: Result<PluginId, Miswired>)
+/// Admission selects the provider on the sender's validated route, for the
+/// Request type's index known when it was sent.
+fn route_from_admission<E, M, P>(d: &Driver<E,M,P>, sender: PluginId, index: usize) -> (r: Option<PluginId>)
     where E: Ecosystem, M: Messages, P: Plugins<E,M>,
-    ensures provider_result(d,key,&r),
-{ d.request_provider(key) }
+    ensures r == route(&d.routes, sender, index),
+{ d.route(sender, index) }
+
+/// Delivery hands a Request to the provider stored with it, and to no
+/// other plugin.
+fn request_target_from_delivery<E, M, P>(env: &Envelope<M>) -> (r: Vec<PluginId>)
+    where E: Ecosystem, M: Messages, P: Plugins<E,M>,
+    ensures request_target(env, r@),
+{ Driver::<E, M, P>::request_target(env) }
 
 /// A new wait for an existing root needs an enqueue in this successful call.
 fn deliver_from_advance<E,M,P,W,S>(d: &mut Driver<E,M,P>, env: &Envelope<M>, w: &mut W, scheduler: &mut S)
     -> (r: Result<(), crate::lifecycle::ExitReason>)
     where E:Ecosystem, M:Messages, P:Plugins<E,M>, W:Witness<M>, S:Scheduler,
-    requires holds_inv(old(d)), cf_ok(old(d)),
-    ensures r is Ok ==> new_waits_enqueued(old(d), final(d), env.seq),
+    requires holds_inv(old(d)), cf_ok(old(d)), routed(*env),
+    ensures
+        r is Ok ==> new_waits_enqueued(old(d), final(d), env.seq),
+        keeps_routed(old(d), final(d)),
 { d.deliver(env,w,scheduler) }
 
 /// `Driver::exit_with`: from any driver, the tracking is cleared.

@@ -239,7 +239,9 @@ pub enum ExitReason {
 #[non_exhaustive]
 pub enum Miswired {
     /// It sent a Request `R` but wires no `Answer<'_, R>` handler
-    /// ([`Answer`](crate::Answer)), so its answer would reach nobody.
+    /// ([`Answer`](crate::Answer)), so `R` is not one of the Requests it
+    /// declared and Preflight gave it no route for, and its answer would
+    /// reach nobody. Nothing it emitted in that delivery is enqueued.
     UnhandledResponse {
         /// The plugin that sent the Request.
         plugin: PluginLabel,
@@ -321,17 +323,6 @@ pub enum Miswired {
         /// name.
         kernel: bool,
     },
-    /// A Request reached delivery with no plugin wired to provide it.
-    /// Preflight reports a Request that some plugin sends with no provider
-    /// ([`PreflightError::MissingRequestHandler`](crate::PreflightError::MissingRequestHandler)),
-    /// while delivery uses the index returned by the actual Message value.
-    /// A hand-written `Messages` implementation that breaks its contract can
-    /// make the two disagree ([`Messages`](crate::Messages)).
-    // design-basis:fact-confirmation, design-basis:messages-contract
-    NoProvider {
-        /// The Request's type name.
-        request: &'static str,
-    },
 }
 
 impl fmt::Display for ExitReason {
@@ -400,10 +391,6 @@ impl fmt::Display for Miswired {
                     "`{plugin}` placed a Hold its outbox did not issue in this delivery; place Holds only with `hold` on the `Out` the handler was given"
                 )
             }
-            Self::NoProvider { request } => write!(
-                f,
-                "Request `{request}` reached delivery with no provider; Preflight reports a sent Request no plugin handles"
-            ),
             Self::UndeclaredConfirmation {
                 plugin,
                 confirmation,
