@@ -1,5 +1,5 @@
 # Release rehearsal: runs scripts/rehearse-release.py at the head of a release
-# pull request, one whose changes add a `.changes/v*.md`, and again on the
+# pull request, one whose changes add the workspace version's `.changes/v<version>.md`, and again on the
 # release commit when it reaches `main`, where Tag release requires it to
 # succeed. Other pull requests and pushes skip the rehearsal, which counts as
 # passing a required check. It is not part of ci.yml because the rehearsal

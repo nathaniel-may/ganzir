@@ -960,7 +960,7 @@ def main():
     latest = commands.add_parser("latest", help="print the newest version in CHANGELOG.md")
     latest.set_defaults(handler=command_latest)
 
-    is_release = commands.add_parser("is-release", help="print whether the changes since BASE add a version file")
+    is_release = commands.add_parser("is-release", help="print whether the changes since BASE add the workspace version's version file")
     is_release.add_argument("--base", required=True)
     is_release.set_defaults(handler=command_is_release)
 
