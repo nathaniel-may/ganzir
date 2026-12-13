@@ -2023,6 +2023,40 @@ pub(in crate::driver) proof fn lemma_outcome_pushed<E: Ecosystem, M, P>(
     }
 }
 
+/// A prefix of a prefix is a prefix.
+pub(in crate::driver) proof fn lemma_prefix_trans<T>(x: Seq<T>, y: Seq<T>, z: Seq<T>)
+    requires
+        y.len() >= x.len(),
+        y.subrange(0, x.len() as int) == x,
+        z.len() >= y.len(),
+        z.subrange(0, y.len() as int) == y,
+    ensures
+        z.len() >= x.len(),
+        z.subrange(0, x.len() as int) == x,
+{
+    assert forall|k: int| 0 <= k < x.len() implies #[trigger] z.subrange(0, x.len() as int)[k] == x[k] by {
+        assert(z.subrange(0, y.len() as int)[k] == z[k]);
+        assert(y.subrange(0, x.len() as int)[k] == y[k]);
+    }
+    assert(z.subrange(0, x.len() as int) =~= x);
+}
+
+/// `flows_extended`, read at one flow.
+pub(in crate::driver) proof fn lemma_extended_at<E: Ecosystem, M, P>(
+    a: &Driver<E, M, P>,
+    b: &Driver<E, M, P>,
+    i: int,
+)
+    requires
+        flows_extended(a, b),
+        0 <= i < a.flows@.len(),
+    ensures
+        b.flows@.len() == a.flows@.len(),
+        b.flows@[i]@.len() >= a.flows@[i]@.len(),
+        b.flows@[i]@.subrange(0, a.flows@[i]@.len() as int) == a.flows@[i]@,
+{
+}
+
 /// `outcomes_added` composes.
 pub(in crate::driver) proof fn lemma_outcomes_trans<E: Ecosystem, M, P>(
     a: &Driver<E, M, P>,
@@ -2035,22 +2069,28 @@ pub(in crate::driver) proof fn lemma_outcomes_trans<E: Ecosystem, M, P>(
     ensures
         outcomes_added(a, c),
 {
+    // Each step names the instance it uses, so the proof does not depend
+    // on which quantifier instances the solver happens to try.
     assert forall|i: int| 0 <= i < a.flows@.len() implies #[trigger] c.flows@[i]@.len() >= a.flows@[i]@.len()
         && c.flows@[i]@.subrange(0, a.flows@[i]@.len() as int) == a.flows@[i]@ by {
-        assert(b.flows@[i]@.subrange(0, a.flows@[i]@.len() as int) == a.flows@[i]@);
-        assert(c.flows@[i]@.subrange(0, b.flows@[i]@.len() as int) == b.flows@[i]@);
-        assert(c.flows@[i]@.subrange(0, a.flows@[i]@.len() as int) =~= b.flows@[i]@.subrange(
-            0,
-            a.flows@[i]@.len() as int,
-        ));
+        lemma_extended_at(a, b, i);
+        lemma_extended_at(b, c, i);
+        lemma_prefix_trans(a.flows@[i]@, b.flows@[i]@, c.flows@[i]@);
     }
+    assert(flows_extended(a, c));
     assert forall|i: int, j: int| #[trigger] new_at(a, c, i, j) implies c.flows@[i]@[j].route is Outcome by {
-        assert(c.flows@[i]@.subrange(0, b.flows@[i]@.len() as int) == b.flows@[i]@);
-        if j < b.flows@[i]@.len() {
-            assert(c.flows@[i]@.subrange(0, b.flows@[i]@.len() as int)[j] == c.flows@[i]@[j]);
+        lemma_extended_at(a, b, i);
+        lemma_extended_at(b, c, i);
+        let sb = b.flows@[i]@;
+        let sc = c.flows@[i]@;
+        if j < sb.len() {
             assert(new_at(a, b, i, j));
+            assert(sb[j].route is Outcome);
+            assert(sc.subrange(0, sb.len() as int)[j] == sc[j]);
+            assert(sc[j] == sb[j]);
         } else {
             assert(new_at(b, c, i, j));
+            assert(sc[j].route is Outcome);
         }
     }
 }

@@ -39,7 +39,7 @@ Precedent: `std::collections::HashMap` calls such a key "a logic error" whose be
 
 ## Stability
 
-A release may not add a property to the contract that `messages!` does not already guarantee, so a hand-written implementation that keeps the contract keeps working. Any release may change what Not promised lists.
+A release may not add a property to the contract, even one `messages!` already guarantees, such as `Starting` at index 0: requiring a new property of an implementation that keeps today's contract is a breaking change. Any release may change what Not promised lists.
 
 ## Rejected
 
