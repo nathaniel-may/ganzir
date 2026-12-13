@@ -622,8 +622,8 @@ class Rehearsal:
 
     def private_names(self):
         if self.skip_private_names:
-            # CI runs with this flag: the scan is a local, opt-in step.
-            self.record("Skipped: `--skip-private-names`; the private-name scan is a local, opt-in step.")
+            # CI runs with this flag: the scan is an optional local step.
+            self.record("Skipped: `--skip-private-names`; the private-name scan is an optional local step.")
             return
         require(self.patterns, "no private-name patterns given")
         if self.crates_io:
@@ -860,7 +860,7 @@ class Rehearsal:
             "Run this script on the public commit with the private-name patterns and `--crates-io`."
             if self.crates_io
             else "Optionally, run this script locally on the public commit with the private-name patterns"
-            " (`--private-pattern` or `GANZIR_PRIVATE_PATTERNS`); CI skips the scan.",
+            " (`--private-pattern` or `GANZIR_PRIVATE_PATTERNS`); without them, pass `--skip-private-names`. CI skips the scan.",
             f"Tag the public commit `{TAG}`." if self.crates_io
             else f"Merge the release pull request. Tag release tags it `{TAG}` and publishes the GitHub Release.",
             *(("Publish in the recorded order.",) if self.crates_io else ()),
@@ -920,7 +920,7 @@ def main():
     parser.add_argument("--private-pattern", action="append", default=[], metavar="REGEX")
     parser.add_argument(
         "--skip-private-names", action="store_true",
-        help="skip step 10's private-name scan, an opt-in local step that CI skips",
+        help="skip step 10's private-name scan, an optional local step that CI skips",
     )
     parser.add_argument("--from", dest="start", type=int, choices=range(1, len(STEPS) + 1), default=1)
     parser.add_argument(
