@@ -14,6 +14,12 @@ Before a design decision or a docs change, read and use the [design basis](docs/
 
 Dependency snippets pin the latest release tag. In-repo examples, including the Quickstart's clone, track the default branch. A release's preparation moves every pin to the new tag.
 
+## Changelog
+
+Add a Changie fragment for each pull request unless it touches only `docs/design-basis/`. Write for someone upgrading Ganzir. Run `changie new` or create a uniquely named `.yaml` file under `.changes/unreleased/` with `kind` (a label from `.changie.yaml`), `body` (the entry text), and `time` (an RFC 3339 timestamp).
+
+For a release, run `changie batch v<version>`. If the batched version file has an `Upgrade` section, rename it to `Upgrade from v<previous>` and number its steps in order. Run `changie merge` and commit the changelog and changes under `.changes/`.
+
 ## Rust
 
 The exact stable toolchain in `rust-toolchain.toml` supplies rustfmt, Clippy and the `thumbv7em-none-eabi` target. Use it locally and in CI. A toolchain bump is a separate change.

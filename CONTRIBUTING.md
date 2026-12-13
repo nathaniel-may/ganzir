@@ -10,6 +10,8 @@ Agent-written issues and pull requests are fine. Keep it concise. Unnecessarily 
 
 A change of roughly 10 lines or fewer is welcome as a pull request. For a larger change, please open an issue first so we can agree on the change before you start.
 
+Add a [changelog fragment](AGENTS.md#changelog) unless the pull request touches only `docs/design-basis/`.
+
 Pull requests must pass CI. See [AGENTS.md](AGENTS.md#quality-gate) for the build and test commands.
 
 ## Security

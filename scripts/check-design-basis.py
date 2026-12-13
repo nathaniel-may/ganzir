@@ -550,15 +550,17 @@ def main():
                 can_reference(path, crate_locations[target])
 
     for path, source in markdown.items():
+        # Changie copies the header and version files into the root changelog.
+        link_path = ROOT / "CHANGELOG.md" if path.parent == ROOT / ".changes" else path
         if crate_locations:
-            check_crate_links(path, source, include_markdown=False)
+            check_crate_links(link_path, source, include_markdown=False)
         for raw in dict.fromkeys(markdown_links(source)):
             link = ESCAPED.sub(r"\1", raw)
             parsed = urlsplit(link)
             if parsed.scheme or parsed.netloc:
                 continue
             relative = unquote(parsed.path)
-            target = (path.parent / relative).resolve() if relative else path
+            target = (link_path.parent / relative).resolve() if relative else link_path
             if target in crate_locations and not can_reference(path, crate_locations[target]):
                 continue
             if not target.exists():

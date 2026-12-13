@@ -1,0 +1,25 @@
+changesDir: .changes
+unreleasedDir: unreleased
+headerPath: header.md
+changelogPath: CHANGELOG.md
+versionExt: md
+versionFormat: '## [{{.VersionNoPrefix}}]'
+headerFormat: 'Released as the Git tag `{{.Version}}` of <https://github.com/nathaniel-may/ganzir>. Install it as a Git dependency.'
+kindFormat: '### {{.Kind}}'
+changeFormat: '- {{.Body}}'
+kinds:
+  - label: Breaking changes
+  - label: Upgrade
+    changeFormat: '1. {{.Body}}'
+  - label: Added
+  - label: Changed
+  - label: Deprecated
+  - label: Removed
+  - label: Fixed
+  - label: Security
+newlines:
+  beforeChangelogVersion: 1
+  beforeHeaderTemplate: 1
+  beforeKind: 1
+  afterKind: 1
+  endOfVersion: 1
