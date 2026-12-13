@@ -22,18 +22,30 @@ import sys
 VARIABLE = "GANZIR_PRIVATE_PATTERNS"
 
 
+class InvalidPattern(Exception):
+    """A pattern that doesn't compile, named by its position so its text stays private."""
+
+
 def read_patterns(given, environ):
     """`given` plus each non-blank line of the variable, which is removed from `environ`."""
     lines = list(given) + environ.pop(VARIABLE, "").splitlines()
-    return [re.compile(line) for line in lines if line.strip()]
+    patterns = []
+    for number, line in enumerate(lines, 1):
+        if not line.strip():
+            continue
+        try:
+            patterns.append(re.compile(line))
+        except re.error as error:
+            # The error's message can quote the pattern, so only its position is reported.
+            raise InvalidPattern(f"private-name pattern {number} is not a valid regex (at character {error.pos})") from None
+    return patterns
 
 
 def tracked_files(tree):
     """The checkout's tracked paths, from Git's index: Git runs, nothing in the tree does."""
-    result = subprocess.run(
-        ["git", "-C", str(tree), "ls-files", "-z"], capture_output=True, text=True, check=True,
-    )
-    return sorted(name for name in result.stdout.split("\0") if name)
+    # Bytes, split on NUL: text mode would turn a carriage return in a path into a line feed.
+    result = subprocess.run(["git", "-C", str(tree), "ls-files", "-z"], capture_output=True, check=True)
+    return sorted(os.fsdecode(name) for name in result.stdout.split(b"\0") if name)
 
 
 def scan(tree, names, patterns):
@@ -67,8 +79,8 @@ def main():
     args = parser.parse_args()
     try:
         patterns = read_patterns(args.private_pattern, os.environ)
-    except re.error as error:
-        parser.error(f"invalid private-name regex ({error.msg})")
+    except InvalidPattern as error:
+        parser.error(str(error))
     if not patterns:
         parser.error(f"no private-name patterns given: set {VARIABLE} or pass --private-pattern")
     names = tracked_files(args.tree)

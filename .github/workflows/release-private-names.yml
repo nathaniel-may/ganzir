@@ -1,7 +1,10 @@
 # Private names: scans each pull request from a branch of this repository,
 # and each push to `main`, for the private-name patterns in the repository secret
-# GANZIR_PRIVATE_PATTERNS (one regular expression per line). Tag release
-# requires this check on the release commit.
+# GANZIR_PRIVATE_PATTERNS (one regular expression per line). The push scan is
+# named "Private names on main", and Tag release requires that name on the
+# release commit. A pull_request_target run records its check on the base
+# branch's commit, not the head it scanned, so the pull request scan keeps the
+# name "Private names" and never stands in for the scan of a pushed commit.
 #
 # The secret must never reach code the pull request controls. On
 # `pull_request_target`, GitHub runs this workflow as it is on the base branch,
@@ -24,7 +27,7 @@ permissions:
 
 jobs:
   scan:
-    name: Private names
+    name: ${{ github.event_name == 'push' && 'Private names on main' || 'Private names' }}
     if: ${{ github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     steps:

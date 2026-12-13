@@ -44,6 +44,17 @@ class Scan(unittest.TestCase):
         self.track("README.md", "Nothing private.\n")
         self.assertEqual(self.scan(), [])
 
+    def test_a_path_with_a_carriage_return_is_read(self):
+        self.track("odd\rname.txt", f"{SECRET}\n")
+        self.assertEqual(len(self.scan()), 1)
+
+    def test_an_invalid_pattern_is_named_by_position_only(self):
+        hidden = "(?P=" + SECRET.replace("-", "_") + ")"
+        with self.assertRaises(scanner.InvalidPattern) as raised:
+            scanner.read_patterns([], {scanner.VARIABLE: f"fine\n{hidden}"})
+        self.assertIn("pattern 2", str(raised.exception))
+        self.assertNotIn(SECRET.replace("-", "_"), str(raised.exception))
+
     def test_contents_and_paths_match(self):
         self.track("src/lib.rs", f"// from {SECRET}\n")
         self.track(f"docs/{SECRET}.md", "fine\n")

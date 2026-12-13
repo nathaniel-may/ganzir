@@ -278,6 +278,26 @@ class ConfiguredChecks(unittest.TestCase):
             release.configured_checks("owner/repo", "main")
 
 
+class ObservedChecks(unittest.TestCase):
+    def test_results_on_every_page_are_read(self):
+        def run(command, **kwargs):
+            if "/check-runs?" in command[-1]:
+                pages = [
+                    {"check_runs": [{"name": f"Job {n}", "app": {"id": 15368}, "status": "queued"} for n in range(100)]},
+                    {"check_runs": [{"name": "Late", "app": {"id": 15368}, "status": "completed", "conclusion": "success"}]},
+                ]
+            else:
+                pages = [{"statuses": []}, {"statuses": [{"context": "External", "state": "success"}]}]
+            self.assertEqual(command[:4], ["gh", "api", "--paginate", "--slurp"])
+            return release.subprocess.CompletedProcess(command, 0, json.dumps(pages), "")
+
+        with mock.patch.object(release.subprocess, "run", run):
+            observed = release.observed_checks("owner/repo", "abc")
+        self.assertEqual(len(observed), 102)
+        self.assertIn(release.Result("Late", 15368, "success"), observed)
+        self.assertIn(release.Result("External", None, "success", is_status=True), observed)
+
+
 class Tagging(unittest.TestCase):
     def test_tag_action(self):
         self.assertEqual(release.tag_action(None, "abc", False, "abc"), "tag")

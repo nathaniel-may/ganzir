@@ -753,12 +753,15 @@ def gh_json(path):
     return json.loads(result.stdout)
 
 
-def gh_list(path):
-    """Every item of a paged GitHub list endpoint, following each page. A failed read raises."""
+def gh_list(path, key=None):
+    """Every item of a paged GitHub list endpoint, following each page. A failed read raises.
+
+    `key` names the list within each page when the endpoint wraps it in an object.
+    """
     result = subprocess.run(["gh", "api", "--paginate", "--slurp", path], capture_output=True, text=True)
     if result.returncode:
         raise Refused(f"`gh api --paginate {path}` failed: {result.stderr.strip()}")
-    return [item for page in json.loads(result.stdout) for item in page]
+    return [item for page in json.loads(result.stdout) for item in (page[key] if key else page)]
 
 
 def app_or_any(app_id):
@@ -783,9 +786,9 @@ def configured_checks(repo, branch):
 
 def observed_checks(repo, sha):
     observed = []
-    for run_ in gh_json(f"repos/{repo}/commits/{sha}/check-runs?per_page=100")["check_runs"]:
+    for run_ in gh_list(f"repos/{repo}/commits/{sha}/check-runs?per_page=100", "check_runs"):
         observed.append(Result(run_["name"], (run_.get("app") or {}).get("id"), run_state(run_)))
-    for status in gh_json(f"repos/{repo}/commits/{sha}/status?per_page=100")["statuses"]:
+    for status in gh_list(f"repos/{repo}/commits/{sha}/status?per_page=100", "statuses"):
         observed.append(Result(status["context"], None, status_state(status), is_status=True))
     return observed
 
