@@ -329,7 +329,8 @@ class Tagging(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, mock.patch("sys.stdout"):
             root = Path(directory)
             git = lambda *args: subprocess.run(
-                ["git", "-C", directory, "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+                ["git", "-C", directory, "-c", "user.name=t", "-c", "user.email=t@example.com",
+                 "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", *args],
                 check=True, capture_output=True, text=True,
             ).stdout.strip()
             git("init", "--quiet")
@@ -366,11 +367,11 @@ class Tagging(unittest.TestCase):
             (root / ".changes/unreleased").mkdir(parents=True)
             (root / ".changes/unreleased/.gitkeep").write_text("")
             git("add", ".")
-            git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--quiet", "-m", "empty")
+            git("-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "empty")
             self.assertEqual(release.unbatched_fragments(root, "HEAD"), [])
             (root / ".changes/unreleased/Fixed-1.yaml").write_text("kind: Fixed\n")
             git("add", ".")
-            git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--quiet", "-m", "fragment")
+            git("-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "fragment")
             self.assertEqual(release.unbatched_fragments(root, "HEAD"), ["Fixed-1.yaml"])
             self.assertEqual(release.unbatched_fragments(root, "HEAD~1"), [])
 
