@@ -120,8 +120,8 @@ CI_COMMANDS = {
         'test -z "$(git status --porcelain -- public-api)"'
         " || { git status --short -- public-api; git diff -- public-api; exit 1; }",
     ),
-    # cargo-semver-checks against the newest `v*` tag, or crates.io once Ganzir
-    # is published there. Step 2 runs it, so it gates releases. CI installs the
+    # cargo-semver-checks against the release before this one (RELEASE_CANDIDATE,
+    # set by ci() below), or crates.io once Ganzir is published there. Step 2 runs it, so it gates releases. CI installs the
     # tool and changie with Actions, so the rehearsal needs both on PATH.
     "semver": (
         INSTALL_RUST,
@@ -461,6 +461,10 @@ class Rehearsal:
         self.record(f"Cargo `{self.cargo('--version').stdout.strip()}`")
 
     def ci(self):
+        # The rehearsal runs on a release candidate: `release.py semver`
+        # checks it as a release against the release before it, even after
+        # its tag exists on a squash commit.
+        self.env["RELEASE_CANDIDATE"] = "1"
         for command in ci_commands(WORKFLOW):
             if command == INSTALL_VERUS:
                 # Check the install exit status before evaluating its PATH export.

@@ -299,6 +299,26 @@ class SemverCommand(unittest.TestCase):
         self.assertEqual(command[command.index("--baseline-rev") + 1], "v0.5.0")
         self.assertEqual(command[command.index("--release-type") + 1], "minor")
 
+    def test_older_notes_added_after_a_release_are_not_a_release(self):
+        self.git("tag", "v0.5.0", self.release_commit)
+        base = self.git("rev-parse", "HEAD")
+        (self.root / ".changes/v0.3.1.md").write_text("## v0.3.1\n")
+        self.commit("Import the v0.3.1 notes", version="0.5.0")
+        command = self.command(base)
+        self.assertEqual(command[command.index("--baseline-rev") + 1], "v0.5.0")
+        self.assertEqual(command[command.index("--release-type") + 1], "minor")
+
+    def test_a_release_candidate_keeps_its_baseline_after_a_squash_merge_is_tagged(self):
+        # The rehearsal re-runs on the pull request head; the squash commit carries the tag.
+        self.git("checkout", "--quiet", self.release_commit)
+        self.git("commit", "--quiet", "--allow-empty", "-m", "the squash merge")
+        self.git("tag", "v0.5.0")
+        self.git("checkout", "--quiet", self.release_commit)
+        with mock.patch("sys.stderr"):
+            command = release.semver_command(self.root, None, lambda: False, candidate=True)[0]
+        self.assertNotIn("--release-type", command)
+        self.assertEqual(command[command.index("--baseline-rev") + 1], "v0.4.0")
+
     def test_without_a_base_a_version_above_the_tag_is_a_release(self):
         for base in (None, "0" * 40, "f" * 40):
             self.assertNotIn("--release-type", self.command(base))
@@ -451,8 +471,10 @@ class Tagging(unittest.TestCase):
             self.assertEqual(release.unbatched_fragments(root, "HEAD~1"), [])
 
     def test_is_release(self):
-        self.assertTrue(release.adds_version_file([".changes/v0.5.0.md", "CHANGELOG.md"]))
-        self.assertFalse(release.adds_version_file([".changes/unreleased/x.yaml", "README.md"]))
+        self.assertTrue(release.adds_version_file([".changes/v0.5.0.md", "CHANGELOG.md"], (0, 5, 0)))
+        self.assertFalse(release.adds_version_file([".changes/unreleased/x.yaml", "README.md"], (0, 5, 0)))
+        # Imported notes for an older version are not a release.
+        self.assertFalse(release.adds_version_file([".changes/v0.3.1.md"], (0, 5, 0)))
 
     def test_checks_verdict(self):
         verdict = release.checks_verdict

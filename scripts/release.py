@@ -551,13 +551,16 @@ def crates_io_has_ganzir():
         raise Refused(f"the crates.io index returned HTTP {error.code}") from None
 
 
-def semver_command(root, base, on_crates_io):
+def semver_command(root, base, on_crates_io, candidate=False):
     """The cargo-semver-checks command for `root`'s HEAD, and the lines that explain it.
 
     With a known `base`, the change is a release only when it adds a
-    `.changes/v*.md`. Without one (the release rehearsal, which runs on a
-    release candidate, or a local run), a version above the newest tag is a
-    release, and so is HEAD when it already carries its version's tag. A
+    `.changes/v<version>.md` for the workspace version. `candidate` (the
+    release rehearsal, which runs only on a release candidate) makes it a
+    release whatever the tags say, so a re-run after a squash merge and its
+    tag keeps the same baseline. Without either, as in a local run, a version
+    above the newest tag is a release, and so is HEAD when it already carries
+    its version's tag. A
     release is compared with the release before it, never with its own tag,
     so tagging a candidate doesn't change its baseline. Any other change above
     the newest tag sits on a merged release that is not tagged yet, so its
@@ -565,13 +568,12 @@ def semver_command(root, base, on_crates_io):
     where the release isn't published yet.
     `on_crates_io` is called only when the baseline depends on it.
     """
-    manifest = tomllib.loads((root / "Cargo.toml").read_text())
-    version = parse_version(manifest["workspace"]["package"]["version"])
+    version = workspace_version(root)
     released = release_tags(run(["git", "tag", "--list", "v*"], cwd=root).split())
     if not released:
         raise Refused("there is no v* tag to compare with; fetch the tags (`fetch-depth: 0`)")
     level = highest_level(fragments(root), auto_levels((root / CONFIG).read_text()))
-    adds = adds_version_since(root, base)
+    adds = True if candidate else adds_version_since(root, base)
     if adds is None:
         own_tag = subprocess.run(
             ["git", "rev-parse", "--quiet", "--verify", f"refs/tags/v{show(version)}^{{commit}}"],
@@ -612,7 +614,7 @@ def semver_command(root, base, on_crates_io):
 
 
 def command_semver(args):
-    command, lines = semver_command(ROOT, args.base, crates_io_has_ganzir)
+    command, lines = semver_command(ROOT, args.base, crates_io_has_ganzir, args.release_candidate)
     for line in lines:
         print(line)
     print(" ".join(command), flush=True)
@@ -623,12 +625,24 @@ def command_latest(args):
     print(show(changelog_version((ROOT / CHANGELOG).read_text())))
 
 
-def adds_version_file(names):
-    return any(re.fullmatch(r"\.changes/v[^/]+\.md", name) for name in names)
+def adds_version_file(names, version):
+    """Whether `names` include the version file of `version`, the workspace version being released.
+
+    Another version's file, such as imported notes for an older release,
+    doesn't make a change a release.
+    """
+    return f"{CHANGES}/v{show(version)}.md" in names
+
+
+def workspace_version(root):
+    return parse_version(tomllib.loads((root / "Cargo.toml").read_text())["workspace"]["package"]["version"])
 
 
 def adds_version_since(root, base):
-    """Whether the changes from `base` to HEAD add a version file, or None when there is no `base` to compare with."""
+    """Whether the changes from `base` to HEAD add the workspace version's file.
+
+    None when there is no `base` to compare with.
+    """
     if not base or re.fullmatch(r"0+", base):
         return None
     reachable = subprocess.run(["git", "cat-file", "-e", f"{base}^{{commit}}"], cwd=root, capture_output=True)
@@ -637,7 +651,7 @@ def adds_version_since(root, base):
         print(f"{base} is not in this checkout; there is nothing to compare with", file=sys.stderr)
         return None
     names = run(["git", "diff", "--name-only", "--diff-filter=A", f"{base}...HEAD", "--", CHANGES], cwd=root)
-    return adds_version_file(names.split())
+    return adds_version_file(names.split(), workspace_version(root))
 
 
 def command_is_release(args):
@@ -936,6 +950,10 @@ def main():
         "--base", default=os.environ.get("RELEASE_BASE"),
         help="the commit the change starts from, to tell a release pull request from any other "
         "(default: $RELEASE_BASE; without one, a version above the newest tag is a release)",
+    )
+    semver.add_argument(
+        "--release-candidate", action="store_true", default=bool(os.environ.get("RELEASE_CANDIDATE")),
+        help="check HEAD as a release, against the release before it (default: set when $RELEASE_CANDIDATE is)",
     )
     semver.set_defaults(handler=command_semver)
 
