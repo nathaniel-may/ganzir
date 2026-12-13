@@ -313,6 +313,9 @@ class Tagging(unittest.TestCase):
             release.tag_action("next", "next", "rel", False)
         with self.assertRaisesRegex(Refused, "not on its release commit"):
             release.tag_action("other", "later", "rel", False)
+        # A tag pushed by hand on an older commit before the release commit's run.
+        with self.assertRaisesRegex(Refused, "the tag is on old, an earlier commit than its release commit rel"):
+            release.tag_action("old", "rel", "rel", True)
 
     def test_a_later_commit_never_takes_an_untagged_release(self):
         with self.assertRaisesRegex(Refused, "release commit rel was never tagged, and later is a later commit"):

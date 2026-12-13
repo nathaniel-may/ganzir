@@ -630,8 +630,10 @@ def tag_action(tag_commit, sha, release_commit, tag_predates_release):
         )
     if tag_commit == release_commit:
         return "release" if tag_commit == sha else "none"
-    if tag_predates_release:
+    if tag_predates_release and sha != release_commit:
         return "none"
+    if tag_predates_release:
+        raise Refused(f"the tag is on {tag_commit}, an earlier commit than its release commit {sha}")
     raise Refused(f"the tag is on {tag_commit}, not on its release commit {release_commit}")
 
 
