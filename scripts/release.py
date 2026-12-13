@@ -668,6 +668,8 @@ class Result:
     name: str
     app_id: int | None
     state: str  # success, neutral, skipped, failure or pending
+    # A check run names its App; a commit status carries none.
+    is_status: bool = False
 
 
 def run_state(run_):
@@ -681,12 +683,19 @@ def status_state(status):
 
 
 def requirement_state(requirement, observed):
-    """One required check's state across every result that matches its name and App."""
+    """One required check's state across every result that matches its name and App.
+
+    A commit status names no App, so it can't meet a requirement pinned to
+    one. When such a requirement has no check run but a commit status of its
+    name exists, it fails at once rather than wait for a match that never comes.
+    """
     states = {
         result.state for result in observed
         if result.name == requirement.name and (requirement.app_id is None or result.app_id == requirement.app_id)
     }
     if not states:
+        if requirement.app_id is not None and any(r.is_status and r.name == requirement.name for r in observed):
+            return "status"
         return "missing"
     # A strict check needs a literal success; a configured one also accepts neutral and skipped.
     if "failure" in states or (requirement.strict and states & {"neutral", "skipped"}):
@@ -704,17 +713,28 @@ def checks_verdict(required, observed, *, waited, grace):
     """
     if not required:
         return "fail", "no required checks to wait for"
-    # Each name and App pair is its own requirement, so one App's result never stands in for another's.
-    states = {describe(requirement): requirement_state(requirement, observed) for requirement in required}
-    failed = sorted(name for name, state in states.items() if state == "failure")
-    if failed:
-        return "fail", f"failed: {', '.join(failed)}"
+    # Keyed by the requirement itself (name, App and strictness), never by its label:
+    # two requirements can render the same label, and each must be judged on its own.
+    states = {requirement: requirement_state(requirement, observed) for requirement in required}
+
+    def labels(wanted, *, suffix=False):
+        return ", ".join(sorted(
+            describe(requirement) + (f" ({state})" if suffix else "")
+            for requirement, state in states.items() if state in wanted
+        ))
+
+    if any(state == "status" for state in states.values()):
+        return "fail", (
+            f"reported as a commit status, which names no App, so it can't meet a check pinned to one: "
+            f"{labels({'status'})}"
+        )
+    if any(state == "failure" for state in states.values()):
+        return "fail", f"failed: {labels({'failure'})}"
     if not observed and waited >= grace:
         return "fail", "no checks ran on this commit"
-    waiting = sorted(f"{name} ({state})" for name, state in states.items() if state != "success")
-    if waiting:
-        return "wait", f"waiting for: {', '.join(waiting)}"
-    return "pass", f"passed: {', '.join(sorted(states))}"
+    if any(state != "success" for state in states.values()):
+        return "wait", f"waiting for: {labels({'missing', 'pending'}, suffix=True)}"
+    return "pass", f"passed: {labels({'success'})}"
 
 
 def describe(requirement):
@@ -725,35 +745,31 @@ def describe(requirement):
     return f"{requirement.name} (App {requirement.app_id})"
 
 
-def gh_json(path, *, missing_ok=False):
-    """Read a GitHub API path with `gh`. A failed read raises, except a 404 when `missing_ok`."""
+def gh_json(path):
+    """Read a GitHub API path with `gh`. A failed read raises."""
     result = subprocess.run(["gh", "api", path], capture_output=True, text=True)
     if result.returncode:
-        if missing_ok and "HTTP 404" in result.stderr:
-            return None
         raise Refused(f"`gh api {path}` failed: {result.stderr.strip()}")
     return json.loads(result.stdout)
 
 
 def app_or_any(app_id):
-    # GitHub writes -1 or null for "any App".
+    # A ruleset writes no integration_id (or -1) for "any App".
     return None if app_id in (None, -1) else app_id
 
 
 def configured_checks(repo, branch):
-    """The branch's required checks from its rulesets and its classic protection, with their Apps."""
+    """The branch's required checks from the rulesets that apply to it, each with its App.
+
+    Rulesets are readable with the job's `GITHUB_TOKEN`. Classic branch
+    protection is not read: `main` is governed by a ruleset, and the
+    `--require` list is the floor whatever the rules say.
+    """
     required = set()
     for rule in gh_json(f"repos/{repo}/rules/branches/{branch}"):
         if rule.get("type") == "required_status_checks":
             for check in rule.get("parameters", {}).get("required_status_checks", []):
                 required.add(Required(check["context"], app_or_any(check.get("integration_id"))))
-    # 404: the branch has no classic protection.
-    protection = gh_json(f"repos/{repo}/branches/{branch}/protection/required_status_checks", missing_ok=True) or {}
-    for check in protection.get("checks", []):
-        required.add(Required(check["context"], app_or_any(check.get("app_id"))))
-    for name in protection.get("contexts", []):
-        if not any(requirement.name == name for requirement in required):
-            required.add(Required(name, None))
     return required
 
 
@@ -762,7 +778,7 @@ def observed_checks(repo, sha):
     for run_ in gh_json(f"repos/{repo}/commits/{sha}/check-runs?per_page=100")["check_runs"]:
         observed.append(Result(run_["name"], (run_.get("app") or {}).get("id"), run_state(run_)))
     for status in gh_json(f"repos/{repo}/commits/{sha}/status?per_page=100")["statuses"]:
-        observed.append(Result(status["context"], None, status_state(status)))
+        observed.append(Result(status["context"], None, status_state(status), is_status=True))
     return observed
 
 

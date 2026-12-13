@@ -43,8 +43,8 @@ jobs:
     runs-on: ubuntu-latest
     environment: release
     timeout-minutes: 300
-    # GITHUB_TOKEN reads the check results while waiting: it lasts the whole job,
-    # where an App installation token expires after an hour.
+    # GITHUB_TOKEN reads the branch rules and the check results: it lasts the
+    # whole job, where an App installation token expires after an hour.
     permissions:
       contents: read
       checks: read
@@ -57,21 +57,13 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # Reading classic branch protection needs the App's Administration (read)
-      # permission. The tagged commit always needs every ci.yml job and the
-      # release rehearsal to succeed, whatever the branch rules say.
-      - name: Mint a token to read the branch rules
-        id: rules-app
-        if: ${{ needs.plan.outputs.action == 'tag' }}
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          app-id: ${{ secrets.RELEASE_APP_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-
+      # The required checks are those of the rulesets that apply to main, read
+      # with the job's own token. The tagged commit always needs every ci.yml
+      # job and the release rehearsal to succeed, whatever the rules say.
       - name: Read the required checks
         if: ${{ needs.plan.outputs.action == 'tag' }}
         env:
-          GH_TOKEN: ${{ steps.rules-app.outputs.token }}
+          GH_TOKEN: ${{ github.token }}
         run: >-
           python3 -I scripts/release.py required-checks --repo "$GITHUB_REPOSITORY"
           --require "Quality gate" --require Verus --require MSRV --require "Public API" --require Semver

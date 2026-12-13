@@ -3,6 +3,7 @@
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 
 import release
 from release import Refused
@@ -226,6 +227,43 @@ class Semver(unittest.TestCase):
             release.semver_release_type((0, 3, 0), (0, 4, 0), None)
 
 
+class ConfiguredChecks(unittest.TestCase):
+    def test_a_ruleset_only_branch(self):
+        rules = [
+            {"type": "pull_request", "parameters": {}},
+            {"type": "required_status_checks", "parameters": {"required_status_checks": [
+                {"context": "Quality gate", "integration_id": 15368},
+                {"context": "External CI"},
+                {"context": "Anyone", "integration_id": -1},
+            ]}},
+        ]
+        paths = []
+
+        def gh_json(path):
+            paths.append(path)
+            return rules
+
+        with mock.patch.object(release, "gh_json", gh_json):
+            required = release.configured_checks("owner/repo", "main")
+        self.assertEqual(paths, ["repos/owner/repo/rules/branches/main"])
+        self.assertEqual(required, {
+            release.Required("Quality gate", 15368),
+            release.Required("External CI", None),
+            release.Required("Anyone", None),
+        })
+
+    def test_a_branch_without_rules(self):
+        with mock.patch.object(release, "gh_json", lambda path: []):
+            self.assertEqual(release.configured_checks("owner/repo", "main"), set())
+
+    def test_a_failed_rules_read_fails(self):
+        def gh_json(path):
+            raise Refused("`gh api` failed: HTTP 403")
+
+        with mock.patch.object(release, "gh_json", gh_json), self.assertRaises(Refused):
+            release.configured_checks("owner/repo", "main")
+
+
 class Tagging(unittest.TestCase):
     def test_tag_action(self):
         self.assertEqual(release.tag_action(None, "abc", False, "abc"), "tag")
@@ -271,6 +309,33 @@ class Tagging(unittest.TestCase):
         self.assertEqual(release.checks_verdict(required, actions_only, waited=0, grace=60)[0], "wait")
         both = actions_only + [release.Result("Quality gate", 42, "success")]
         self.assertEqual(release.checks_verdict(required, both, waited=0, grace=60)[0], "pass")
+
+    def test_requirements_with_the_same_label_are_judged_separately(self):
+        # Both render the label "Quality gate (App 42)".
+        pinned = release.Required("Quality gate", 42)
+        literal = release.Required("Quality gate (App 42)", None)
+        self.assertEqual(release.describe(pinned), release.describe(literal))
+        observed = [release.Result("Quality gate (App 42)", 15368, "success")]
+        # A list, so the literal check is judged last: a label-keyed map would let its success overwrite.
+        verdict, reason = release.checks_verdict([pinned, literal], observed, waited=0, grace=60)
+        self.assertEqual(verdict, "wait")
+        self.assertEqual(reason, "waiting for: Quality gate (App 42) (missing)")
+        both = observed + [release.Result("Quality gate", 42, "success")]
+        self.assertEqual(release.checks_verdict([pinned, literal], both, waited=0, grace=60)[0], "pass")
+
+    def test_an_app_pinned_check_met_only_by_a_commit_status_fails_at_once(self):
+        required = {release.Required("External CI", 42)}
+        observed = [release.Result("External CI", None, "success", is_status=True)]
+        verdict, reason = release.checks_verdict(required, observed, waited=0, grace=60)
+        self.assertEqual(verdict, "fail")
+        self.assertIn("reported as a commit status", reason)
+        self.assertIn("External CI (App 42)", reason)
+        # A check run from the pinned App still meets it, whatever the statuses say.
+        with_run = observed + [release.Result("External CI", 42, "success")]
+        self.assertEqual(release.checks_verdict(required, with_run, waited=0, grace=60)[0], "pass")
+        # A requirement for any App accepts the status.
+        self.assertEqual(release.checks_verdict({release.Required("External CI", None)}, observed,
+                                                waited=0, grace=60)[0], "pass")
 
     def test_a_strict_check_fails_when_neutral(self):
         observed = [release.Result("Semver", 15368, "neutral")]

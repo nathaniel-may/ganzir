@@ -41,6 +41,8 @@ TAG = f"v{VERSION}"
 # in rust-toolchain.toml builds, tests and verifies; the `msrv` job checks this one.
 MSRV = "1.89"
 LICENSES = ("LICENSE-MIT", "LICENSE-APACHE")
+# Holds the private-name patterns; read once, then removed from the environment.
+PRIVATE_PATTERNS_VARIABLE = "GANZIR_PRIVATE_PATTERNS"
 # Adding a crate to the release requires a deliberate edit here.
 SHIPPED = (
     "ganzir",
@@ -895,6 +897,15 @@ class Rehearsal:
         return status
 
 
+def private_patterns(given, environ):
+    """The private-name patterns: `given` plus each line of `GANZIR_PRIVATE_PATTERNS`.
+
+    Removes the variable from `environ`, so no command the rehearsal runs, and
+    no build script or test of the candidate, inherits the patterns.
+    """
+    return list(given) + environ.pop(PRIVATE_PATTERNS_VARIABLE, "").splitlines()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     if sys.version_info < (3, 11, 4):
@@ -906,7 +917,8 @@ def main():
         help=f"rehearse publication to crates.io instead of the Git tag {TAG}",
     )
     args = parser.parse_args()
-    patterns = args.private_pattern + os.environ.get("GANZIR_PRIVATE_PATTERNS", "").splitlines()
+    # Before the rehearsal copies the environment for the commands it runs.
+    patterns = private_patterns(args.private_pattern, os.environ)
     try:
         compiled = [re.compile(pattern) for pattern in patterns if pattern.strip()]
     except re.error as error:

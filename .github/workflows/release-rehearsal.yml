@@ -72,6 +72,9 @@ jobs:
       # The rehearsal scans the candidate for private names. The patterns are
       # the repository secret GANZIR_PRIVATE_PATTERNS, one regular expression
       # per line; without it the rehearsal fails rather than skip the scan.
+      # The script reads the variable once at start-up and removes it from its
+      # environment before running anything, so no build script, test or other
+      # command it runs on the candidate inherits the patterns.
       - name: Rehearse the release
         env:
           GANZIR_PRIVATE_PATTERNS: ${{ secrets.GANZIR_PRIVATE_PATTERNS }}
