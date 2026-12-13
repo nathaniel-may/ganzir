@@ -237,7 +237,7 @@ Pass secret _references_ in config and Messages. Resolve each reference inside t
 
 **MSRV.** The minimum supported Rust version (MSRV) is the `rust-version` in the root `Cargo.toml`, now 1.89. CI's MSRV job checks the published crates on it. Raising the MSRV is a breaking change and bumps the version as above. `rust-toolchain.toml` pins the newer toolchain that development, CI and Verus use, and bumping it does not change the MSRV.
 
-**Release checks.** `cargo-semver-checks` gates releases: CI's Semver job checks every pull request against the previous release tag, and against each crate's latest crates.io version once a registry baseline exists. A release pull request also runs `scripts/rehearse-release.py`, which builds the README tutorial and Quickstart against the candidate commit.
+**Release checks.** `cargo-semver-checks` gates releases: CI's Semver job checks every pull request against the previous release tag (or a merged release that is not tagged yet), and against each crate's latest crates.io version once a registry baseline exists. A release pull request also runs `scripts/rehearse-release.py`, which builds the README tutorial and Quickstart against the candidate commit.
 
 **Cutting a release.** A maintainer runs the Prepare release workflow on `main`. It picks the version from the unreleased changelog entries, or takes a typed one, and opens a release pull request that updates the changelog, the crate versions and every version pin. Merging it, once its checks pass, tags the commit `v<version>` and publishes a GitHub Release with that version's notes.
 

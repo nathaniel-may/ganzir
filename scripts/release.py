@@ -557,9 +557,12 @@ def semver_command(root, base, on_crates_io):
     With a known `base`, the change is a release only when it adds a
     `.changes/v*.md`. Without one (the release rehearsal, which runs on a
     release candidate, or a local run), a version above the newest tag is a
-    release. Any other change above the newest tag sits on a merged release
-    that is not tagged yet, so its baseline is that release commit rather than
-    the older tag or crates.io, where the release isn't published yet.
+    release, and so is HEAD when it already carries its version's tag. A
+    release is compared with the release before it, never with its own tag,
+    so tagging a candidate doesn't change its baseline. Any other change above
+    the newest tag sits on a merged release that is not tagged yet, so its
+    baseline is that release commit rather than the older tag or crates.io,
+    where the release isn't published yet.
     `on_crates_io` is called only when the baseline depends on it.
     """
     manifest = tomllib.loads((root / "Cargo.toml").read_text())
@@ -567,10 +570,21 @@ def semver_command(root, base, on_crates_io):
     released = release_tags(run(["git", "tag", "--list", "v*"], cwd=root).split())
     if not released:
         raise Refused("there is no v* tag to compare with; fetch the tags (`fetch-depth: 0`)")
-    previous = released[-1]
     level = highest_level(fragments(root), auto_levels((root / CONFIG).read_text()))
     adds = adds_version_since(root, base)
-    releasing = version > previous if adds is None else adds
+    if adds is None:
+        own_tag = subprocess.run(
+            ["git", "rev-parse", "--quiet", "--verify", f"refs/tags/v{show(version)}^{{commit}}"],
+            cwd=root, capture_output=True, text=True,
+        ).stdout.strip()
+        releasing = version > released[-1] or own_tag == run(["git", "rev-parse", "HEAD"], cwd=root).strip()
+    else:
+        releasing = adds
+    # A release's baseline is the release before it, even once its own tag exists.
+    earlier = [tag for tag in released if tag < version] if releasing else released
+    if not earlier:
+        raise Refused(f"there is no v* tag below v{show(version)} to compare the release with")
+    previous = earlier[-1]
     command = ["cargo", "semver-checks", "--workspace"]
     lines = []
     if version > previous and not releasing:

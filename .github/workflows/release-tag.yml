@@ -109,10 +109,23 @@ jobs:
           fi
           git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "refs/tags/$TAG"
 
+      # The tag is checked again here, on GitHub: it must still point at this
+      # commit, which the checks above passed on, or the notes would go out
+      # with a different commit.
       - name: Publish the GitHub Release
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
         run: |
+          object=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object.type + " " + .object.sha')
+          if [ "${object% *}" = tag ]; then
+            target=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/${object#* }" --jq '.object.sha')
+          else
+            target=${object#* }
+          fi
+          if [ "$target" != "$GITHUB_SHA" ]; then
+            echo "::error::$TAG now points at $target, not $GITHUB_SHA."
+            exit 1
+          fi
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "The $TAG Release already exists."
           else

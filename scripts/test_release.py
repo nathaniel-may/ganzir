@@ -285,6 +285,20 @@ class SemverCommand(unittest.TestCase):
         self.assertNotIn("--release-type", command)
         self.assertEqual(command[command.index("--baseline-rev") + 1], "v0.4.0")
 
+    def test_a_tagged_release_keeps_the_previous_release_as_its_baseline(self):
+        self.git("checkout", "--quiet", self.release_commit)
+        self.git("tag", "v0.5.0")
+        # A re-run of the push check, and the rehearsal without a base.
+        for base in (self.tagged, None):
+            command = self.command(base)
+            self.assertNotIn("--release-type", command)
+            self.assertEqual(command[command.index("--baseline-rev") + 1], "v0.4.0")
+        # A later change compares with the new tag.
+        self.git("checkout", "--quiet", "-")
+        command = self.command(self.release_commit)
+        self.assertEqual(command[command.index("--baseline-rev") + 1], "v0.5.0")
+        self.assertEqual(command[command.index("--release-type") + 1], "minor")
+
     def test_without_a_base_a_version_above_the_tag_is_a_release(self):
         for base in (None, "0" * 40, "f" * 40):
             self.assertNotIn("--release-type", self.command(base))
