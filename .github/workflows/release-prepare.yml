@@ -1,0 +1,115 @@
+# Prepare release: run by hand on `main`. It picks the version, batches the
+# changelog, moves every version and pin, and opens the release pull request.
+# Merging that pull request lets Tag release (release-tag.yml) tag it.
+# scripts/release.py does the work and runs the same way locally.
+name: Prepare release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release, such as 0.5.0. Leave empty for the default from the unreleased fragments.
+        required: false
+        type: string
+        default: ''
+      dry_run:
+        description: Print the version, the changelog section and the diff, and open nothing.
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-prepare
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  # Runs on every dispatch: refuses what it must, and prints what the release
+  # would change without writing anything. A dry run stops here.
+  plan:
+    name: Plan release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Refuse unless on main
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::Prepare release runs only on main, not $GITHUB_REF."
+            exit 1
+          fi
+
+      # Full history and tags, for the version rule.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: |
+          rustup toolchain install
+          rustc --version
+
+      - name: Install changie
+        uses: miniscruff/changie-action@3223cb29b92a0972dedc864ace3da01e04780ae4 # v3.0.1
+        with:
+          version: v1.27.0
+
+      - name: Dry run
+        env:
+          VERSION: ${{ inputs.version }}
+        run: python3 -I scripts/release.py prepare --dry-run --version "$VERSION"
+
+  # Opens the release pull request with the release App's token: a pull
+  # request opened with GITHUB_TOKEN would not run the required checks.
+  open:
+    name: Open release pull request
+    needs: plan
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    environment: release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: |
+          rustup toolchain install
+          rustc --version
+
+      - name: Install changie
+        uses: miniscruff/changie-action@3223cb29b92a0972dedc864ace3da01e04780ae4 # v3.0.1
+        with:
+          version: v1.27.0
+
+      - name: Prepare
+        id: prepare
+        env:
+          VERSION: ${{ inputs.version }}
+        run: >-
+          python3 -I scripts/release.py prepare --version "$VERSION"
+          --body-file "$RUNNER_TEMP/release-body.md" --github-output "$GITHUB_OUTPUT"
+
+      - name: Mint the release App's token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
+      - name: Open the release pull request
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          token: ${{ steps.app.outputs.token }}
+          base: main
+          branch: release/${{ steps.prepare.outputs.tag }}
+          commit-message: Release ${{ steps.prepare.outputs.tag }}
+          title: Release ${{ steps.prepare.outputs.tag }}
+          body-path: ${{ runner.temp }}/release-body.md
+          sign-commits: true
+          delete-branch: true

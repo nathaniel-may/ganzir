@@ -7,19 +7,44 @@ versionFormat: '## [{{.VersionNoPrefix}}]'
 headerFormat: 'Released as the Git tag `{{.Version}}` of <https://github.com/nathaniel-may/ganzir>. Install it as a Git dependency.'
 kindFormat: '### {{.Kind}}'
 changeFormat: '- {{.Body}}'
+# `auto` is each kind's bump for `changie batch auto` and `changie next auto`.
+# While Ganzir is below 1.0, Breaking changes bumps the minor version and every
+# other kind the patch version; changie's `major` would take 0.x straight to
+# 1.0.0. The release for 1.0.0 switches Breaking changes to `major` and Added
+# to `minor`, and leaves the rest at `patch`.
 kinds:
   - label: Breaking changes
+    auto: minor
   - label: Upgrade
     changeFormat: '1. {{.Body}}'
+    auto: patch
   - label: Added
+    auto: patch
   - label: Changed
+    auto: patch
   - label: Deprecated
+    auto: patch
   - label: Removed
+    auto: patch
   - label: Fixed
+    auto: patch
   - label: Security
+    auto: patch
 newlines:
   beforeChangelogVersion: 1
   beforeHeaderTemplate: 1
   beforeKind: 1
   afterKind: 1
   endOfVersion: 1
+# Every place that names the release version, listed once. `changie merge`
+# rewrites each match to the newest version. `scripts/release.py check` fails
+# when applying them for the current version would change a file, when an
+# entry matches nothing, or when a tracked file has a `tag = "v…"` pin that no
+# entry covers. Keep each entry on one line as a JSON object, which YAML reads
+# as a flow mapping, so the script reads the list without a YAML library.
+replacements:
+  - {"path": "Cargo.toml", "find": "^version = \"[0-9]+\\.[0-9]+\\.[0-9]+\"$", "replace": "version = \"{{.VersionNoPrefix}}\""}
+  - {"path": "Cargo.toml", "find": "^(ganzir[a-z-]* = \\{ path = \"crates/ganzir[a-z-]*\", version = \")[0-9]+\\.[0-9]+\\.[0-9]+(\" \\})$", "replace": "${1}{{.VersionNoPrefix}}${2}"}
+  - {"path": "README.md", "find": "(git = \"https://github\\.com/nathaniel-may/ganzir\", tag = \")v[0-9]+\\.[0-9]+\\.[0-9]+(\")", "replace": "${1}{{.Version}}${2}"}
+  - {"path": "crates/ganzir-requests/src/lib.rs", "find": "(git = \"https://github\\.com/nathaniel-may/ganzir\", tag = \")v[0-9]+\\.[0-9]+\\.[0-9]+(\")", "replace": "${1}{{.Version}}${2}"}
+  - {"path": "crates/ganzir-test/src/lib.rs", "find": "(git = \"https://github\\.com/nathaniel-may/ganzir\", tag = \")v[0-9]+\\.[0-9]+\\.[0-9]+(\")", "replace": "${1}{{.Version}}${2}"}

@@ -32,7 +32,9 @@ WORKFLOW = ROOT / ".github/workflows/ci.yml"
 EXAMPLE = ROOT / "examples/quickstart"
 FIRST_PLUGIN_HEADING = "Write and test a plugin"
 CONSUMER_DEPENDENCY_SECTIONS = ("dependencies", "dev-dependencies")
-VERSION = "0.3.0"
+# The release being rehearsed: the workspace version, which Prepare release sets.
+with (ROOT / "Cargo.toml").open("rb") as manifest:
+    VERSION = tomllib.load(manifest)["workspace"]["package"]["version"]
 REPOSITORY = "https://github.com/nathaniel-may/ganzir"
 TAG = f"v{VERSION}"
 # The declared MSRV: `rust-version` in the root Cargo.toml. The pinned toolchain
@@ -74,6 +76,8 @@ CI_COMMANDS = {
     "quality-gate": (
         INSTALL_RUST,
         "python3 -I scripts/check-design-basis.py",
+        "python3 -I -m unittest discover -s scripts -p 'test_*.py'",
+        "python3 -I scripts/release.py check",
         "cargo fmt --all --check",
         "cargo clippy --workspace --all-targets -- -D warnings",
         "cargo test --workspace",
@@ -114,17 +118,12 @@ CI_COMMANDS = {
         'test -z "$(git status --porcelain -- public-api)"'
         " || { git status --short -- public-api; git diff -- public-api; exit 1; }",
     ),
-    # Semver checks need a published baseline: until ganzir is on crates.io the
-    # command reports that and passes, and from the first release on it runs
-    # `cargo semver-checks` against crates.io. Step 2 runs it, so it gates releases.
+    # cargo-semver-checks against the newest `v*` tag, or crates.io once Ganzir
+    # is published there. Step 2 runs it, so it gates releases. CI installs the
+    # tool and changie with Actions, so the rehearsal needs both on PATH.
     "semver": (
         INSTALL_RUST,
-        "cargo install --locked cargo-semver-checks --version 0.52.0",
-        "status=$(curl -s -o /dev/null -w '%{http_code}' https://index.crates.io/ga/nz/ganzir);"
-        ' if [ "$status" = 404 ]; then echo "ganzir is not on crates.io yet, so there is no semver baseline.'
-        ' The check starts with the first release.";'
-        ' elif [ "$status" = 200 ]; then cargo semver-checks --workspace;'
-        ' else echo "crates.io index returned HTTP $status"; exit 1; fi',
+        "python3 -I scripts/release.py semver",
     ),
 }
 STEPS = (
@@ -445,6 +444,10 @@ class Rehearsal:
     def preconditions(self):
         self.clean()
         self.identify()
+        # CI installs these with Actions, so step 2 cannot run their install commands.
+        for tool, probe in (("changie", ["changie", "--version"]), ("cargo-semver-checks", ["cargo", "semver-checks", "--version"])):
+            installed = shutil.which(probe[0]) and subprocess.run(probe, capture_output=True).returncode == 0
+            require(installed, f"{tool} is not installed; .github/workflows/ci.yml names the version CI uses")
         self.run(["rustup", "toolchain", "install", self.channel])
         rustc = self.run(["rustc", "--version"]).stdout.strip()
         self.record(f"Rust `{rustc}`")
@@ -849,8 +852,9 @@ class Rehearsal:
             "Record the source commit.",
             "Run this script on the public commit with the private-name patterns"
             + (" and `--crates-io`." if self.crates_io else "."),
-            f"Tag the public commit `{TAG}`.",
-            "Publish in the recorded order." if self.crates_io else f"Push the tag `{TAG}`.",
+            f"Tag the public commit `{TAG}`." if self.crates_io
+            else f"Merge the release pull request. Tag release tags it `{TAG}` and publishes the GitHub Release.",
+            *(("Publish in the recorded order.",) if self.crates_io else ()),
         ]
         self.record("### For the human\n\n" + "\n".join(f"{i}. {step}" for i, step in enumerate(steps, 1)))
 

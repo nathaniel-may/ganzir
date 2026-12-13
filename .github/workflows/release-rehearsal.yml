@@ -1,0 +1,78 @@
+# Release rehearsal: runs scripts/rehearse-release.py at the head of a release
+# pull request, one whose changes add a `.changes/v*.md`, and again on the
+# release commit when it reaches `main`, where Tag release requires it to
+# succeed. Other pull requests and pushes skip the rehearsal, which counts as
+# passing a required check. It is not part of ci.yml because the rehearsal
+# itself runs every ci.yml command.
+name: Release rehearsal
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  detect:
+    name: Detect release
+    runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.detect.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - id: detect
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        # Two lines, so a failing detector fails the step instead of skipping the rehearsal.
+        run: |
+          release=$(python3 -I scripts/release.py is-release --base "$BASE")
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+
+  rehearse:
+    name: Release rehearsal
+    needs: detect
+    if: ${{ needs.detect.outputs.release == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      # The release candidate itself, not the merge commit, with tags for the
+      # Semver baseline.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: |
+          rustup toolchain install
+          rustc --version
+
+      - name: Install changie
+        uses: miniscruff/changie-action@3223cb29b92a0972dedc864ace3da01e04780ae4 # v3.0.1
+        with:
+          version: v1.27.0
+
+      - name: Install cargo-semver-checks
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: cargo-semver-checks@0.52.0
+          fallback: none
+
+      # The rehearsal scans the candidate for private names. The patterns are
+      # the repository secret GANZIR_PRIVATE_PATTERNS, one regular expression
+      # per line; without it the rehearsal fails rather than skip the scan.
+      - name: Rehearse the release
+        env:
+          GANZIR_PRIVATE_PATTERNS: ${{ secrets.GANZIR_PRIVATE_PATTERNS }}
+        run: python3 -I scripts/rehearse-release.py

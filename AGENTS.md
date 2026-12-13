@@ -12,13 +12,15 @@ Before a design decision or a docs change, read and use the [design basis](docs/
 
 ## README versions
 
-Dependency snippets pin the latest release tag. In-repo examples, including the Quickstart's clone, track the default branch. A release's preparation moves every pin to the new tag.
+Dependency snippets pin the latest release tag. In-repo examples, including the Quickstart's clone, track the default branch. `.changie.yaml`'s `replacements` list every place that names the release version: the workspace and path dependency versions in `Cargo.toml` and each `tag = "v…"` pin. A release moves them all. A new pin needs a new entry there, or `scripts/release.py check` fails.
 
 ## Changelog
 
-Add a Changie fragment for each pull request unless it touches only `docs/design-basis/`. Write for someone upgrading Ganzir. Run `changie new` or create a uniquely named `.yaml` file under `.changes/unreleased/` with `kind` (a label from `.changie.yaml`), `body` (the entry text), and `time` (an RFC 3339 timestamp).
+Add a Changie fragment for each pull request unless it touches only `docs/design-basis/`. Write for someone upgrading Ganzir. Run `changie new` or create a uniquely named `.yaml` file under `.changes/unreleased/` with `kind` (a label from `.changie.yaml`), `body` (the entry text), and `time` (an RFC 3339 timestamp). End the file with one newline. Don't edit `CHANGELOG.md` or the `.changes/v*.md` files by hand outside a release pull request.
 
-For a release, run `changie batch v<version>`. If the batched version file has an `Upgrade` section, rename it to `Upgrade from v<previous>` and number its steps in order. Run `changie merge` and commit the changelog and changes under `.changes/`.
+A release is the Prepare release workflow (`.github/workflows/release-prepare.yml`), run on `main`. It takes the version from the fragments' `auto` levels unless one is typed, batches the changelog, renames the `Upgrade` section to `Upgrade from v<previous>` and numbers its steps, moves every version and pin, and opens a release pull request. Its `dry_run` input prints the result instead. After the pull request merges and its checks pass, Tag release (`release-tag.yml`) creates the annotated tag and the GitHub Release. Only the commit that added the version file takes the tag. If its Tag release run fails or is cancelled before tagging, every later push fails Tag release until that run is re-run, after re-running any required check that failed. If the tag was pushed but the GitHub Release was not published, re-run that same run to publish it. The release App needs Contents and Pull requests (read and write) and Administration (read). The release rehearsal reads its private-name patterns from the repository secret `GANZIR_PRIVATE_PATTERNS`, one regular expression per line. `python3 -I scripts/release.py prepare --dry-run` shows the same result locally.
+
+Every pull request runs `scripts/release.py check`: all versions agree with the newest version in `CHANGELOG.md`, the fragments batch, `CHANGELOG.md` is what `changie merge` writes, and every file under `.changes/` ends with one newline. The Semver job compares each pull request with the newest `v*` tag. A release pull request also runs the release rehearsal (`release-rehearsal.yml`).
 
 ## Rust
 
@@ -41,6 +43,8 @@ To refresh the snapshots, install the Public API job's pinned nightly and `cargo
 Run before opening a PR, from the repository root:
 
 - `python3 -I scripts/check-design-basis.py`
+- `python3 -I -m unittest discover -s scripts -p 'test_*.py'` (the release script's unit tests)
+- `python3 -I scripts/release.py check` (versions agree and the changelog is generated; needs [changie](https://changie.dev) 1.27.0)
 - `cargo fmt --all --check`
 - `cargo clippy --workspace --all-targets -- -D warnings`
 - `cargo test --workspace`

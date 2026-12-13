@@ -1,0 +1,116 @@
+# Tag release: on each push to `main`, tags the newest version in CHANGELOG.md
+# once its release pull request has merged and every required check on the
+# release commit has passed, then publishes its GitHub Release. Only the commit
+# that added `.changes/v<version>.md` takes the tag: if its run failed or was
+# cancelled, later pushes fail until that run is re-run. Safe to re-run: a tag
+# already on this commit only creates a missing Release, a tag on an earlier
+# commit means the version was released before, and a tag on any other commit
+# fails.
+name: Tag release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Plan tag
+    runs-on: ubuntu-latest
+    outputs:
+      action: ${{ steps.plan.outputs.action }}
+      tag: ${{ steps.plan.outputs.tag }}
+    steps:
+      # Full history and tags, to find the version's tag and its commit.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - id: plan
+        run: python3 -I scripts/release.py tag-plan --sha "$GITHUB_SHA" --github-output "$GITHUB_OUTPUT"
+
+  tag:
+    name: Tag release
+    needs: plan
+    if: ${{ needs.plan.outputs.action != 'none' }}
+    runs-on: ubuntu-latest
+    environment: release
+    timeout-minutes: 300
+    # GITHUB_TOKEN reads the check results while waiting: it lasts the whole job,
+    # where an App installation token expires after an hour.
+    permissions:
+      contents: read
+      checks: read
+      statuses: read
+    env:
+      TAG: ${{ needs.plan.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Reading classic branch protection needs the App's Administration (read)
+      # permission. The tagged commit always needs every ci.yml job and the
+      # release rehearsal to succeed, whatever the branch rules say.
+      - name: Mint a token to read the branch rules
+        id: rules-app
+        if: ${{ needs.plan.outputs.action == 'tag' }}
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
+      - name: Read the required checks
+        if: ${{ needs.plan.outputs.action == 'tag' }}
+        env:
+          GH_TOKEN: ${{ steps.rules-app.outputs.token }}
+        run: >-
+          python3 -I scripts/release.py required-checks --repo "$GITHUB_REPOSITORY"
+          --require "Quality gate" --require Verus --require MSRV --require "Public API" --require Semver
+          --require "Release rehearsal" --exclude "Plan tag" --exclude "Tag release"
+          --output "$RUNNER_TEMP/required-checks.json"
+
+      - name: Wait for the required checks
+        if: ${{ needs.plan.outputs.action == 'tag' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 -I scripts/release.py wait-for-checks --repo "$GITHUB_REPOSITORY" --sha "$GITHUB_SHA"
+          --required-file "$RUNNER_TEMP/required-checks.json" --timeout 16200
+
+      # Minted after the wait, so it is fresh for the push and the Release.
+      - name: Mint the release App's token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
+      - name: Create and push the annotated tag
+        if: ${{ needs.plan.outputs.action == 'tag' }}
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+        run: |
+          user_id=$(gh api "/users/${APP_SLUG}[bot]" --jq .id)
+          git -c user.name="${APP_SLUG}[bot]" -c user.email="${user_id}+${APP_SLUG}[bot]@users.noreply.github.com" \
+            tag -a "$TAG" -m "Ganzir $TAG" "$GITHUB_SHA"
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "refs/tags/$TAG"
+
+      - name: Publish the GitHub Release
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "The $TAG Release already exists."
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --notes-file ".changes/$TAG.md"
+          fi

@@ -1,0 +1,290 @@
+"""Unit tests for scripts/release.py. Run: python3 -I -m unittest discover -s scripts -p 'test_*.py'."""
+
+from pathlib import Path
+import tempfile
+import unittest
+
+import release
+from release import Refused
+
+ROOT = Path(__file__).resolve().parents[1]
+LEVELS = {"Breaking changes": "minor", "Upgrade": "patch", "Added": "patch", "Fixed": "patch"}
+FRAGMENTS = [("a-breaking.yaml", "Breaking changes"), ("b-upgrade.yaml", "Upgrade"), ("c-added.yaml", "Added")]
+TAGS = ["v0.1.0", "v0.2.0", "v0.3.0", "v0.4.0"]
+# Built in two parts so this file holds no pin for the agreement check to find.
+REPOSITORY = 'git = "https://github.com/nathaniel-may/ganzir", tag = "'
+PIN_FIND = r'(git = "https://github\.com/nathaniel-may/ganzir", tag = ")v[0-9]+\.[0-9]+\.[0-9]+(")'
+
+
+def choose(requested=None, *, found=FRAGMENTS, tags=TAGS, latest=(0, 4, 0), default=(0, 5, 0)):
+    return release.choose_version(
+        requested=requested, default=default, latest=latest, tags=tags, found=found, levels=LEVELS,
+    )
+
+
+class VersionRule(unittest.TestCase):
+    def test_default_comes_from_the_fragments(self):
+        choice = choose()
+        self.assertEqual(choice.version, (0, 5, 0))
+        self.assertEqual(choice.previous, (0, 4, 0))
+        self.assertIn("default", choice.how)
+        self.assertIsNone(choice.note)
+
+    def test_a_higher_typed_version_wins_without_a_note(self):
+        choice = choose("1.0.0")
+        self.assertEqual(choice.version, (1, 0, 0))
+        self.assertIn("typed", choice.how)
+        self.assertIsNone(choice.note)
+
+    def test_a_lower_typed_version_wins_with_a_note_naming_the_fragments(self):
+        choice = choose("v0.4.1")
+        self.assertEqual(choice.version, (0, 4, 1))
+        self.assertIn("v0.4.1 is a patch release", choice.note)
+        self.assertIn("v0.5.0", choice.note)
+        self.assertIn("`a-breaking.yaml` (Breaking changes)", choice.note)
+        self.assertNotIn("c-added.yaml", choice.note)
+
+    def test_an_equal_version_is_refused(self):
+        with self.assertRaisesRegex(Refused, "tag v0.4.0 already exists"):
+            choose("0.4.0")
+
+    def test_a_lower_version_is_refused(self):
+        with self.assertRaisesRegex(Refused, "not above the newest tag v0.4.0"):
+            choose("0.3.5")
+
+    def test_an_existing_tag_is_refused(self):
+        with self.assertRaisesRegex(Refused, "tag v0.3.0 already exists"):
+            choose("0.3.0")
+
+    def test_no_fragments_is_refused(self):
+        with self.assertRaisesRegex(Refused, "no fragments"):
+            choose(found=[])
+
+    def test_an_untagged_changelog_version_is_refused(self):
+        with self.assertRaisesRegex(Refused, "newest changelog version is v0.5.0 but the newest tag is v0.4.0"):
+            choose(latest=(0, 5, 0), default=(0, 5, 1))
+
+    def test_tags_compare_as_versions_not_text(self):
+        choice = choose(tags=["v0.9.0", "v0.10.0", "not-a-release"], latest=(0, 10, 0), default=(0, 10, 1))
+        self.assertEqual(choice.previous, (0, 10, 0))
+
+    def test_an_unknown_kind_is_refused(self):
+        with self.assertRaisesRegex(Refused, "unknown kind 'Mystery'"):
+            choose(found=[("x.yaml", "Mystery")])
+
+    def test_a_malformed_version_is_refused(self):
+        with self.assertRaisesRegex(Refused, "not a version"):
+            choose("0.5")
+
+
+class UpgradeEdit(unittest.TestCase):
+    SECTION = (
+        "## [0.5.0]\n\n### Breaking changes\n\n- Something.\n\n"
+        "### Upgrade\n\n1. First step.\n1. Second step,\n   which wraps.\n1. Third step.\n\n"
+        "### Added\n\n1. Not an upgrade step.\n"
+    )
+
+    def test_renames_and_numbers_the_steps(self):
+        edited = release.edit_upgrade(self.SECTION, "v0.4.0")
+        self.assertIn("### Upgrade from v0.4.0\n\n1. First step.\n2. Second step,\n   which wraps.\n3. Third step.\n", edited)
+        self.assertIn("### Added\n\n1. Not an upgrade step.\n", edited)
+        self.assertNotIn("### Upgrade\n", edited)
+
+    def test_without_an_upgrade_section_nothing_changes(self):
+        text = "## [0.4.1]\n\n### Fixed\n\n- A fix.\n"
+        self.assertEqual(release.edit_upgrade(text, "v0.4.0"), text)
+
+    def test_two_upgrade_sections_are_refused(self):
+        with self.assertRaises(Refused):
+            release.edit_upgrade("### Upgrade\n\n1. a\n\n### Upgrade\n\n1. b\n", "v0.4.0")
+
+    def test_one_final_newline(self):
+        self.assertEqual(release.one_final_newline("text\n\n\n"), "text\n")
+        self.assertEqual(release.one_final_newline("text"), "text\n")
+
+
+class Agreement(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.root = Path(self.directory.name)
+        self.entries = [{"path": "README.md", "find": PIN_FIND, "replace": "${1}{{.Version}}${2}"}]
+
+    def tearDown(self):
+        self.directory.cleanup()
+
+    def write(self, name, text):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        return name
+
+    def problems(self, *files):
+        return release.pin_problems(self.root, (0, 4, 0), self.entries, list(files))
+
+    def test_listed_pins_at_the_version_pass(self):
+        readme = self.write("README.md", f"ganzir = {{ {REPOSITORY}v0.4.0\" }}\n")
+        self.assertEqual(self.problems(readme), [])
+
+    def test_a_listed_pin_at_another_version_fails(self):
+        readme = self.write("README.md", f"ganzir = {{ {REPOSITORY}v0.3.0\" }}\n")
+        [problem] = self.problems(readme)
+        self.assertIn("README.md:1:", problem)
+        self.assertIn("v0.4.0", problem)
+
+    def test_a_stray_pin_fails(self):
+        readme = self.write("README.md", f"ganzir = {{ {REPOSITORY}v0.4.0\" }}\n")
+        stray = self.write("docs/guide.md", f"\nganzir = {{ {REPOSITORY}v0.4.0\" }}\n")
+        [problem] = self.problems(readme, stray)
+        self.assertIn("docs/guide.md:2:", problem)
+        self.assertIn("not in .changie.yaml's replacements", problem)
+
+    def test_the_changelog_may_quote_old_pins(self):
+        readme = self.write("README.md", f"ganzir = {{ {REPOSITORY}v0.4.0\" }}\n")
+        history = self.write("CHANGELOG.md", f"ganzir = {{ {REPOSITORY}v0.1.0\" }}\n")
+        version_file = self.write(".changes/v0.1.0.md", f"ganzir = {{ {REPOSITORY}v0.1.0\" }}\n")
+        self.assertEqual(self.problems(readme, history, version_file), [])
+
+    def test_a_replacement_that_matches_nothing_fails(self):
+        readme = self.write("README.md", "No pins here.\n")
+        [problem] = self.problems(readme)
+        self.assertIn("matches nothing", problem)
+
+    def test_a_replacement_path_that_matches_no_file_fails(self):
+        self.entries[0]["path"] = "MISSING.md"
+        [problem] = self.problems()
+        self.assertIn("matches no file", problem)
+
+    def test_workspace_versions(self):
+        self.write("Cargo.toml", (
+            '[workspace]\nmembers = ["crates/a"]\n\n[workspace.package]\nversion = "0.4.0"\n\n'
+            '[workspace.dependencies]\na = { path = "crates/a", version = "0.3.0" }\n'
+        ))
+        self.write("crates/a/Cargo.toml", '[package]\nname = "a"\nversion.workspace = true\n')
+        self.write("Cargo.lock", 'version = 4\n\n[[package]]\nname = "a"\nversion = "0.3.0"\n')
+        problems = release.workspace_problems(self.root, (0, 4, 0))
+        self.assertEqual(len(problems), 2, problems)
+        self.assertIn("a has version 0.3.0", problems[0])
+        self.assertIn("Cargo.lock: a is 0.3.0", problems[1])
+
+
+class Repository(unittest.TestCase):
+    """The repository's own configuration."""
+
+    def test_every_kind_has_an_auto_level(self):
+        levels = release.auto_levels((ROOT / release.CONFIG).read_text())
+        self.assertEqual(levels["Breaking changes"], "minor")
+        self.assertEqual({level for kind, level in levels.items() if kind != "Breaking changes"}, {"patch"})
+
+    def test_the_replacements_parse(self):
+        entries = release.replacements((ROOT / release.CONFIG).read_text())
+        self.assertIn("Cargo.toml", {entry["path"] for entry in entries})
+
+    def test_a_multi_line_replacement_is_refused(self):
+        with self.assertRaisesRegex(Refused, "one line"):
+            release.replacements("replacements:\n  - path: README.md\n    find: x\n    replace: y\n")
+
+
+class Templates(unittest.TestCase):
+    def test_render_and_expand(self):
+        template = release.render("${1}{{.Version}}/{{ .VersionNoPrefix }}${2}$$", (0, 5, 0))
+        self.assertEqual(template, "${1}v0.5.0/0.5.0${2}$$")
+        match = release.re.search(r"(a)(b)", "ab")
+        self.assertEqual(release.expand(template, match), "av0.5.0/0.5.0b$")
+
+    def test_an_unknown_field_is_refused(self):
+        with self.assertRaises(Refused):
+            release.render("{{.Date}}", (0, 5, 0))
+
+
+class Endings(unittest.TestCase):
+    def test_each_file_ends_with_one_newline(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            changes = root / ".changes" / "unreleased"
+            changes.mkdir(parents=True)
+            (changes / ".gitkeep").write_text("")
+            (changes / "good.yaml").write_text("kind: Added\n")
+            (changes / "none.yaml").write_text("kind: Added")
+            (root / ".changes" / "v0.1.0.md").write_text("## [0.1.0]\n\n")
+            problems = release.ending_problems(root)
+        self.assertEqual(sorted(problem.split()[0] for problem in problems),
+                         [".changes/unreleased/none.yaml", ".changes/v0.1.0.md"])
+
+
+class Semver(unittest.TestCase):
+    def test_a_release_derives_its_type_from_the_version(self):
+        self.assertIsNone(release.semver_release_type((0, 5, 0), (0, 4, 0), "patch"))
+
+    def test_an_unreleased_change_takes_its_type_from_the_fragments(self):
+        self.assertEqual(release.semver_release_type((0, 4, 0), (0, 4, 0), "minor"), "major")
+        self.assertEqual(release.semver_release_type((0, 4, 0), (0, 4, 0), "patch"), "minor")
+        self.assertEqual(release.semver_release_type((0, 4, 0), (0, 4, 0), None), "minor")
+        self.assertEqual(release.semver_release_type((1, 2, 0), (1, 2, 0), "minor"), "minor")
+
+    def test_a_version_below_the_tag_is_refused(self):
+        with self.assertRaises(Refused):
+            release.semver_release_type((0, 3, 0), (0, 4, 0), None)
+
+
+class Tagging(unittest.TestCase):
+    def test_tag_action(self):
+        self.assertEqual(release.tag_action(None, "abc", False, "abc"), "tag")
+        self.assertEqual(release.tag_action("abc", "abc", True, "abc"), "release")
+        self.assertEqual(release.tag_action("old", "abc", True, "old"), "none")
+        with self.assertRaisesRegex(Refused, "not an ancestor"):
+            release.tag_action("other", "abc", False, "other")
+
+    def test_a_later_commit_never_takes_an_untagged_release(self):
+        with self.assertRaisesRegex(Refused, "release commit rel was never tagged, and later is a later commit"):
+            release.tag_action(None, "later", False, "rel")
+
+    def test_is_release(self):
+        self.assertTrue(release.adds_version_file([".changes/v0.5.0.md", "CHANGELOG.md"]))
+        self.assertFalse(release.adds_version_file([".changes/unreleased/x.yaml", "README.md"]))
+
+    def test_checks_verdict(self):
+        verdict = release.checks_verdict
+        Required, Result = release.Required, release.Result
+        ci = {Required("CI", 15368)}
+        self.assertEqual(verdict(ci, [Result("CI", 15368, "success"), Result("Other", 1, "failure")], waited=0, grace=60)[0], "pass")
+        self.assertEqual(verdict(ci, [], waited=0, grace=60)[0], "wait")
+        self.assertEqual(verdict(ci, [Result("CI", 15368, "pending")], waited=999, grace=60)[0], "wait")
+        self.assertEqual(verdict(ci, [Result("CI", 15368, "failure")], waited=0, grace=60)[0], "fail")
+        self.assertEqual(verdict(ci, [], waited=60, grace=60), ("fail", "no checks ran on this commit"))
+        self.assertEqual(verdict(set(), [Result("CI", 15368, "success")], waited=0, grace=60)[0], "fail")
+
+    def test_a_missing_required_check_is_never_a_pass(self):
+        required = {release.Required("CI", 15368), release.Required("Release rehearsal", 15368, strict=True)}
+        observed = [release.Result("CI", 15368, "success")]
+        self.assertEqual(release.checks_verdict(required, observed, waited=9999, grace=60),
+                         ("wait", "waiting for: Release rehearsal (Actions, must succeed) (missing)"))
+
+    def test_a_result_from_another_app_does_not_count(self):
+        required = {release.Required("CI", 15368)}
+        observed = [release.Result("CI", 999, "success")]
+        self.assertEqual(release.checks_verdict(required, observed, waited=0, grace=60)[0], "wait")
+        self.assertEqual(release.checks_verdict({release.Required("CI", None)}, observed, waited=0, grace=60)[0], "pass")
+
+    def test_the_same_name_from_two_apps_needs_both(self):
+        required = {release.Required("Quality gate", 42), release.Required("Quality gate", 15368, strict=True)}
+        actions_only = [release.Result("Quality gate", 15368, "success")]
+        self.assertEqual(release.checks_verdict(required, actions_only, waited=0, grace=60)[0], "wait")
+        both = actions_only + [release.Result("Quality gate", 42, "success")]
+        self.assertEqual(release.checks_verdict(required, both, waited=0, grace=60)[0], "pass")
+
+    def test_a_strict_check_fails_when_neutral(self):
+        observed = [release.Result("Semver", 15368, "neutral")]
+        self.assertEqual(release.checks_verdict({release.Required("Semver", 15368, strict=True)},
+                                                observed, waited=0, grace=60)[0], "fail")
+        self.assertEqual(release.checks_verdict({release.Required("Semver", 15368)},
+                                                observed, waited=0, grace=60)[0], "pass")
+
+    def test_a_strict_check_fails_when_skipped(self):
+        observed = [release.Result("Release rehearsal", 15368, "skipped")]
+        self.assertEqual(release.checks_verdict({release.Required("Release rehearsal", 15368, strict=True)},
+                                                observed, waited=0, grace=60)[0], "fail")
+        self.assertEqual(release.checks_verdict({release.Required("Release rehearsal", 15368)},
+                                                observed, waited=0, grace=60)[0], "pass")
+
+if __name__ == "__main__":
+    unittest.main()
