@@ -158,6 +158,8 @@ pub trait Response: Message<Paired = <Self as Response>::Request> {
 /// A hand-written implementation, such as a code generator's, is supported
 /// if it keeps the contract `messages!` keeps:
 ///
+/// - Each Message type has its own variant and its own index, and a value
+///   injected as one type projects only as that type.
 /// - `NAMES`, `KINDS` and `PAIRED` have one entry per variant, in index
 ///   order, and describe it consistently.
 /// - Each Request is paired with its Response, and that Response with it.
@@ -201,8 +203,9 @@ pub trait Messages:
 /// `ganzir_macros::uses!`.
 ///
 /// A hand-written impl keeps the [`Messages`] contract: `INDEX` is the
-/// index of `T`'s variant, `inject(t)` depends only on `t`, and `project`
-/// finds a `T` in exactly the values `inject` builds from one.
+/// index of `T`'s own variant, which holds no other Message type,
+/// `inject(t)` depends only on `t`, and `project` finds a `T` in exactly
+/// the values `inject` builds from one.
 ///
 /// The diagnostic names the fix. A plugin that sends a type missing from
 /// its `uses!` list does not compile, and the error says "add `Pong` to

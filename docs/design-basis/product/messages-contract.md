@@ -23,6 +23,7 @@ Covers the application's Message enum: its `Messages` implementation and its `Co
 
 An application declares its Messages with `ganzir_macros::messages!`. A hand-written `Messages` and `Contains` implementation, such as a code generator's, is supported, but it must keep the contract the macro keeps:
 
+- Each Message type has its own variant and its own index, and a value injected as one type projects only as that type.
 - `NAMES`, `KINDS` and `PAIRED` describe its variants consistently, one entry per variant, in index order.
 - Each Request is paired with its Response, and that Response with it.
 - `index()` is a function of the value, and agrees with `Contains<T>::INDEX` for the variant holding a `T`.
