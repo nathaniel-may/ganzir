@@ -1415,7 +1415,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
     // design-basis:request-lifecycle, design-basis:messages-contract
     #[cfg_attr(verus_only, verus_spec(r =>
         ensures
-            #[verifier::proof_note("design-basis:request-lifecycle: a Request is delivered to the provider stored with it, and to no other plugin")]
+            #[verifier::proof_note("design-basis:request-lifecycle: a Request's target list is the provider stored with it, and no other plugin")]
             verification::request_target(env, r@),
     ))]
     fn request_target(env: &Envelope<M>) -> Vec<PluginId> {
@@ -1500,7 +1500,8 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
                 dispatched = dispatched.push(target);
             }
         }
-        // A Request went to exactly the provider stored with it.
+        // The recorded recipients of a Request are exactly the provider
+        // stored with it.
         #[cfg(verus_only)]
         proof! {
             assert(dispatched =~= all);
