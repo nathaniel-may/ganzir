@@ -5,8 +5,9 @@ The Private names workflow runs this script from the trusted side (the base
 branch, or `main` itself) against a pull request's checkout, so nothing the
 pull request changed runs while the patterns are in reach. The patterns are
 `--private-pattern` values plus each line of `GANZIR_PRIVATE_PATTERNS`, which
-the script removes from its environment before running Git. It reports which
-paths match, never the pattern or the matching text.
+the script removes from its environment before running Git. It reports only
+how many tracked files match: their paths can hold the private names, and CI
+logs are public. Run it locally with the patterns to see which files match.
 
     python3 -I scripts/scan-private-names.py <checkout>
 """
@@ -62,6 +63,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("tree", type=Path, help="the checkout to scan")
     parser.add_argument("--private-pattern", action="append", default=[], metavar="REGEX")
+    parser.add_argument("--show-paths", action="store_true", help="print the matching paths; never in CI")
     args = parser.parse_args()
     try:
         patterns = read_patterns(args.private_pattern, os.environ)
@@ -71,9 +73,11 @@ def main():
         parser.error(f"no private-name patterns given: set {VARIABLE} or pass --private-pattern")
     names = tracked_files(args.tree)
     matches = scan(args.tree, names, patterns)
-    for match in matches:
-        print(match, file=sys.stderr)
     if matches:
+        print(f"{len(matches)} of {len(names)} tracked files match a private-name pattern.", file=sys.stderr)
+        if args.show_paths:
+            for match in matches:
+                print(match, file=sys.stderr)
         return 1
     print(f"{len(names)} tracked files passed the scan with {len(patterns)} private-name patterns.")
     return 0

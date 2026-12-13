@@ -1,5 +1,5 @@
-# Private names: scans each pull request's tracked files, and each push to
-# `main`, for the private-name patterns in the repository secret
+# Private names: scans each pull request from a branch of this repository,
+# and each push to `main`, for the private-name patterns in the repository secret
 # GANZIR_PRIVATE_PATTERNS (one regular expression per line). Tag release
 # requires this check on the release commit.
 #
@@ -8,7 +8,10 @@
 # and the job runs the base branch's scanner; the pull request's head is
 # checked out only as files to read. Nothing in that checkout runs. Release
 # rehearsal (release-rehearsal.yml) builds and tests the candidate in a job
-# without secrets, and skips its own scan.
+# without secrets, and skips its own scan. A pull request from a fork is not
+# scanned: a fork could probe the patterns one guess at a time through the
+# check's result. The scan prints only a count, never a path, since paths can
+# hold the private names and the logs are public.
 name: Private names
 
 on:
@@ -22,6 +25,7 @@ permissions:
 jobs:
   scan:
     name: Private names
+    if: ${{ github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     steps:
       # The scanner: the base branch for a pull request, the pushed commit for main.

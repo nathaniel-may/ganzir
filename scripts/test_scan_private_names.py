@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -43,12 +44,21 @@ class Scan(unittest.TestCase):
         self.track("README.md", "Nothing private.\n")
         self.assertEqual(self.scan(), [])
 
-    def test_contents_and_paths_match_without_printing_the_pattern(self):
+    def test_contents_and_paths_match(self):
         self.track("src/lib.rs", f"// from {SECRET}\n")
         self.track(f"docs/{SECRET}.md", "fine\n")
-        matches = self.scan()
-        self.assertEqual(len(matches), 2)
-        self.assertTrue(all(SECRET not in match.split(":", 1)[1] for match in matches))
+        self.assertEqual(len(self.scan()), 2)
+
+    def test_the_command_prints_only_a_count(self):
+        self.track(f"docs/{SECRET}.md", f"{SECRET}\n")
+        self.track("README.md", "fine\n")
+        result = subprocess.run(
+            [sys.executable, "-I", str(SCRIPT), str(self.tree)], capture_output=True, text=True,
+            env=dict(os.environ, **{scanner.VARIABLE: SECRET}),
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertNotIn(SECRET, result.stdout + result.stderr)
+        self.assertIn("1 of 2 tracked files match", result.stderr)
 
     def test_untracked_files_are_not_scanned(self):
         self.track("README.md", "fine\n")
