@@ -3,6 +3,7 @@
 import importlib.util
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -49,6 +50,18 @@ class PrivatePatterns(unittest.TestCase):
             without = rehearse.Rehearsal(Path(scratch), [], crates_io=False)
             with self.assertRaisesRegex(rehearse.CheckFailed, "no private-name patterns"):
                 without.private_names()
+
+    def test_a_crates_io_rehearsal_never_skips_the_scan(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            rehearsal = rehearse.Rehearsal(Path(scratch), [], crates_io=True, skip_private_names=True)
+            with self.assertRaisesRegex(rehearse.CheckFailed, "no private-name patterns"):
+                rehearsal.private_names()
+        result = subprocess.run(
+            [sys.executable, "-I", str(SCRIPT), "--crates-io", "--skip-private-names"],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("--skip-private-names is for a Git release", result.stderr)
 
 
 if __name__ == "__main__":

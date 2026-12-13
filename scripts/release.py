@@ -611,13 +611,18 @@ def command_unbatched(args):
     print(f"No fragments left in {UNRELEASED}.")
 
 
+# Versions tagged before Changie's import added their files: their tags sit
+# on an earlier commit than the one that added `.changes/v<version>.md`.
+TAGGED_BEFORE_THEIR_FILES = frozenset({"v0.1.0", "v0.2.0", "v0.3.0", "v0.4.0"})
+
+
 def tag_action(tag_commit, sha, release_commit, tag_predates_release):
     """What Tag release does on `sha`: `tag`, `release` (the tag is on this commit), or `none`.
 
     `release_commit` is the commit on `main` that added the version's file, the
     only commit the tag may go on. A later commit never takes the tag: its
     changes were not in the release pull request. An existing tag counts only
-    on the release commit, or, for a version tagged before its file was added
+    on the release commit, or, for a version in `TAGGED_BEFORE_THEIR_FILES`
     (`tag_predates_release`: the tag is a strict ancestor of the release
     commit), as an earlier release with nothing to do.
     """
@@ -654,12 +659,14 @@ def command_tag_plan(args):
     ).strip()
     if not release_commit:
         raise Refused(f"{tag}: no commit on {sha}'s first-parent history adds {CHANGES}/{tag}.md")
-    tag_predates_release = tag_commit not in (None, release_commit) and subprocess.run(
+    tag_predates_release = tag in TAGGED_BEFORE_THEIR_FILES and tag_commit not in (None, release_commit) and subprocess.run(
         ["git", "merge-base", "--is-ancestor", tag_commit, release_commit], cwd=ROOT,
     ).returncode == 0
     try:
         action = tag_action(tag_commit, sha, release_commit, tag_predates_release)
-        left = unbatched_fragments(ROOT, sha) if action == "tag" else []
+        # Publishing from an existing tag checks too, so a tag pushed by hand
+        # never publishes a release that leaves fragments out.
+        left = unbatched_fragments(ROOT, sha) if action in ("tag", "release") else []
         if left:
             raise Refused(f"the release commit leaves fragments in {UNRELEASED}: {', '.join(left)}")
     except Refused as error:

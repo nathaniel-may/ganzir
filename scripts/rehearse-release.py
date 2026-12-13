@@ -621,7 +621,7 @@ class Rehearsal:
         self.record("Archive licenses and normalized dependency tables checked. The packaged kernel builds with `verus`.")
 
     def private_names(self):
-        if self.skip_private_names:
+        if self.skip_private_names and not self.crates_io:
             # CI runs with this flag: the scan is an optional local step.
             self.record("Skipped: `--skip-private-names`; the private-name scan is an optional local step.")
             return
@@ -928,6 +928,8 @@ def main():
         help=f"rehearse publication to crates.io instead of the Git tag {TAG}",
     )
     args = parser.parse_args()
+    if args.skip_private_names and args.crates_io:
+        parser.error("--skip-private-names is for a Git release; a crates.io rehearsal scans its archives")
     # Before the rehearsal copies the environment for the commands it runs.
     patterns = private_patterns(args.private_pattern, os.environ)
     try:

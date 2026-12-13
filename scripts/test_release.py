@@ -321,6 +321,43 @@ class Tagging(unittest.TestCase):
         with self.assertRaisesRegex(Refused, "release commit rel was never tagged, and later is a later commit"):
             release.tag_action(None, "later", "rel", False)
 
+    def tag_plan(self, root, sha):
+        with mock.patch.object(release, "ROOT", root):
+            release.command_tag_plan(mock.Mock(sha=sha, github_output=None))
+
+    def test_a_new_version_tagged_before_its_release_commit_stays_refused(self):
+        with tempfile.TemporaryDirectory() as directory, mock.patch("sys.stdout"):
+            root = Path(directory)
+            git = lambda *args: subprocess.run(
+                ["git", "-C", directory, "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+                check=True, capture_output=True, text=True,
+            ).stdout.strip()
+            git("init", "--quiet")
+            (root / ".changes/unreleased").mkdir(parents=True)
+            (root / ".changes/unreleased/.gitkeep").write_text("")
+            (root / "CHANGELOG.md").write_text("# Changelog\n\n## [0.4.0]\n")
+            git("add", ".")
+            git("commit", "--quiet", "-m", "before")
+            git("tag", "v0.4.1")
+            (root / "CHANGELOG.md").write_text("# Changelog\n\n## [0.4.1]\n\n## [0.4.0]\n")
+            (root / ".changes/v0.4.1.md").write_text("## [0.4.1]\n")
+            git("add", ".")
+            git("commit", "--quiet", "-m", "release")
+            # Only the versions Changie imported may have a tag before their file.
+            with self.assertRaisesRegex(Refused, "v0.4.1: the tag is on .*, not on its release commit"):
+                self.tag_plan(root, "HEAD")
+            git("commit", "--quiet", "--allow-empty", "-m", "later")
+            with self.assertRaisesRegex(Refused, "v0.4.1: the tag is on .*, not on its release commit"):
+                self.tag_plan(root, "HEAD")
+            # A hand-made tag on a release commit that leaves fragments publishes nothing.
+            git("reset", "--quiet", "--hard", "HEAD~1")
+            (root / ".changes/unreleased/Fixed-1.yaml").write_text("kind: Fixed\n")
+            git("add", ".")
+            git("commit", "--quiet", "--amend", "-m", "release with a leftover fragment")
+            git("tag", "-f", "v0.4.1", "HEAD")
+            with self.assertRaisesRegex(Refused, "v0.4.1: the release commit leaves fragments"):
+                self.tag_plan(root, "HEAD")
+
     def test_unbatched_fragments_are_read_from_the_commit(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
