@@ -920,6 +920,31 @@ fn a_request_whose_response_is_unhandled_stops_the_instance() {
     );
 }
 
+#[test]
+fn an_undeclared_request_fails_when_sent_even_when_another_plugin_declares_it() {
+    // `TimerRequested` has a provider and a declared sender, Napper, but
+    // Preflight gave Deaf no route for it: Deaf's send fails at admission,
+    // and nothing Deaf sent is enqueued.
+    let (out, rec) = record(
+        application(SimSignal::never())
+            .add_plugin(Napper)
+            .add_plugin(Deaf),
+        SimConfig::default(),
+    );
+    let e = exit(&out);
+    assert!(
+        matches!(e, ExitReason::Miswired(Miswired::UnhandledResponse { plugin, request: "TimerRequested", response: "TimerFired" }) if plugin.name == "deaf"),
+        "{e}"
+    );
+    let ExitReason::Miswired(Miswired::UnhandledResponse { plugin: deaf, .. }) = e else {
+        panic!("{out}");
+    };
+    assert!(!rec.delivered().any(|e| {
+        matches!(e.msg, Msg::TimerRequested(_))
+            && matches!(e.route, Route::Request { from, .. } if from == deaf.id)
+    }));
+}
+
 /// Sends `TimeIs` once Running, for applications whose time logic never reads
 /// the clock.
 struct Kick;

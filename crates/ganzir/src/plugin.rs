@@ -889,6 +889,9 @@ pub(crate) enum Sent<M> {
     },
     Request {
         id: u64,
+        /// The Request type's message index, `Contains<R>::INDEX`, known
+        /// when it was sent: admission selects the sender's route by it.
+        index: usize,
         msg: M,
     },
     Response {
@@ -1122,9 +1125,13 @@ impl<M: Messages, L: LogicDefinition> Out<M, L> {
     /// Sends a Request to its one handler, and returns the [`RequestId`]
     /// its Response will come back with, only to this plugin.
     ///
-    /// The plugin must wire an [`Answer<'_, R>`](Answer) handler, or the
-    /// instance stops with [`Miswired::UnhandledResponse`](crate::Miswired).
-    /// That handler gets the Request's one terminal answer: its Response, or
+    /// The plugin must wire an [`Answer<'_, R>`](Answer) handler, which is
+    /// how it declares that it sends `R`: Preflight then resolves `R`'s
+    /// provider for it, and the Request goes to that provider. An
+    /// undeclared `R` stops the instance with
+    /// [`Miswired::UnhandledResponse`](crate::Miswired::UnhandledResponse)
+    /// when the handler returns, before anything it emitted is enqueued.
+    /// The `Answer` handler gets the Request's one terminal answer: its Response, or
     /// a [`Canceled`] if it was canceled or stopped during Stopping.
     #[must_use = "keep the RequestId to match the answer or cancel it; `let _ =` if the answer alone will do"]
     pub fn request<R: Request>(&mut self, r: R) -> RequestId<R>
@@ -1135,6 +1142,7 @@ impl<M: Messages, L: LogicDefinition> Out<M, L> {
         self.next_request = id.wrapping_add(1);
         self.sent.push(Sent::Request {
             id,
+            index: <M as Contains<R>>::INDEX,
             msg: M::inject(r),
         });
         RequestId::new(id, self.view.me)
@@ -1478,6 +1486,7 @@ impl<M: Messages> Outside<M> {
             cause: None,
             route,
             msg,
+            provider: None,
         };
         let mut out = Out::new(gated, self.next_hold, self.view.clone());
         let mut w = Wiring::deliver(logic, &env, &mut out);

@@ -386,6 +386,7 @@ pub open(in crate::driver) spec fn settled_one<E: Ecosystem, M, P>(
                 cause: Some(by),
                 route: Route::Confirmation { to: old.broadcasts@[root].to, of: root },
                 msg: old.broadcasts@[root].then,
+                provider: None,
             },
         )
     } else {
@@ -616,12 +617,14 @@ pub(in crate::driver) proof fn lemma_settled<E: Ecosystem, M, P>(
         cause: Some(seq),
         route: Route::Confirmation { to: s0.broadcasts@[r1].to, of: r1 },
         msg: s0.broadcasts@[r1].then,
+        provider: None,
     };
     let e2 = Envelope {
         seq: s1.next_seq,
         cause: Some(seq),
         route: Route::Confirmation { to: s0.broadcasts@[seq].to, of: seq },
         msg: s0.broadcasts@[seq].then,
+        provider: None,
     };
     if rem1 {
         assert(confirmation::confirmed(c0, c2, r1));
@@ -1210,6 +1213,7 @@ pub(in crate::driver) proof fn lemma_rooted<E: Ecosystem, M, P>(
                 cause: Some(cause),
                 route: Route::Fact { from: Some(plugin) },
                 msg: confirmed_msg(sent[n]),
+                provider: None,
             },
         ),
         flows_extended(old, pre),
@@ -1353,6 +1357,7 @@ proof fn lemma_rooted_new<E: Ecosystem, M, P>(
                 cause: Some(cause),
                 route: Route::Fact { from: Some(plugin) },
                 msg: confirmed_msg(sent[n]),
+                provider: None,
             },
         ),
         flows_extended(old, pre),
@@ -1434,6 +1439,7 @@ proof fn lemma_rooted_sends<E: Ecosystem, M, P>(
                 cause: Some(cause),
                 route: Route::Fact { from: Some(plugin) },
                 msg: confirmed_msg(sent[n]),
+                provider: None,
             },
         ),
         flows_extended(old, pre),
@@ -1578,6 +1584,7 @@ pub(in crate::driver) proof fn lemma_confirms_delivered<E: Ecosystem, M, P>(
             cause: Some(s),
             route: Route::Confirmation { to: old.broadcasts@[b].to, of: b },
             msg: old.broadcasts@[b].then,
+            provider: None,
         }) by {
         assert(m.roots.contains_key(b));
         assert(confirmation::confirmed(m, n, b));
@@ -1617,6 +1624,7 @@ pub(in crate::driver) proof fn lemma_confirms_kept<E: Ecosystem, M, P>(
             cause: Some(s),
             route: Route::Confirmation { to: old.broadcasts@[x].to, of: x },
             msg: old.broadcasts@[x].then,
+            provider: None,
         }) by {
         let i = old.broadcasts@[x].to.0 as int;
         let j = choose|j: int|
@@ -1625,6 +1633,7 @@ pub(in crate::driver) proof fn lemma_confirms_kept<E: Ecosystem, M, P>(
                 cause: Some(s),
                 route: Route::Confirmation { to: old.broadcasts@[x].to, of: x },
                 msg: old.broadcasts@[x].then,
+                provider: None,
             });
         assert(b.flows@[i]@.subrange(0, a.flows@[i]@.len() as int) == a.flows@[i]@);
         assert(b.flows@[i]@[j] == a.flows@[i]@[j]);
@@ -1665,8 +1674,8 @@ pub(in crate::driver) proof fn lemma_absorbing_start<E: Ecosystem, M, P>(
     if (plugin.0 as int) < old.flows@.len() {
         let l = old.flows@[plugin.0 as int]@.len() as int;
         assert(d.flows@[plugin.0 as int]@.subrange(l, l) =~= Seq::<Envelope<M>>::empty());
-        assert(Seq::<Envelope<M>>::empty().filter(ask_from(plugin)).map_values(shape()) =~= Seq::<(Route, M)>::empty());
-        assert(Seq::<Sent<M>>::empty().filter(ask_sent()).map_values(ask_of(plugin)) =~= Seq::<(Route, M)>::empty());
+        assert(Seq::<Envelope<M>>::empty().filter(ask_from(plugin)).map_values(shape()) =~= Seq::<(Route, M, Option<PluginId>)>::empty());
+        assert(Seq::<Sent<M>>::empty().filter(ask_sent()).map_values(ask_of(plugin, old.routes)) =~= Seq::<(Route, M, Option<PluginId>)>::empty());
         assert(Seq::<Envelope<M>>::empty().filter(fact_from(plugin)).map_values(msg_of()) =~= Seq::<M>::empty());
         assert(Seq::<Sent<M>>::empty().filter(fact_sent()).map_values(fact_msg()) =~= Seq::<M>::empty());
     }
@@ -2596,7 +2605,7 @@ pub open(in crate::driver) spec fn asked<E: Ecosystem, M, P>(
     sent: Seq<Sent<M>>,
     n: int,
 ) -> bool {
-    (plugin.0 as int) < old.flows@.len() ==> asks_added(old, new, plugin) == asks_sent(plugin, sent, n)
+    (plugin.0 as int) < old.flows@.len() ==> asks_added(old, new, plugin) == asks_sent(plugin, old.routes, sent, n)
 }
 
 /// `absorb`'s record of the Facts it has enqueued: those the first `n`
@@ -2624,32 +2633,32 @@ pub(in crate::driver) proof fn lemma_filter_push<A>(s: Seq<A>, x: A, pred: spec_
     assert(s.push(x).drop_last() =~= s);
 }
 
-/// Entry `n` adds its route and Message to `asks_sent` if it sends a
+/// Entry `n` adds its route, Message and provider to `asks_sent` if it sends a
 /// Request or a Cancel.
-pub(in crate::driver) proof fn lemma_asks_sent_step<M>(plugin: PluginId, sent: Seq<Sent<M>>, n: int)
+pub(in crate::driver) proof fn lemma_asks_sent_step<M>(plugin: PluginId, routes: crate::preflight::Routes, sent: Seq<Sent<M>>, n: int)
     requires
         0 <= n < sent.len(),
     ensures
-        asks_sent(plugin, sent, n + 1) == if ask_sent()(sent[n]) {
-            asks_sent(plugin, sent, n).push(ask_of(plugin)(sent[n]))
+        asks_sent(plugin, routes, sent, n + 1) == if ask_sent()(sent[n]) {
+            asks_sent(plugin, routes, sent, n).push(ask_of(plugin, routes)(sent[n]))
         } else {
-            asks_sent(plugin, sent, n)
+            asks_sent(plugin, routes, sent, n)
         },
-        asks_sent(plugin, sent, 0) == Seq::<(Route, M)>::empty(),
+        asks_sent(plugin, routes, sent, 0) == Seq::<(Route, M, Option<PluginId>)>::empty(),
         sent.subrange(0, sent.len() as int) == sent,
 {
     assert(sent.subrange(0, n + 1) =~= sent.subrange(0, n).push(sent[n]));
     lemma_filter_push(sent.subrange(0, n), sent[n], ask_sent());
     let f = sent.subrange(0, n).filter(ask_sent());
-    assert(f.push(sent[n]).map_values(ask_of(plugin)) =~= f.map_values(ask_of(plugin)).push(ask_of(plugin)(sent[n])));
+    assert(f.push(sent[n]).map_values(ask_of(plugin, routes)) =~= f.map_values(ask_of(plugin, routes)).push(ask_of(plugin, routes)(sent[n])));
     assert(sent.subrange(0, 0) =~= Seq::<Sent<M>>::empty());
     assert(sent.subrange(0, sent.len() as int) =~= sent);
     reveal(Seq::filter);
-    assert(Seq::<Sent<M>>::empty().filter(ask_sent()).map_values(ask_of(plugin)) =~= Seq::<(Route, M)>::empty());
+    assert(Seq::<Sent<M>>::empty().filter(ask_sent()).map_values(ask_of(plugin, routes)) =~= Seq::<(Route, M, Option<PluginId>)>::empty());
 }
 
 /// One Envelope put at the back of `plugin`'s flow, from `pre` to `post`,
-/// adds its route and Message to `asks_added` if it is a Request or Cancel
+/// adds its route, Message and provider to `asks_added` if it is a Request or Cancel
 /// from `plugin`, and its Message to `facts_added` if it is a Fact from
 /// `plugin`.
 pub(in crate::driver) proof fn lemma_entries_pushed<E: Ecosystem, M, P>(
@@ -2735,6 +2744,77 @@ pub(in crate::driver) proof fn lemma_kept_at<E: Ecosystem, M, P>(
         new.flows@[i]@[j] == old.flows@[i]@[j + shift(old, f, i)],
 {
     assert(new.flows@[i]@[j] == old.flows@[i]@[j + shift(old, f, i)]);
+}
+
+/// Putting an Envelope that carries its provider, if it is a Request, at
+/// the back of a flow keeps every queued Request carrying one.
+pub(in crate::driver) proof fn lemma_routed_pushed<E: Ecosystem, M, P>(
+    old: &Driver<E, M, P>,
+    new: &Driver<E, M, P>,
+    flow: int,
+    env: Envelope<M>,
+)
+    requires
+        pushed(old, new, flow, env),
+        routed(env),
+    ensures
+        keeps_routed(old, new),
+{
+    if requests_routed(old) {
+        assert forall|f: int, i: int|
+            0 <= f < new.flows@.len() && 0 <= i < new.flows@[f]@.len() implies routed(#[trigger] new.flows@[f]@[i]) by {
+            if f != flow {
+                assert(new.flows@[f]@ == old.flows@[f]@);
+            } else if i < old.flows@[f]@.len() {
+                assert(new.flows@[f]@[i] == old.flows@[f]@[i]);
+            }
+        }
+    }
+}
+
+/// Taking the front of flow `f` keeps every queued Request carrying its
+/// provider, and the Envelope taken carries one too.
+pub(in crate::driver) proof fn lemma_routed_popped<E: Ecosystem, M, P>(
+    old: &Driver<E, M, P>,
+    new: &Driver<E, M, P>,
+    f: int,
+)
+    requires
+        popped_at(old, new, f),
+    ensures
+        keeps_routed(old, new),
+        requests_routed(old) ==> routed(old.flows@[f]@[0]),
+{
+    if requests_routed(old) {
+        assert(routed(old.flows@[f]@[0]));
+        assert forall|g: int, i: int|
+            0 <= g < new.flows@.len() && 0 <= i < new.flows@[g]@.len() implies routed(#[trigger] new.flows@[g]@[i]) by {
+            if g != f {
+                assert(new.flows@[g]@ == old.flows@[g]@);
+            } else {
+                assert(new.flows@[g]@[i] == old.flows@[g]@[i + 1]);
+            }
+        }
+    }
+}
+
+/// Flows that hold what they held keep every queued Request carrying its
+/// provider.
+pub(in crate::driver) proof fn lemma_routed_same<E: Ecosystem, M, P>(
+    old: &Driver<E, M, P>,
+    new: &Driver<E, M, P>,
+)
+    requires
+        flows_same(old, new),
+    ensures
+        keeps_routed(old, new),
+{
+    if requests_routed(old) {
+        assert forall|g: int, i: int|
+            0 <= g < new.flows@.len() && 0 <= i < new.flows@[g]@.len() implies routed(#[trigger] new.flows@[g]@[i]) by {
+            assert(new.flows@[g]@ == old.flows@[g]@);
+        }
+    }
 }
 
 } // verus!

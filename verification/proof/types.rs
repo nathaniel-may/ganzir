@@ -6,7 +6,7 @@ use super::super::super::{DriverSettings, Open, Witness};
 use crate::adapter::Ecosystem;
 use crate::app::{Delivery, Emitted};
 use crate::cancel::{Cancel, Cancellation};
-use crate::envelope::{Envelope, PluginId};
+use crate::envelope::PluginId;
 use crate::lifecycle::{
     ExitReason, HoldKey, Miswired, OutstandingHold, Phase, ShutdownRequested, Started, Starting,
     Stopping,
@@ -51,10 +51,6 @@ pub struct ExPluginLabel(PluginLabel);
 
 #[verifier::external_type_specification]
 pub struct ExRoutes(Routes);
-
-#[verifier::external_type_specification]
-#[verifier::reject_recursive_types(M)]
-pub struct ExEnvelope<M>(Envelope<M>);
 
 #[verifier::external_type_specification]
 pub struct ExOrderingLevel(OrderingLevel);
