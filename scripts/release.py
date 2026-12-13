@@ -10,8 +10,8 @@ The same commands run locally and in CI:
 - `check` runs the pull request checks: versions agree, fragments parse, the
   changelog is generated, and `.changes/` files end with one newline.
 - `semver` runs cargo-semver-checks against the newest `v*` tag.
-- `latest`, `is-release`, `tag-plan`, `required-checks` and `wait-for-checks` serve the Tag
-  release and release rehearsal workflows.
+- `latest`, `is-release`, `unbatched`, `tag-plan`, `required-checks` and `wait-for-checks`
+  serve the Tag release and release rehearsal workflows.
 
 `.changie.yaml`'s `replacements` list every place that names the version.
 `changie merge` applies them, and `check` reads the same list.
@@ -595,12 +595,31 @@ def command_is_release(args):
     print("true" if adds_version_file(names.split()) else "false")
 
 
-def tag_action(tag_commit, sha, is_ancestor, release_commit):
+def unbatched_fragments(root, rev):
+    """The unreleased fragments in `rev`'s tree: changes a release made from it would leave out."""
+    names = run(["git", "ls-tree", "-z", "--name-only", rev, "--", f"{UNRELEASED}/"], cwd=root)
+    return sorted(Path(name).name for name in names.split("\0") if name.endswith(".yaml"))
+
+
+def command_unbatched(args):
+    left = unbatched_fragments(ROOT, args.rev)
+    if left:
+        raise Refused(
+            f"{args.rev} leaves fragments in {UNRELEASED}: {', '.join(left)}. "
+            "Their changes would ship without notes; close this release pull request and run Prepare release again."
+        )
+    print(f"No fragments left in {UNRELEASED}.")
+
+
+def tag_action(tag_commit, sha, release_commit, tag_predates_release):
     """What Tag release does on `sha`: `tag`, `release` (the tag is on this commit), or `none`.
 
     `release_commit` is the commit on `main` that added the version's file, the
     only commit the tag may go on. A later commit never takes the tag: its
-    changes were not in the release pull request.
+    changes were not in the release pull request. An existing tag counts only
+    on the release commit, or, for a version tagged before its file was added
+    (`tag_predates_release`: the tag is a strict ancestor of the release
+    commit), as an earlier release with nothing to do.
     """
     if tag_commit is None:
         if release_commit == sha:
@@ -609,11 +628,11 @@ def tag_action(tag_commit, sha, is_ancestor, release_commit):
             f"its release commit {release_commit} was never tagged, and {sha} is a later commit; "
             f"re-run Tag release for the push of {release_commit}"
         )
-    if tag_commit == sha:
-        return "release"
-    if is_ancestor:
+    if tag_commit == release_commit:
+        return "release" if tag_commit == sha else "none"
+    if tag_predates_release:
         return "none"
-    raise Refused(f"the tag is on {tag_commit}, which is not an ancestor of {sha}")
+    raise Refused(f"the tag is on {tag_commit}, not on its release commit {release_commit}")
 
 
 def command_tag_plan(args):
@@ -625,9 +644,6 @@ def command_tag_plan(args):
         cwd=ROOT, capture_output=True, text=True,
     )
     tag_commit = found.stdout.strip() if found.returncode == 0 else None
-    is_ancestor = tag_commit is not None and subprocess.run(
-        ["git", "merge-base", "--is-ancestor", tag_commit, sha], cwd=ROOT,
-    ).returncode == 0
     # The first-parent commit that added the version file: the squash or merge
     # commit of the release pull request.
     release_commit = run(
@@ -636,8 +652,14 @@ def command_tag_plan(args):
     ).strip()
     if not release_commit:
         raise Refused(f"{tag}: no commit on {sha}'s first-parent history adds {CHANGES}/{tag}.md")
+    tag_predates_release = tag_commit not in (None, release_commit) and subprocess.run(
+        ["git", "merge-base", "--is-ancestor", tag_commit, release_commit], cwd=ROOT,
+    ).returncode == 0
     try:
-        action = tag_action(tag_commit, sha, is_ancestor, release_commit)
+        action = tag_action(tag_commit, sha, release_commit, tag_predates_release)
+        left = unbatched_fragments(ROOT, sha) if action == "tag" else []
+        if left:
+            raise Refused(f"the release commit leaves fragments in {UNRELEASED}: {', '.join(left)}")
     except Refused as error:
         raise Refused(f"{tag}: {error}") from None
     print({"tag": f"{tag} has no tag yet: tag {sha}.", "release": f"{tag} is already on {sha}.",
@@ -860,6 +882,10 @@ def main():
     is_release = commands.add_parser("is-release", help="print whether the changes since BASE add a version file")
     is_release.add_argument("--base", required=True)
     is_release.set_defaults(handler=command_is_release)
+
+    unbatched = commands.add_parser("unbatched", help="fail when REV's tree has unreleased fragments")
+    unbatched.add_argument("--rev", default="HEAD")
+    unbatched.set_defaults(handler=command_unbatched)
 
     tag_plan = commands.add_parser("tag-plan", help="decide whether Tag release tags SHA")
     tag_plan.add_argument("--sha", required=True)

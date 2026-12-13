@@ -53,6 +53,19 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # The merge result, which is what reaches main. A pull request merged
+      # into main after Prepare release ran may have added fragments: they
+      # would ship without notes, so the release must be prepared again.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: merged
+          persist-credentials: false
+
+      - name: No fragments left out of the release
+        run: python3 -I scripts/release.py unbatched --rev HEAD
+        working-directory: merged
+
       - name: Install the pinned toolchain
         run: |
           rustup toolchain install

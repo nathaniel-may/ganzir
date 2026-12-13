@@ -1,6 +1,7 @@
 """Unit tests for scripts/release.py. Run: python3 -I -m unittest discover -s scripts -p 'test_*.py'."""
 
 import json
+import subprocess
 from pathlib import Path
 import tempfile
 import unittest
@@ -300,15 +301,38 @@ class ObservedChecks(unittest.TestCase):
 
 class Tagging(unittest.TestCase):
     def test_tag_action(self):
-        self.assertEqual(release.tag_action(None, "abc", False, "abc"), "tag")
-        self.assertEqual(release.tag_action("abc", "abc", True, "abc"), "release")
-        self.assertEqual(release.tag_action("old", "abc", True, "old"), "none")
-        with self.assertRaisesRegex(Refused, "not an ancestor"):
-            release.tag_action("other", "abc", False, "other")
+        self.assertEqual(release.tag_action(None, "abc", "abc", False), "tag")
+        self.assertEqual(release.tag_action("abc", "abc", "abc", False), "release")
+        self.assertEqual(release.tag_action("rel", "later", "rel", False), "none")
+        # A version tagged before its file was added, like v0.4.0.
+        self.assertEqual(release.tag_action("old", "later", "rel", True), "none")
+
+    def test_a_tag_off_the_release_commit_is_refused(self):
+        # On the commit after the release commit: never a publish-only retry.
+        with self.assertRaisesRegex(Refused, "the tag is on next, not on its release commit rel"):
+            release.tag_action("next", "next", "rel", False)
+        with self.assertRaisesRegex(Refused, "not on its release commit"):
+            release.tag_action("other", "later", "rel", False)
 
     def test_a_later_commit_never_takes_an_untagged_release(self):
         with self.assertRaisesRegex(Refused, "release commit rel was never tagged, and later is a later commit"):
-            release.tag_action(None, "later", False, "rel")
+            release.tag_action(None, "later", "rel", False)
+
+    def test_unbatched_fragments_are_read_from_the_commit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            git = lambda *args: subprocess.run(["git", "-C", directory, *args], check=True, capture_output=True)
+            git("init", "--quiet")
+            (root / ".changes/unreleased").mkdir(parents=True)
+            (root / ".changes/unreleased/.gitkeep").write_text("")
+            git("add", ".")
+            git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--quiet", "-m", "empty")
+            self.assertEqual(release.unbatched_fragments(root, "HEAD"), [])
+            (root / ".changes/unreleased/Fixed-1.yaml").write_text("kind: Fixed\n")
+            git("add", ".")
+            git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--quiet", "-m", "fragment")
+            self.assertEqual(release.unbatched_fragments(root, "HEAD"), ["Fixed-1.yaml"])
+            self.assertEqual(release.unbatched_fragments(root, "HEAD~1"), [])
 
     def test_is_release(self):
         self.assertTrue(release.adds_version_file([".changes/v0.5.0.md", "CHANGELOG.md"]))
