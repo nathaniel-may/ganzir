@@ -216,17 +216,78 @@ class Endings(unittest.TestCase):
 
 class Semver(unittest.TestCase):
     def test_a_release_derives_its_type_from_the_version(self):
-        self.assertIsNone(release.semver_release_type((0, 5, 0), (0, 4, 0), "patch"))
+        self.assertIsNone(release.semver_release_type((0, 5, 0), (0, 4, 0), "patch", releasing=True))
 
     def test_an_unreleased_change_takes_its_type_from_the_fragments(self):
-        self.assertEqual(release.semver_release_type((0, 4, 0), (0, 4, 0), "minor"), "major")
-        self.assertEqual(release.semver_release_type((0, 4, 0), (0, 4, 0), "patch"), "minor")
-        self.assertEqual(release.semver_release_type((0, 4, 0), (0, 4, 0), None), "minor")
-        self.assertEqual(release.semver_release_type((1, 2, 0), (1, 2, 0), "minor"), "minor")
+        self.assertEqual(release.semver_release_type((0, 4, 0), (0, 4, 0), "minor", releasing=False), "major")
+        self.assertEqual(release.semver_release_type((0, 4, 0), (0, 4, 0), "patch", releasing=False), "minor")
+        self.assertEqual(release.semver_release_type((0, 4, 0), (0, 4, 0), None, releasing=False), "minor")
+        self.assertEqual(release.semver_release_type((1, 2, 0), (1, 2, 0), "minor", releasing=False), "minor")
+        # On a merged release that is not tagged yet.
+        self.assertEqual(release.semver_release_type((0, 5, 0), (0, 4, 0), None, releasing=False), "minor")
 
     def test_a_version_below_the_tag_is_refused(self):
         with self.assertRaises(Refused):
-            release.semver_release_type((0, 3, 0), (0, 4, 0), None)
+            release.semver_release_type((0, 3, 0), (0, 4, 0), None, releasing=False)
+
+
+class SemverCommand(unittest.TestCase):
+    """A repository with v0.4.0 tagged, a merged v0.5.0 release commit, and a later change."""
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.root = Path(self.directory.name)
+        self.git("init", "--quiet")
+        (self.root / release.CONFIG).write_text('kinds:\n  - label: Fixed\n    auto: patch\n  - label: Breaking changes\n    auto: minor\n')
+        (self.root / ".changes/unreleased").mkdir(parents=True)
+        (self.root / ".changes/unreleased/.gitkeep").write_text("")
+        self.commit("v0.4.0", version="0.4.0")
+        self.git("tag", "v0.4.0")
+        self.tagged = self.git("rev-parse", "HEAD")
+        (self.root / ".changes/v0.5.0.md").write_text("## v0.5.0\n")
+        self.release_commit = self.commit("Release v0.5.0", version="0.5.0")
+        # An ordinary change with a Fixed fragment, but its API break has no Breaking changes fragment.
+        (self.root / ".changes/unreleased/Fixed-1.yaml").write_text("kind: Fixed\nbody: a fix\n")
+        self.commit("A breaking change without a Breaking changes fragment", version="0.5.0")
+
+    def tearDown(self):
+        self.directory.cleanup()
+
+    def git(self, *args):
+        return subprocess.run(
+            ["git", "-C", str(self.root), "-c", "user.name=t", "-c", "user.email=t@example.com",
+             "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", *args],
+            check=True, capture_output=True, text=True,
+        ).stdout.strip()
+
+    def commit(self, message, version):
+        (self.root / "Cargo.toml").write_text(f'[workspace.package]\nversion = "{version}"\n')
+        self.git("add", ".")
+        self.git("commit", "--quiet", "-m", message)
+        return self.git("rev-parse", "HEAD")
+
+    def command(self, base, on_crates_io=False):
+        with mock.patch("sys.stderr"):
+            return release.semver_command(self.root, base, lambda: on_crates_io)[0]
+
+    def test_a_change_after_an_untagged_release_is_checked_against_that_release(self):
+        # The pull request starts from the release commit and adds no version file.
+        command = self.command(self.release_commit)
+        self.assertEqual(command[command.index("--baseline-rev") + 1], self.release_commit)
+        # 0.x: `minor` forbids a breaking change, so the change fails without a Breaking changes fragment.
+        self.assertEqual(command[command.index("--release-type") + 1], "minor")
+        # Even once Ganzir is on crates.io, where the release isn't published yet.
+        self.assertIn(self.release_commit, self.command(self.release_commit, on_crates_io=True))
+
+    def test_the_release_pull_request_takes_its_type_from_the_version(self):
+        self.git("checkout", "--quiet", self.release_commit)
+        command = self.command(self.tagged)
+        self.assertNotIn("--release-type", command)
+        self.assertEqual(command[command.index("--baseline-rev") + 1], "v0.4.0")
+
+    def test_without_a_base_a_version_above_the_tag_is_a_release(self):
+        for base in (None, "0" * 40, "f" * 40):
+            self.assertNotIn("--release-type", self.command(base))
 
 
 class ConfiguredChecks(unittest.TestCase):

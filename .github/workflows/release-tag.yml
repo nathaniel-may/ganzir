@@ -3,9 +3,10 @@
 # release commit has passed, then publishes its GitHub Release. Only the commit
 # that added `.changes/v<version>.md` takes the tag: if its run failed or was
 # cancelled, later pushes fail until that run is re-run. Safe to re-run: a tag
-# already on this commit only creates a missing Release, a tag on an earlier
-# commit means the version was released before, and a tag on any other commit
-# fails.
+# already on this commit only creates a missing Release, after the same wait
+# for the required checks, a tag on an earlier commit means the version was
+# released before, and a tag on any other commit fails. No path publishes a
+# Release before the required checks on the release commit have passed.
 name: Tag release
 
 on:
@@ -59,9 +60,11 @@ jobs:
 
       # The required checks are those of the rulesets that apply to main, read
       # with the job's own token. The tagged commit always needs every ci.yml
-      # job and the release rehearsal to succeed, whatever the rules say.
+      # job and the release rehearsal to succeed, whatever the rules say. This
+      # and the wait run whether the job creates the tag or finds it already
+      # on this commit (a re-run, or a tag pushed by hand), so a Release is
+      # never published before the checks pass.
       - name: Read the required checks
-        if: ${{ needs.plan.outputs.action == 'tag' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: >-
@@ -71,7 +74,6 @@ jobs:
           --output "$RUNNER_TEMP/required-checks.json"
 
       - name: Wait for the required checks
-        if: ${{ needs.plan.outputs.action == 'tag' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: >-

@@ -523,17 +523,17 @@ def command_check(args):
     print(f"release checks: versions agree at v{show(changelog_version((ROOT / CHANGELOG).read_text()))}")
 
 
-def semver_release_type(version, previous, level):
+def semver_release_type(version, previous, level, releasing):
     """cargo-semver-checks' `--release-type` for an unreleased change, or None for a release.
 
-    A version above the newest tag is a release pull request, and the version
-    says what kind of release it is. Otherwise the fragments do: below 1.0 a
-    changie `minor` bump is a breaking release and a `patch` bump may add API.
+    For a release, the version says what kind of release it is. Any other
+    change takes its type from the fragments: below 1.0 a changie `minor` bump
+    is a breaking release and a `patch` bump may add API.
     """
-    if version > previous:
-        return None
     if version < previous:
         raise Refused(f"the workspace version {show(version)} is below the newest tag v{show(previous)}")
+    if releasing:
+        return None
     level = level or "patch"
     if version[0] == 0:
         return {"patch": "minor", "minor": "major", "major": "major"}[level]
@@ -551,24 +551,56 @@ def crates_io_has_ganzir():
         raise Refused(f"the crates.io index returned HTTP {error.code}") from None
 
 
-def command_semver(args):
-    manifest = tomllib.loads((ROOT / "Cargo.toml").read_text())
+def semver_command(root, base, on_crates_io):
+    """The cargo-semver-checks command for `root`'s HEAD, and the lines that explain it.
+
+    With a known `base`, the change is a release only when it adds a
+    `.changes/v*.md`. Without one (the release rehearsal, which runs on a
+    release candidate, or a local run), a version above the newest tag is a
+    release. Any other change above the newest tag sits on a merged release
+    that is not tagged yet, so its baseline is that release commit rather than
+    the older tag or crates.io, where the release isn't published yet.
+    `on_crates_io` is called only when the baseline depends on it.
+    """
+    manifest = tomllib.loads((root / "Cargo.toml").read_text())
     version = parse_version(manifest["workspace"]["package"]["version"])
-    released = release_tags(run(["git", "tag", "--list", "v*"], cwd=ROOT).split())
+    released = release_tags(run(["git", "tag", "--list", "v*"], cwd=root).split())
     if not released:
         raise Refused("there is no v* tag to compare with; fetch the tags (`fetch-depth: 0`)")
     previous = released[-1]
-    level = highest_level(fragments(ROOT), auto_levels((ROOT / CONFIG).read_text()))
+    level = highest_level(fragments(root), auto_levels((root / CONFIG).read_text()))
+    adds = adds_version_since(root, base)
+    releasing = version > previous if adds is None else adds
     command = ["cargo", "semver-checks", "--workspace"]
-    if crates_io_has_ganzir():
-        print("Baseline: each crate's latest version on crates.io.")
+    lines = []
+    if version > previous and not releasing:
+        version_file = f"{CHANGES}/v{show(version)}.md"
+        release_commit = run(
+            ["git", "log", "--first-parent", "--diff-filter=A", "--format=%H", "-1", "HEAD", "--", version_file],
+            cwd=root,
+        ).strip()
+        if not release_commit:
+            raise Refused(f"the workspace version {show(version)} is above the newest tag, but no commit adds {version_file}")
+        command += ["--baseline-rev", release_commit]
+        lines.append(f"Baseline: the release commit of v{show(version)}, {release_commit}, which is not tagged yet.")
+    elif on_crates_io():
+        lines.append("Baseline: each crate's latest version on crates.io.")
     else:
         command += ["--baseline-rev", f"v{show(previous)}"]
-        print(f"Baseline: the newest release tag, v{show(previous)}. Ganzir is not on crates.io yet.")
-    release_type = semver_release_type(version, previous, level)
+        lines.append(f"Baseline: the newest release tag, v{show(previous)}. Ganzir is not on crates.io yet.")
+    release_type = semver_release_type(version, previous, level, releasing)
     if release_type:
         command += ["--release-type", release_type]
-        print(f"Release type: {release_type}, from the unreleased fragments' highest level ({level or 'none'}).")
+        lines.append(f"Release type: {release_type}, from the unreleased fragments' highest level ({level or 'none'}).")
+    else:
+        lines.append(f"Release: v{show(version)}; the version gives the release type.")
+    return command, lines
+
+
+def command_semver(args):
+    command, lines = semver_command(ROOT, args.base, crates_io_has_ganzir)
+    for line in lines:
+        print(line)
     print(" ".join(command), flush=True)
     return subprocess.run(command, cwd=ROOT).returncode
 
@@ -581,18 +613,21 @@ def adds_version_file(names):
     return any(re.fullmatch(r"\.changes/v[^/]+\.md", name) for name in names)
 
 
-def command_is_release(args):
-    if re.fullmatch(r"0+", args.base):
-        print("false")
-        return
-    reachable = subprocess.run(["git", "cat-file", "-e", f"{args.base}^{{commit}}"], cwd=ROOT, capture_output=True)
+def adds_version_since(root, base):
+    """Whether the changes from `base` to HEAD add a version file, or None when there is no `base` to compare with."""
+    if not base or re.fullmatch(r"0+", base):
+        return None
+    reachable = subprocess.run(["git", "cat-file", "-e", f"{base}^{{commit}}"], cwd=root, capture_output=True)
     if reachable.returncode:
         # After a force push the previous head may be gone; there is nothing to compare with.
-        print(f"is-release: {args.base} is not in this checkout; treating the changes as no release", file=sys.stderr)
-        print("false")
-        return
-    names = run(["git", "diff", "--name-only", "--diff-filter=A", f"{args.base}...HEAD", "--", CHANGES], cwd=ROOT)
-    print("true" if adds_version_file(names.split()) else "false")
+        print(f"{base} is not in this checkout; there is nothing to compare with", file=sys.stderr)
+        return None
+    names = run(["git", "diff", "--name-only", "--diff-filter=A", f"{base}...HEAD", "--", CHANGES], cwd=root)
+    return adds_version_file(names.split())
+
+
+def command_is_release(args):
+    print("true" if adds_version_since(ROOT, args.base) else "false")
 
 
 def unbatched_fragments(root, rev):
@@ -882,7 +917,12 @@ def main():
     check = commands.add_parser("check", help="the release checks every pull request runs")
     check.set_defaults(handler=command_check)
 
-    semver = commands.add_parser("semver", help="run cargo-semver-checks against the newest release tag")
+    semver = commands.add_parser("semver", help="run cargo-semver-checks against the newest release")
+    semver.add_argument(
+        "--base", default=os.environ.get("RELEASE_BASE"),
+        help="the commit the change starts from, to tell a release pull request from any other "
+        "(default: $RELEASE_BASE; without one, a version above the newest tag is a release)",
+    )
     semver.set_defaults(handler=command_semver)
 
     latest = commands.add_parser("latest", help="print the newest version in CHANGELOG.md")

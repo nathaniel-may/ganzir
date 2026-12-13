@@ -129,13 +129,18 @@ jobs:
 
   # cargo-semver-checks compares each published crate with the newest `v*`
   # tag, or with its latest crates.io version once Ganzir is published there.
-  # A release pull request's version says what kind of release it is; on any
-  # other pull request the unreleased fragments do, so a breaking change
-  # passes only with a Breaking changes fragment. scripts/rehearse-release.py
-  # runs the same command, so it gates releases.
+  # Only a change that adds `.changes/v<version>.md`, judged from
+  # RELEASE_BASE, is a release, and its version says what kind of release it
+  # is. On any other change the unreleased fragments do, so a breaking change
+  # passes only with a Breaking changes fragment; while a merged release is
+  # not tagged yet, such a change is compared with that release commit.
+  # scripts/rehearse-release.py runs the same command without RELEASE_BASE,
+  # on a release candidate, so it gates releases.
   semver:
     name: Semver
     runs-on: ubuntu-latest
+    env:
+      RELEASE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
     steps:
       # Full history and tags, for the baseline tag.
       - uses: actions/checkout@v4
