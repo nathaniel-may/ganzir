@@ -144,7 +144,7 @@ fn a_recorded_runs_choices_replay_its_writes_exactly() {
     for seed in 0..16 {
         let store = Store::default();
         let mut rec = Recorder::new();
-        run(
+        let _ = run(
             application(&store).build().expect("preflight"),
             cfg(seed),
             &mut rec,
@@ -185,7 +185,7 @@ fn assert_replay_stops_before_adapter_calls(
 ) -> Result<(), Box<dyn core::error::Error>> {
     let store = Store::default();
     let mut recorded = Recorder::new();
-    run(application(&store).build()?, config, &mut recorded);
+    let _ = run(application(&store).build()?, config, &mut recorded);
     let first_command_choice = recorded
         .records
         .iter()

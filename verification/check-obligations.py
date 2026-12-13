@@ -16,7 +16,8 @@ It fails when:
   [trusted_scope]: membership of the trusted base is protected;
 - `cfg(verus_only)` or `cfg(not(verus_only))` changes code in crates/
   outside an allowlisted site (gated `use`, the `#[path]` module, `proof!`
-  blocks and `cfg_attr(verus_only, ...)` attributes are fine);
+  and `proof_decl!` blocks, which hold only ghost code, and
+  `cfg_attr(verus_only, ...)` attributes are fine);
 - a trusted item that claims something (`ensures`, `requires`, an axiom)
   lives outside verification/spec/, or is not classed "C";
 - the vstd pin in crates/ganzir/Cargo.toml differs from
@@ -219,7 +220,7 @@ def cfg_site_allowed(lines, i):
     if nxt is None:
         return False
     s = lines[nxt].strip()
-    return s.startswith(("use ", "pub use ", "pub(crate) use ", "mod verification", "proof!"))
+    return s.startswith(("use ", "pub use ", "pub(crate) use ", "mod verification", "proof!", "proof_decl!"))
 
 
 def check_trusted(manifest):
@@ -370,6 +371,41 @@ def check_scope(manifest):
                 f"`verus::{kind}` marks it; restore the attribute or remove the entry")
 
 
+def required_owner_block(manifest):
+    owner = "@nathaniel-may"
+    scope = manifest["trusted_scope"]
+    files = set(scope["files"])
+    for entries in (scope["items"], scope["untrusted"], manifest["trusted"]):
+        files.update(e["file"] for e in entries)
+    files.update((
+        ".github/CODEOWNERS", ".github/workflows/ci.yml", "Cargo.toml", "Cargo.lock",
+        "rust-toolchain.toml", "crates/ganzir/Cargo.toml", "crates/ganzir/src/lib.rs",
+        "crates/ganzir-sim/Cargo.toml", "crates/ganzir-sim/tests/confirmation.rs",
+        "crates/ganzir/build.rs", "crates/ganzir-sim/build.rs", "scripts/check-design-basis.py",
+        "crates/ganzir/src/driver/tests.rs", "CHANGELOG.md",
+        "docs/design-basis/product/fact-confirmation.md",
+        "docs/design-basis/architecture/kernel-verification.md",
+    ))
+    if any(not re.fullmatch(r"[A-Za-z0-9_./-]+", path) or ".." in path.split("/")
+           or path.startswith("/") for path in files):
+        raise ValueError("inventory path must be a literal repository-relative path")
+    return ["# Required proof review rules", f"/.cargo/ {owner}",
+            f"/.github/workflows/ {owner}", f"/.github/actions/ {owner}", f"/verification/ {owner}",
+            "/verification/proof/mod.rs",
+            *(f"/{path} {owner}" for path in sorted(files))]
+
+
+def check_owners(manifest):
+    path = ROOT / ".github/CODEOWNERS"
+    try:
+        wanted = required_owner_block(manifest)
+        actual = path.read_text().splitlines()
+        if actual[-len(wanted):] != wanted:
+            err(path, None, "restore the final owner rules required by the proof inventory")
+    except (OSError, ValueError) as exc:
+        err(path, None, str(exc))
+
+
 def main():
     try:
         manifest = tomllib.loads(MANIFEST.read_text())
@@ -379,6 +415,7 @@ def main():
     check_vstd_pin()
     check_trusted(manifest)
     check_scope(manifest)
+    check_owners(manifest)
     if errors:
         for e in errors:
             print(e, file=sys.stderr)

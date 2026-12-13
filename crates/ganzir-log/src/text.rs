@@ -54,6 +54,9 @@ pub(crate) fn line(head: &Head<'_>, payload: &Payload, digests: &mut Digests<'_>
     let body = payload.body();
     let (rid, drop_reply) = rid_rule(head.rid, body);
     let mut out = self::head(head, payload.name(), rid);
+    if let Some(of) = head.of {
+        let _ = write!(out, " of={of}");
+    }
     if let Some(took) = head.took_ms {
         let _ = write!(out, " took={took}ms");
     }

@@ -1,10 +1,38 @@
-# Changes to what the kernel's Verus proofs claim or assume, and to what
-# checks them, need the core team's review (design-basis:kernel-verification). The last matching
-# pattern wins.
+# Owner approval covers kernel assumptions, consumer claims and their checks.
+# Required proof review rules
+/.cargo/ @nathaniel-may
+/.github/workflows/ @nathaniel-may
+/.github/actions/ @nathaniel-may
 /verification/ @nathaniel-may
+/verification/proof/mod.rs
 /.github/CODEOWNERS @nathaniel-may
-# The CI workflow, which defines the Verus job.
 /.github/workflows/ci.yml @nathaniel-may
-# Proof plumbing: how the claims are proved. Verus checks every line, so
-# anyone may change it.
-/verification/proof/
+/CHANGELOG.md @nathaniel-may
+/Cargo.lock @nathaniel-may
+/Cargo.toml @nathaniel-may
+/crates/ganzir-sim/Cargo.toml @nathaniel-may
+/crates/ganzir-sim/build.rs @nathaniel-may
+/crates/ganzir-sim/tests/confirmation.rs @nathaniel-may
+/crates/ganzir/Cargo.toml @nathaniel-may
+/crates/ganzir/build.rs @nathaniel-may
+/crates/ganzir/src/adapter.rs @nathaniel-may
+/crates/ganzir/src/app.rs @nathaniel-may
+/crates/ganzir/src/cancel.rs @nathaniel-may
+/crates/ganzir/src/driver.rs @nathaniel-may
+/crates/ganzir/src/driver/tests.rs @nathaniel-may
+/crates/ganzir/src/envelope.rs @nathaniel-may
+/crates/ganzir/src/lib.rs @nathaniel-may
+/crates/ganzir/src/lifecycle.rs @nathaniel-may
+/crates/ganzir/src/message.rs @nathaniel-may
+/crates/ganzir/src/ordering.rs @nathaniel-may
+/crates/ganzir/src/plugin.rs @nathaniel-may
+/crates/ganzir/src/roster.rs @nathaniel-may
+/crates/ganzir/src/schedule.rs @nathaniel-may
+/docs/design-basis/architecture/kernel-verification.md @nathaniel-may
+/docs/design-basis/product/fact-confirmation.md @nathaniel-may
+/rust-toolchain.toml @nathaniel-may
+/scripts/check-design-basis.py @nathaniel-may
+/verification/driver.rs @nathaniel-may
+/verification/spec/assumptions.rs @nathaniel-may
+/verification/spec/mod.rs @nathaniel-may
+/verification/trusted_decls.rs @nathaniel-may

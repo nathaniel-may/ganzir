@@ -1,7 +1,7 @@
 ---
 kind: architecture
 parents: [pure-logic, actionable-failures]
-related: [holds-gate-phases]
+related: [holds-gate-phases, fact-confirmation, messages-contract]
 evidence:
   - claim: production-proof
     tier: ci
@@ -20,9 +20,9 @@ evidence:
 
 The `Verus` CI job checks the production Lifecycle and Hold code selected by gated `verus_verify` and `verus_spec` attributes. Specs name the actual driver state and public promises. Auxiliary obligations live in `verification/proof/`; promises, assumptions and the trusted-scope manifest live in `verification/spec/`. Verus and its matching `vstd` are pinned together. Gated uses, attributes and modules erase in normal builds. The normal gate still enforces the kernel's unsafe-code prohibition.
 
-The job uses `--no-cheating`. Assumptions sit in a closed trusted base recorded in `verification/spec/obligations.toml`. The manifest pins contracts, assumptions and their permitted locations. CODEOWNERS protects the spec and its CI checks from a change that quietly weakens the promise. The maintainers must review changes to those paths. The production code checks plugin mistakes that safe Rust can express, such as invalid Hold operations, instead of assuming them away. Canary, note and mutation checks exercise falsifiability.
+The job uses `--no-cheating`. Assumptions sit in a closed trusted base recorded in `verification/spec/obligations.toml`. The manifest pins contracts, assumptions and their permitted locations. CODEOWNERS names the reviewer for inventoried trust, the claim text and its checks. Enforcing approval on pull requests also requires the default branch’s active ruleset to require code-owner review. The production code checks plugin mistakes that safe Rust can express, such as invalid Hold operations, instead of assuming them away. Canary, note and mutation checks exercise falsifiability.
 
-The current assumptions cover the concrete Hold key ordering, deterministic Ecosystem instant comparison and deadline calculation, deterministic pending-Command checks and Message projection, distinct Started and ShutdownRequested injection, and the const value `EXPLORES`. A runtime or handwritten Message enum still has obligations. Verus does not assume a general order law for the Ecosystem's clock.
+The current assumptions cover the concrete Hold key ordering, deterministic Ecosystem instant comparison and deadline calculation, deterministic pending-Command checks, Message projection, distinct Started and ShutdownRequested injection, and the const value `EXPLORES`. A runtime still has obligations. A hand-written Message enum keeps the [Messages contract](../product/messages-contract.md), which these assumptions are part of, and breaking it is a logic error. Verus does not assume a general order law for the Ecosystem's clock.
 
 ## Lifecycle properties
 
@@ -34,9 +34,17 @@ The shutdown record is filled by the first delivery of the waiting ShutdownReque
 
 Progress obligations apply to a single step, after intake. In the checked case an applicable gate ends the gated phase and a delivered shutdown request advances Running to Stopping. A waiting Message is delivered on the production path under the stated preconditions. The proof excludes parts of the exploring path and does not assert that all arrived Outcomes were admitted or that a reported sequence names a witnessed Envelope.
 
+## Confirmation properties
+
+Verus checks how the kernel queues emissions and settles confirmed Facts. On a successful `absorb` with a valid sender flow, the Facts in the supplied outbox match the appended Facts in order. The Requests and Cancels match their appended entries in order, including route, ID and Message. From coherent tracking, `settle(s)` removes sequence `s` from the waits. For each Fact whose final wait it removes and whose sender has a flow, it appends exactly one confirmation there with the recorded value and Fact sequence. Simulations exercise the path from `send_then` through actual handler delivery.
+
+On successful `deliver(env, …)`, if `env.seq` was a tracked Fact at entry, every wait newly added for it names a sequence present in a flow suffix appended during that call. The match is by sequence. Construction starts with empty queues and tracking. Start preserves tracking and appends no confirmation. A shutdown request preserves tracking. Exit through `exit_with` clears it. A kernel Fact enqueue advances its counter once modulo 2⁶⁴. Cross-call freshness is outside this result.
+
+Given a supplied index and a request table satisfying its map invariant, `request_provider` returns exactly the stored provider or, for an absent key, `Miswired::NoProvider`. Preflight table construction, the index supplied by the caller, handler invocation, Response and automatic Detached enqueue, and agreement between a reported delivery and its Witness event remain outside these proofs. Command execution is external to Verus.
+
 ## Scope
 
-Covers the production Lifecycle tranche and its trusted declarations. The verified path does not include the whole intake loop or Command execution, and single-step progress is conditional. Eventual exit, wait-bound and FIFO proofs, comprehensive Witness visibility, and terminal-answer proofs remain outside the proved tranche.
+Covers the production Lifecycle tranche, the Confirmation tracking and their trusted declarations. The verified path does not include the whole intake loop or Command execution, and single-step progress is conditional. Eventual exit, wait-bound and FIFO proofs, comprehensive Witness visibility, and terminal-answer proofs remain outside the proved tranche.
 
 ## Test
 

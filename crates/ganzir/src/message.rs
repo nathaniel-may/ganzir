@@ -9,7 +9,9 @@ use core::fmt::Debug;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[cfg_attr(verus_only, vstd::prelude::verus_verify)]
 pub enum Kind {
-    /// "This happened": delivered to every handler for its type.
+    /// "This happened": delivered to every handler for its type, or, as a
+    /// confirmation on [`Route::Confirmation`](crate::Route::Confirmation),
+    /// only to the plugin that named it.
     Fact,
     /// "Do this": delivered to its one handler, with a [`Reply`](crate::Reply).
     Request,
@@ -54,7 +56,9 @@ pub trait Message: Sized + 'static + Debug + Clone + Eq {
 }
 
 /// A Message that says "this happened", delivered to every handler for its
-/// type.
+/// type, except as a confirmation: a Fact named in
+/// [`Out::send_then`](crate::Out::send_then) reaches only the plugin that
+/// named it, on [`Route::Confirmation`](crate::Route::Confirmation).
 ///
 /// The only kind [`Out::send`](crate::Out::send) accepts. The kernel's
 /// [`Starting`](crate::Starting), [`Started`](crate::Started) and
@@ -107,7 +111,29 @@ impl Outcome for Infallible {}
 /// Response goes back only to the requester.
 ///
 /// Implement it with `ganzir_macros::request!`.
-pub trait Request: Message {
+///
+/// A handwritten Request must name its Response in both associated types.
+///
+/// ```compile_fail,E0271
+/// use ganzir::{Kind, Message, Request, Response, Starting};
+/// #[derive(Debug, Clone, Eq, PartialEq)]
+/// struct Ping;
+/// #[derive(Debug, Clone, Eq, PartialEq)]
+/// struct Pong;
+/// impl Message for Ping {
+///     const NAME: &'static str = "Ping";
+///     const KIND: Kind = Kind::Request;
+///     type Paired = Starting; // Must be Pong.
+/// }
+/// impl Message for Pong {
+///     const NAME: &'static str = "Pong";
+///     const KIND: Kind = Kind::Response;
+///     type Paired = Ping;
+/// }
+/// impl Request for Ping { type Response = Pong; }
+/// impl Response for Pong { type Request = Ping; }
+/// ```
+pub trait Request: Message<Paired = <Self as Request>::Response> {
     /// The one Response type that answers this Request.
     type Response: Response<Request = Self>;
 }
@@ -117,16 +143,36 @@ pub trait Request: Message {
 ///
 /// Its handler receives the [`RequestId`](crate::RequestId) of the Request
 /// it answers. Implement it with `ganzir_macros::request!`.
-pub trait Response: Message {
+/// A handwritten Response must name the same Request in `Message::Paired`
+/// and `Response::Request`.
+pub trait Response: Message<Paired = <Self as Response>::Request> {
     /// The one Request type this answers.
     type Request: Request<Response = Self>;
 }
 
 /// The application's closed set of Message types, Lifecycle Messages included.
 ///
-/// Implemented by the enum `ganzir_macros::messages!` declares; write it by
-/// hand only as the macro would. Each variant's position is its index; the
-/// slices below are indexed by it.
+/// Implemented by the enum `ganzir_macros::messages!` declares. Each
+/// variant's position is its index; the slices below are indexed by it.
+///
+/// A hand-written implementation, such as a code generator's, is supported
+/// if it keeps the contract `messages!` keeps:
+///
+/// - Each Message type has its own variant and its own index, and a value
+///   injected as one type projects only as that type.
+/// - `NAMES`, `KINDS` and `PAIRED` have one entry per variant, in index
+///   order, and describe it consistently.
+/// - Each Request is paired with its Response, and that Response with it.
+/// - [`index`](Self::index) is a function of the value, and agrees with
+///   [`Contains::INDEX`] for the variant holding each type.
+/// - Each [`Contains`] impl's `inject(t)` depends only on `t`, and its
+///   `inject` and `project` agree.
+///
+/// Breaking the contract is a logic error, as for a `HashMap` key whose
+/// hash changes: the driver may misroute a Message or stop the instance,
+/// but it never causes undefined behavior. Ganzir does not check a
+/// hand-written implementation, and does not diagnose a broken one.
+// design-basis:messages-contract
 pub trait Messages:
     Sized
     + 'static
@@ -145,7 +191,8 @@ pub trait Messages:
     /// For each variant, the index of its [`Message::Paired`] type: a
     /// Request's Response, a Response's Request, and otherwise itself.
     const PAIRED: &'static [usize];
-    /// The index of this value's variant.
+    /// The index of this value's variant. It depends on the value alone:
+    /// the same value always gives the same index.
     fn index(&self) -> usize;
 }
 
@@ -154,6 +201,11 @@ pub trait Messages:
 /// Implemented by `ganzir_macros::messages!`. A plugin generic over the
 /// application's enum names the types it needs as one bound with
 /// `ganzir_macros::uses!`.
+///
+/// A hand-written impl keeps the [`Messages`] contract: `INDEX` is the
+/// index of `T`'s own variant, which holds no other Message type,
+/// `inject(t)` depends only on `t`, and `project` finds a `T` in exactly
+/// the values `inject` builds from one.
 ///
 /// The diagnostic names the fix. A plugin that sends a type missing from
 /// its `uses!` list does not compile, and the error says "add `Pong` to

@@ -7,7 +7,8 @@
 //!   record are true. A failure is a [`DeterminismReport`],
 //!   printed under a [`DeterminismHeader`] that says how to recreate it.
 //!   [`DETERMINISM_SEEDS`] and [`DEFAULT_RUNS_PER_SEED`] say how hard it
-//!   looks.
+//!   looks. The record includes every delivered confirmation a plugin
+//!   named with [`Out::send_then`](ganzir::Out::send_then), on its route.
 //! - [`deliver`] and [`Seed`]: run one Message through a logic's wiring
 //!   without an application, so its handlers can stay private and still be
 //!   unit-tested. They are built on the kernel's
@@ -57,7 +58,7 @@
 //!
 //! ```toml
 //! [dev-dependencies]
-//! ganzir-test = "0.1"
+//! ganzir-test = { git = "https://github.com/nathaniel-may/ganzir", tag = "v0.4.0" }
 //! ```
 //!
 //! Neither the kernel nor the simulation runtime depends on it. Its macro

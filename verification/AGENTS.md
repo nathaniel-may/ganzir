@@ -4,9 +4,9 @@ Verus proves the kernel's promises on its production code ([kernel-verification]
 
 ## Layout
 
-- `spec/` is the **claim**: what the proofs promise and what they assume. `spec/obligations.toml` lists every trusted item with what it assumes, and the trusted base. `spec/entry_points.rs` calls each pinned kernel function (`new`, `start`, `request_shutdown`, `step`, `advance`, `absorb`, `apply_holds`) with only its approved precondition and requires its approved results, so Verus fails if a contract is narrowed. `spec/tests.rs` holds spec tests, each named `rejects_*` or `admits_*`, that pin what the spec rejects and admits. `spec/canaries.rs` holds the canaries, whose names `check-canary.sh` pins.
-- `proof/` is the **plumbing**: helper contracts, loop-invariant predicates, type proxies, and declarations without a contract. Change it freely.
-- Everything else here (the root, the scripts, `spec/`) needs the maintainers' approval (`.github/CODEOWNERS`). Edits in `proof/` can proceed without that approval.
+- `spec/` is the **claim**: what the proofs promise and what they assume. `spec/obligations.toml` lists every trusted item with what it assumes, and the trusted base. `spec/entry_points.rs` calls each pinned kernel function (including `new`, `start`, `request_shutdown`, `step`, `advance`, `deliver`, `request_provider`, `enqueue_fact`, `absorb`, `settle`, `exit_with` and `apply_holds`) with only its approved precondition and requires its approved results, so Verus fails if a contract is narrowed. `spec/tests.rs` holds spec tests, each named `rejects_*` or `admits_*`, that pin what the spec rejects and admits. `spec/confirmation.rs` holds the promise for confirmed Facts' tracking, and `spec/confirmation_tests.rs` its spec tests. `spec/canaries.rs` holds the canaries, whose names `check-canary.sh` pins.
+- `proof/mod.rs` holds checked helper contracts, loop-invariant predicates and lemmas. It can change without code-owner review.
+- The rest of this directory, including the type proxies and the trusted declaration module, has a named code owner. The branch ruleset controls approval enforcement.
 - `driver.rs` is the root, included from `crates/ganzir/src/driver.rs` through a gated `#[path]` module, so specs can read `Driver`'s private fields.
 - `verus-version` pins the Verus release and the matching `vstd`. `install-verus.sh` installs them, for CI and for you.
 
@@ -93,7 +93,7 @@ Each of these has cost real time:
 - **Trusted closure.** Under `--no-cheating`, everything trusted code names must itself be trusted. When an item enters or leaves the trusted base, update `[trusted_scope]` in `spec/obligations.toml`.
   - Type proxies assume nothing. Keep them in the untrusted `proof/types.rs`, or they pull every kernel type into the trusted base.
   - Verified code inside a trusted file needs `#[cfg_attr(verus_only, verus::untrusted)]`, and so does trusted code that calls it.
-- **Where an assumption lives.** An external trait spec or `assume_specification` that carries `ensures` belongs in `spec/assumptions.rs`; the manifest check enforces this. One without a contract belongs in `proof/trusted_decls.rs`.
+- **Where an assumption lives.** An external trait spec or `assume_specification` that carries `ensures` belongs in `spec/assumptions.rs`; the manifest check enforces this. One without a contract belongs in `trusted_decls.rs`.
 - **Closures hide results.** Verus can't see what a closure passed as an argument returns, and a contract on such a closure doesn't parse. Write a `match` instead of `Option::map(|x| …)` when the result matters to a proof.
 - **Uninterpreted spec functions over a trait spec's `Self`** need a `?Sized` type parameter.
 - **Compare `VecDeque`s by view**, as in `flows@[i]@`. Equality of the values themselves won't follow from frame conditions.

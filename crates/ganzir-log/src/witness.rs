@@ -270,13 +270,16 @@ impl<M: Messages + Serialize, S: Sink> Witness<M> for LogWitness<M, S> {
         self.last_delivery = Some(env.seq);
         let level = (self.levels)(&env.msg);
         let enabled = self.sink.enabled(level);
-        let (kind, owner, rid) = match env.route {
-            Route::Fact { from } => (Kind::Fact, from, None),
-            Route::Request { from, id } => (Kind::Request, Some(from), Some(id)),
-            Route::Response { to, id } => (Kind::Response, Some(to), Some(id)),
-            Route::Cancel { from, id } => (Kind::Cancel, Some(from), Some(id)),
-            Route::Late { to, id } => (Kind::Late, Some(to), Some(id)),
-            Route::Outcome { to } => (Kind::Outcome, Some(to), None),
+        let (kind, owner, rid, of) = match env.route {
+            Route::Fact { from } => (Kind::Fact, from, None, None),
+            Route::Request { from, id } => (Kind::Request, Some(from), Some(id), None),
+            Route::Response { to, id } => (Kind::Response, Some(to), Some(id), None),
+            Route::Cancel { from, id } => (Kind::Cancel, Some(from), Some(id), None),
+            Route::Late { to, id } => (Kind::Late, Some(to), Some(id), None),
+            Route::Outcome { to } => (Kind::Outcome, Some(to), None, None),
+            // `of` names the confirmed Fact; the line's `cause` names the
+            // last delivery the confirmation waited for.
+            Route::Confirmation { to, of } => (Kind::Confirmation, Some(to), None, Some(of)),
         };
         let sent_at = match env.route {
             Route::Response { id, .. } => self.requests.remove(&id),
@@ -296,6 +299,7 @@ impl<M: Messages + Serialize, S: Sink> Witness<M> for LogWitness<M, S> {
                     seq: Some(env.seq),
                     cause: env.cause,
                     rid,
+                    of,
                     took_ms: sent_at.map(|sent| time.saturating_sub(sent)),
                     instance: self.instance,
                     ..Head::new(time, level, kind)

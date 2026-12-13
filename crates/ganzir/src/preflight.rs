@@ -191,6 +191,26 @@ pub enum PreflightError {
         /// What to change, as described by the reporting plugin.
         reason: String,
     },
+    /// A logic declares a confirmation with
+    /// [`Wiring::confirmation`](crate::Wiring::confirmation) but wires no
+    /// handler where it would arrive.
+    // design-basis:one-queue
+    UnhandledConfirmation {
+        /// The plugin that declares it.
+        plugin: PluginLabel,
+        /// The confirmation's Message name.
+        confirmation: &'static str,
+    },
+    /// A logic declares the kernel's
+    /// [`ShutdownRequested`](crate::ShutdownRequested) as a confirmation,
+    /// which would reach only that logic and never ask the instance to stop.
+    // design-basis:one-queue, design-basis:holds-gate-phases
+    KernelConfirmation {
+        /// The plugin that declares it.
+        plugin: PluginLabel,
+        /// The confirmation's Message name.
+        confirmation: &'static str,
+    },
 }
 
 /// Every problem Preflight found, never empty.
@@ -280,6 +300,20 @@ impl fmt::Display for PreflightError {
         };
         match self {
             Self::Rejected { plugin, reason } => write!(f, "`{plugin}`: {reason}"),
+            Self::KernelConfirmation {
+                plugin,
+                confirmation,
+            } => write!(
+                f,
+                "`{plugin}` declares the kernel's `{confirmation}` as a confirmation, which would reach only it and never stop the instance; name a Fact of its own, and send `{confirmation}` with `send` from its handler"
+            ),
+            Self::UnhandledConfirmation {
+                plugin,
+                confirmation,
+            } => write!(
+                f,
+                "`{plugin}` declares confirmation `{confirmation}` but wires no `&{confirmation}` handler; wire one, or the confirmation would reach nobody"
+            ),
             MissingRequestHandler { request, senders } => {
                 write!(f, "no plugin handles Request `{request}` (sent by ")?;
                 list(f, senders)?;
@@ -441,6 +475,20 @@ pub(crate) fn preflight<M: Messages>(
         for &resp in &d.responses {
             if let Some(&r) = M::PAIRED.get(resp) {
                 senders.entry(r).or_default().push(plugin());
+            }
+        }
+        // A confirmation reaches only its sender, through a `&C` handler.
+        for &c in &d.confirmations {
+            if c == <M as Contains<crate::ShutdownRequested>>::INDEX {
+                errors.push(PreflightError::KernelConfirmation {
+                    plugin: plugin(),
+                    confirmation: name(c),
+                });
+            } else if !d.inputs.contains(&c) {
+                errors.push(PreflightError::UnhandledConfirmation {
+                    plugin: plugin(),
+                    confirmation: name(c),
+                });
             }
         }
         // An adapter-backed plugin must handle the Outcome its logic declares.

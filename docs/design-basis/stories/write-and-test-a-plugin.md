@@ -26,3 +26,6 @@ A handler that reads a clock, starts a task or performs IO itself. A plugin with
 - [order-independent-results](../product/order-independent-results.md)
 - [simulation-replay](../product/simulation-replay.md)
 - [public-api-components](../product/public-api-components.md)
+- [fact-confirmation](../product/fact-confirmation.md)
+- [plugin-isolation](../product/plugin-isolation.md)
+- [messages-contract](../product/messages-contract.md)

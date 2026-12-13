@@ -1,5 +1,5 @@
 //! The JSON line: one object, keys in the order
-//! `ts level seq cause plugin kind name rid took_ms instance msg`.
+//! `ts level seq cause plugin kind name rid of took_ms instance msg`.
 
 use alloc::string::String;
 use core::fmt::Write;
@@ -47,6 +47,9 @@ pub(crate) fn head(head: &Head<'_>, name: &Name, rid: Option<u64>) -> String {
     }
     if let Some(rid) = rid {
         let _ = write!(out, ",\"rid\":{rid}");
+    }
+    if let Some(of) = head.of {
+        let _ = write!(out, ",\"of\":{of}");
     }
     if let Some(took) = head.took_ms {
         let _ = write!(out, ",\"took_ms\":{took}");

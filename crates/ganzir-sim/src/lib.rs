@@ -317,6 +317,7 @@ pub enum Record<M> {
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
+#[must_use = "a SimRun holds how the run ended, which a test should check"]
 pub struct SimRun {
     /// How it ended.
     pub exit: SimExit,

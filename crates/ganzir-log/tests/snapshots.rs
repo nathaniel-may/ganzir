@@ -43,6 +43,7 @@ fn glyphs_by_code_point() {
         (Kind::Command, 0x2193, "command"),
         (Kind::Outcome, 0x2191, "outcome"),
         (Kind::Fact, 0x2022, "fact"),
+        (Kind::Confirmation, 0x2713, "confirmation"),
         (Kind::Log, 0x00B6, "log"),
     ];
     for (kind, code_point, word) in glyphs {

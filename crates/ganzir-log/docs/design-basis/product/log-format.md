@@ -82,7 +82,7 @@ TIME LEVEL SEQ CAUSE PLUGIN GLYPH NAME RID
 - `PLUGIN` is `<order>:<name>`, such as `3:demo`, or `-` for the kernel's flow. The order keeps duplicate names distinct ([plugin names](../../../../../docs/design-basis/product/plugin-names.md)). A name that isn't bare by the string rule below is JSON-quoted after the colon: `3:"my plugin"`.
 - `NAME` is the innermost variant reached through the wrappers (below), or `-`. An adapter line's NAME is its message text, JSON-quoted.
 - `RID` is the Request's number, `r22`.
-- `GLYPH` is one of eight:
+- `GLYPH` is one of nine:
 
   | Glyph | Kind |
   |---|---|
@@ -93,6 +93,7 @@ TIME LEVEL SEQ CAUSE PLUGIN GLYPH NAME RID
   | `↓` | Command (logic to its adapter) |
   | `↑` | Outcome (adapter back to its logic) |
   | `•` | Fact |
+  | `✓` (U+2713) | Confirmation ([fact-confirmation](../../../../../docs/design-basis/product/fact-confirmation.md)) |
   | `¶` | Adapter line, and the log's own lines |
 
 **Text identifies the instance in the run line.** JSON includes the instance id in each instance record. Give each instance its own text destination or use JSON to distinguish instances sharing a destination.
@@ -123,7 +124,7 @@ The tail represents the normalized payload as `key=value` pairs separated by sin
 3. `Ok` and `Some` are transparent. `None` and `()` are left out. `Err(e)` becomes the segment `err`: `<path>.err="…"`, or `<path>.err.<field>=…` when `e` has fields.
 4. A list of scalars is `[a,b]`, and `[]` when empty. Any other list or tuple takes index segments (`items.0.key=…`). An absent element in a list is `-`, so the other elements keep their indices.
 5. A string is bare if it matches `[A-Za-z0-9_.:/@+-]+`, and JSON-quoted otherwise, so every line stays one line. The empty string is `""`.
-6. Integers stay raw. The one computed field is `took=<n>ms` on a Response, a Cancellation included, and it comes first in the tail.
+6. Integers stay raw. The computed fields come first in the tail: `of=<seq>` on a confirmation, naming the Fact it confirms, and `took=<n>ms` on a Response, a Cancellation included. A record with both, which only a caller building a `Head` directly can make, has `of` first.
 
 Beyond those:
 
@@ -153,12 +154,12 @@ A destination whose threshold admits info receives two startup lines of kind `lo
 
 ### JSON
 
-The keys are `ts level seq cause plugin kind name rid took_ms instance msg`, in that order.
+The keys are `ts level seq cause plugin kind name rid of took_ms instance msg`, in that order.
 
 - `ts` is the same string as `TIME`.
 - `level` is a word (`debug`), and so is `kind` (`command`).
 - `plugin` is `<order>:<name>` with the raw name, such as `"3:my plugin"`. The name is quoted only in text, where the head is split on spaces. A JSON string is already delimited, and the order is the digits before the first `:`, so the raw name is unambiguous. The roster line's `plugins` list uses the same form.
-- `seq`, `cause`, `rid` and `took_ms` are numbers.
+- `seq`, `cause`, `rid`, `of` and `took_ms` are numbers. `of` is the `seq` of the Fact a confirmation confirms, and `cause` is the last delivery it waited for.
 - `instance` is the UUID in hyphenated form for records associated with an instance. Events outside an instance omit this key.
 - `msg` is a nested object built by the tail's rules: newtypes unwrap, data variants become keys (`{"when":{"After":60000}}`), `Ok` and `Some` are transparent, `None` and `()` are left out, and `Err` becomes `"err"`.
 - JSON follows the same NAME, RID and `digest-over` rules as text.
@@ -220,11 +221,11 @@ the lint reasons cite the tracing issues. The log ignores the value of
 
 ## Stability
 
-Format 2 fixes the text head, glyphs, tail rules and JSON shape described here. A change to those rules requires a new format version. Format 2 differs from format 1 in field names and order: every name is a string, so a name that reads as an integer or a bool is quoted in text (`"1"`, where format 1 wrote an integer key as `1`); payload fields come in their names' lexical order, where format 1 kept the supplied order; a map or struct that repeats a name fails to build; and a tracing event that repeats a field name renders that field once. Other changes made for the same release join format 2 instead of bumping it again, and this contract describes them under that one version. The tracing implementation and sink internals may change.
+Format 2 fixes the text head, glyphs, tail rules and JSON shape described here. A change to those rules requires a new format version. Format 2 differs from format 1 in field names and order, and in confirmations. Every name is a string, so a name that reads as an integer or a bool is quoted in text (`"1"`, where format 1 wrote an integer key as `1`); payload fields come in their names' lexical order, where format 1 kept the supplied order; a map or struct that repeats a name fails to build; and a tracing event that repeats a field name renders that field once. A confirmation has its own kind, `confirmation`, and glyph, `✓`, and names the Fact it confirms with `of`: the `of` key in JSON, and `of=<seq>` first in the text tail. Other changes made for the same release join format 2 instead of bumping it again, and this contract describes them under that one version. The tracing implementation and sink internals may change.
 
 ## Test
 
-Do the full line snapshots and generated payload checks still match format 2, does every payload name each JSON member and each text path once, in lexical order, and does a key render the same as its string form? A shape change without a format bump, a Debug fallback, ambiguous RID extraction, or a payload that renders a repeated JSON member or a repeated payload text path fails.
+Do the full line snapshots and generated payload checks still match format 2, does every payload name each JSON member and each text path once, in lexical order, does a key render the same as its string form, and does a confirmation carry its glyph and `of`? A shape change without a format bump, a Debug fallback, ambiguous RID extraction, or a payload that renders a repeated JSON member or a repeated payload text path fails.
 
 ## Cases
 

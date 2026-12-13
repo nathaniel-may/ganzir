@@ -23,3 +23,4 @@ Kernel-provided membership, networking or consensus; simulating a whole cluster 
 - [order-independent-results](../product/order-independent-results.md)
 - [witness-command-type](../product/witness-command-type.md)
 - [simulation-replay](../product/simulation-replay.md)
+- [fact-confirmation](../product/fact-confirmation.md)

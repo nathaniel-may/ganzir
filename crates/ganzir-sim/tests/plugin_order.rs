@@ -91,7 +91,7 @@ fn across_seeds_the_client_hears_both_answers() {
 /// answers went to `Route::Late`.
 fn answer(seed: u64) -> (Canceled, usize) {
     let mut rec = Recorder::new();
-    run(
+    let _ = run(
         application().build().expect("preflight"),
         config(seed),
         &mut rec,
