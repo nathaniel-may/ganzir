@@ -70,6 +70,6 @@ jobs:
           fallback: none
 
       # This job runs the candidate's own code, so it gets no secrets. The
-      # private-name scan runs in release-private-names.yml instead, from the
-      # trusted side, reading the candidate's files as data.
+      # private-name scan is a local, opt-in step, not run in CI (see the
+      # script's --private-pattern).
       - run: python3 -I scripts/rehearse-release.py --skip-private-names

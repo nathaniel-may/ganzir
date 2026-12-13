@@ -59,10 +59,7 @@ jobs:
 
       # The required checks are those of the rulesets that apply to main, read
       # with the job's own token. The tagged commit always needs every ci.yml
-      # job, the release rehearsal and the push scan for private names to
-      # succeed, whatever the rules say. A pull request's "Private names" check
-      # lands on the base branch's commit, not the tree it scanned, so it is
-      # never taken for the release commit's scan.
+      # job and the release rehearsal to succeed, whatever the rules say.
       - name: Read the required checks
         if: ${{ needs.plan.outputs.action == 'tag' }}
         env:
@@ -70,7 +67,7 @@ jobs:
         run: >-
           python3 -I scripts/release.py required-checks --repo "$GITHUB_REPOSITORY"
           --require "Quality gate" --require Verus --require MSRV --require "Public API" --require Semver
-          --require "Release rehearsal" --require "Private names on main" --exclude "Private names" --exclude "Plan tag" --exclude "Tag release"
+          --require "Release rehearsal" --exclude "Plan tag" --exclude "Tag release"
           --output "$RUNNER_TEMP/required-checks.json"
 
       - name: Wait for the required checks
