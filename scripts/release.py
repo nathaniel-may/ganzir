@@ -361,7 +361,9 @@ def workspace_members(root, workspace, root_package=False):
     # a glob's match does not.
     listed = [(root / pattern).resolve() for pattern in workspace.get("members", []) if not glob.has_magic(pattern)]
     queue = [root] if root_package else []
-    queue += [root / path for pattern in workspace.get("members", []) for path in sorted(glob.glob(pattern, root_dir=root))]
+    # Cargo's globs match dot-directories, and `**` any depth.
+    queue += [root / path for pattern in workspace.get("members", [])
+              for path in sorted(glob.glob(pattern, root_dir=root, recursive=True, include_hidden=True))]
     members = []
     while queue:
         directory = queue.pop(0).resolve()

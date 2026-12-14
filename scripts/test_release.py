@@ -249,6 +249,18 @@ class Agreement(unittest.TestCase):
         self.write("Cargo.toml", '[workspace]\nmembers = ["crates/*"]\n\n[workspace.package]\nversion = "0.4.0"\n')
         self.assertEqual(release.workspace_problems(self.root, (0, 4, 0)),
                          ["crates/b/Cargo.toml: the published crate b must use `version.workspace = true`"])
+        # Cargo's globs match dot-directories, and `**` any depth.
+        self.write("crates/b/Cargo.toml", '[package]\nname = "b"\nversion.workspace = true\n')
+        self.write("crates/.hidden/Cargo.toml", '[package]\nname = "hidden"\nversion = "0.1.0"\n')
+        self.write("crates/nested/deep/plugin/Cargo.toml", '[package]\nname = "plugin"\nversion = "0.1.0"\n')
+        self.write("Cargo.toml", '[workspace]\nmembers = ["crates/*", "crates/**/plugin"]\n\n'
+                                 '[workspace.package]\nversion = "0.4.0"\n')
+        self.assertEqual(release.workspace_problems(self.root, (0, 4, 0)), [
+            "crates/.hidden/Cargo.toml: the published crate hidden must use `version.workspace = true`",
+            "crates/nested/deep/plugin/Cargo.toml: the published crate plugin must use `version.workspace = true`",
+        ])
+        self.write("crates/.hidden/Cargo.toml", '[package]\nname = "hidden"\nversion.workspace = true\n')
+        self.write("crates/nested/deep/plugin/Cargo.toml", '[package]\nname = "plugin"\nversion.workspace = true\n')
         # A path dependency under a member listed by its path stays a member, even under an excluded path.
         self.write("Cargo.toml", '[workspace]\nmembers = ["crates/a"]\nexclude = ["crates/a/x"]\n\n'
                                  '[workspace.package]\nversion = "0.4.0"\n')
