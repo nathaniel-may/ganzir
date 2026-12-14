@@ -234,6 +234,22 @@ class PrepareStart(unittest.TestCase):
     def test_a_commit_of_main_passes(self):
         release.check_prepare_start(sha=self.SHA, head=self.SHA, on_main=True)
 
+    def test_a_commit_without_publish_release_is_refused(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / ".github/workflows").mkdir(parents=True)
+            (root / ".github/workflows/ci.yml").write_text("jobs:\n  version:\n    name: Version\n")
+            with self.assertRaisesRegex(Refused, "predates Publish release and the Version check.*pick a later commit of main"):
+                release.check_release_workflows(root)
+            (root / ".github/workflows/release-publish.yml").write_text("")
+            release.check_release_workflows(root)
+            (root / ".github/workflows/ci.yml").write_text("jobs:\n  semver:\n    name: Semver\n")
+            with self.assertRaisesRegex(Refused, "predates Publish release"):
+                release.check_release_workflows(root)
+
+    def test_this_repository_can_be_published(self):
+        release.check_release_workflows(ROOT)
+
     def test_an_existing_release_branch_is_refused(self):
         with self.assertRaisesRegex(Refused, "release/v0.5.0 already exists; publish it, or close its pull request"):
             release.check_branch_free((0, 5, 0), exists=True)
@@ -333,6 +349,21 @@ class Semver(unittest.TestCase):
         self.assertEqual(command[-4:], ["--baseline-rev", "v0.4.0", "--release-type", "major"])
         self.assertIn("highest level (minor)", lines[1])
 
+    def test_a_tagged_release_tip_keeps_the_release_before_it_as_its_baseline(self):
+        repo = Repo()
+        self.addCleanup(repo.directory.cleanup)
+        repo.commit("v0.4.0", "0.4.0")
+        repo.git("tag", "v0.4.0")
+        repo.commit("Release v0.5.0", "0.5.0")
+        self.assertEqual(release.semver_command(repo.root)[0][-4:], ["--baseline-rev", "v0.4.0", "--release-type", "major"])
+        # A re-run of Publish after it tagged the tip.
+        repo.git("tag", "v0.5.0")
+        self.assertEqual(release.semver_command(repo.root)[0][-4:], ["--baseline-rev", "v0.4.0", "--release-type", "major"])
+        # Any later commit compares with the release.
+        (repo.root / "fix.txt").write_text("a fix\n")
+        repo.commit("A fix", "0.5.0")
+        self.assertEqual(release.semver_command(repo.root)[0][-4:], ["--baseline-rev", "v0.5.0", "--release-type", "minor"])
+
 
 class PublishChecks(unittest.TestCase):
     """Publish release's checks 1-5, each refusing with what to do."""
@@ -390,6 +421,11 @@ class PublishChecks(unittest.TestCase):
         with self.assertRaisesRegex(Refused, "still has fragments at the tip \\(Fixed-1.yaml\\); close the pull request"):
             release.check_no_fragments([("Fixed-1.yaml", "Fixed")])
         release.check_no_fragments([])
+
+    def test_4_a_conflict_with_main_is_refused(self):
+        with self.assertRaisesRegex(Refused, "conflicts with main; close the pull request, delete the branch"):
+            release.check_merges(False)
+        release.check_merges(True)
 
     def review(self, login, state, commit, at):
         return {"user": {"login": login}, "state": state, "commit_id": commit, "submitted_at": at}
@@ -476,6 +512,58 @@ class PublishCheckCommand(unittest.TestCase):
     def test_refuses_without_an_approval(self):
         with self.assertRaisesRegex(Refused, "no approving review of the tip"):
             self.run_check([])
+
+    def test_refuses_a_conflict_with_main_before_tagging(self):
+        self.repo.git("checkout", "--quiet", "--detach", self.main)
+        (self.repo.root / "Cargo.toml").write_text('[workspace.package]\nversion = "0.4.1"\n')
+        newer = self.repo.commit("A conflicting change on main", "0.4.1")
+        self.repo.git("update-ref", "refs/remotes/origin/main", newer)
+        self.repo.git("checkout", "--quiet", "release/v0.5.0")
+        with self.assertRaisesRegex(Refused, "conflicts with main"):
+            self.run_check([])
+
+
+class RerunVersionCheck(unittest.TestCase):
+    """rerun-version-check with the GitHub calls stubbed."""
+
+    def test_waits_past_the_old_job_for_the_new_one(self):
+        old = {"id": 1, "name": "Version", "status": "completed", "conclusion": "failure", "html_url": "old"}
+        new_running = {"id": 2, "name": "Version", "status": "in_progress", "html_url": "new"}
+        new_done = {"id": 2, "name": "Version", "status": "completed", "conclusion": "success", "html_url": "new"}
+        polls = [[old], [old], [old], [new_running], [new_done]]
+
+        def gh_list(path, key=None):
+            if "/runs?" in path:
+                return [{"id": 10, "html_url": "run"}]
+            return polls.pop(0)
+
+        posted = []
+        args = mock.Mock(repo="o/r", sha="a" * 40, timeout=60, interval=0)
+        with mock.patch.object(release, "gh_list", gh_list), mock.patch("sys.stdout"), \
+                mock.patch.object(release.subprocess, "run", lambda command, **_: posted.append(command) or mock.Mock(returncode=0)):
+            release.command_rerun_version_check(args)
+        self.assertEqual(posted, [["gh", "api", "--method", "POST", "repos/o/r/actions/jobs/1/rerun"]])
+        self.assertEqual(polls, [])
+
+    def test_a_failed_rerun_is_refused(self):
+        old = {"id": 1, "name": "Version", "status": "completed", "conclusion": "failure", "html_url": "old"}
+        new = {"id": 2, "name": "Version", "status": "completed", "conclusion": "failure", "html_url": "new"}
+        polls = [[old], [new]]
+
+        def gh_list(path, key=None):
+            return [{"id": 10, "html_url": "run"}] if "/runs?" in path else polls.pop(0)
+
+        args = mock.Mock(repo="o/r", sha="a" * 40, timeout=60, interval=0)
+        with mock.patch.object(release, "gh_list", gh_list), mock.patch("sys.stdout"), \
+                mock.patch.object(release.subprocess, "run", lambda command, **_: mock.Mock(returncode=0)):
+            with self.assertRaisesRegex(Refused, "re-run Version check concluded failure: new"):
+                release.command_rerun_version_check(args)
+
+    def test_no_ci_run_is_refused(self):
+        args = mock.Mock(repo="o/r", sha="a" * 40, timeout=60, interval=0)
+        with mock.patch.object(release, "gh_list", lambda path, key=None: []):
+            with self.assertRaisesRegex(Refused, "no CI run of the pull request.*merge it by hand"):
+                release.command_rerun_version_check(args)
 
 
 if __name__ == "__main__":

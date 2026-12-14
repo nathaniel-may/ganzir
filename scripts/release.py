@@ -482,6 +482,17 @@ def check_prepare_start(*, sha, head, on_main):
         raise Refused(f"{sha} is not on main; pick a commit from main's history")
 
 
+def check_release_workflows(root):
+    """Prepare's refusal of a commit whose release branch could not be published."""
+    ci = root / ".github/workflows/ci.yml"
+    has_version = ci.exists() and re.search(r"^ {4}name: Version\s*$", ci.read_text(), re.M)
+    if not (root / ".github/workflows/release-publish.yml").exists() or not has_version:
+        raise Refused(
+            "this commit predates Publish release and the Version check, so its release branch could not be "
+            "published; pick a later commit of main"
+        )
+
+
 def check_branch_free(version, exists):
     """Prepare's last refusal: the release branch must not exist yet."""
     if exists:
@@ -504,6 +515,7 @@ def command_prepare(args):
         head=run(["git", "rev-parse", "HEAD"], cwd=ROOT).strip(),
         on_main=FULL_SHA.fullmatch(args.sha or "") is not None and is_ancestor(ROOT, args.sha, MAIN),
     )
+    check_release_workflows(ROOT)
     check_branch_free(choose(ROOT, args.version).version, release_branch_exists(ROOT, parse_version(args.version)))
     if args.dry_run:
         with tempfile.TemporaryDirectory(prefix="ganzir-release-") as scratch:
@@ -634,7 +646,14 @@ def semver_release_type(*, version, newest, level):
 def semver_command(root):
     """The cargo-semver-checks command for `root`'s HEAD, and the lines that explain it."""
     version = workspace_version(root)
-    newest = newest_tag(root)
+    tags = run(["git", "tag", "--list", "v*"], cwd=root).split()
+    # A re-run of Publish after tagging: the release is still compared with the release before it.
+    if tag_commit(root, f"v{show(version)}") == head_commit(root):
+        tags = [tag for tag in tags if tag != f"v{show(version)}"]
+    released = release_tags(tags)
+    if not released:
+        raise Refused("there is no v* release tag to compare with; fetch the tags (`fetch-depth: 0`)")
+    newest = released[-1]
     level = highest_level(fragments(root), auto_levels((root / CONFIG).read_text()))
     release_type = semver_release_type(version=version, newest=newest, level=level)
     command = ["cargo", "semver-checks", "--workspace", "--baseline-rev", f"v{show(newest)}", "--release-type", release_type]
@@ -703,6 +722,15 @@ def check_no_fragments(found):
         )
 
 
+def check_merges(clean):
+    """Check 4, continued: the release commit merges into main without a conflict, before anything is tagged."""
+    if not clean:
+        raise Refused(
+            "the release branch conflicts with main; close the pull request, delete the branch and run "
+            "Prepare release again from a newer commit of main"
+        )
+
+
 def check_approval(pulls, reviews, head, branch):
     """Check 5: the open pull request from the branch has an approving review of the tip.
 
@@ -758,6 +786,10 @@ def command_publish_check(args):
     tag = f"v{show(version)}"
     action = check_tag(tag, tag_commit(ROOT, tag), head)
     check_no_fragments(fragments(ROOT))
+    merge = subprocess.run(["git", "merge-tree", "--write-tree", "--quiet", MAIN, head], cwd=ROOT, capture_output=True, text=True)
+    if merge.returncode not in (0, 1):
+        raise Refused(f"`git merge-tree` failed: {merge.stderr.strip()}; install Git 2.38 or newer")
+    check_merges(merge.returncode == 0)
     owner = args.repo.split("/")[0]
     pulls = gh_list(f"repos/{args.repo}/pulls?state=open&base=main&head={owner}:{args.ref}&per_page=100")
     reviews = gh_list(f"repos/{args.repo}/pulls/{pulls[0]['number']}/reviews?per_page=100") if len(pulls) == 1 else []

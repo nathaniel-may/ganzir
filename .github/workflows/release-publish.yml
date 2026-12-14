@@ -5,7 +5,8 @@
 # 1. the branch name matches the version in Cargo.toml at the tip;
 # 2. the branch is exactly one commit by the release App, on a commit of main;
 # 3. the tag doesn't exist;
-# 4. no unreleased fragments are left at the tip;
+# 4. no unreleased fragments are left at the tip, and the tip merges into main
+#    without a conflict;
 # 5. the open pull request from the branch has an approving review of the tip;
 # 6. the release rehearsal, with Semver against the previous tag, passes at the tip.
 #
