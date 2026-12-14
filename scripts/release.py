@@ -346,10 +346,19 @@ def workspace_problems(root, version):
     actual = workspace.get("package", {}).get("version")
     if actual != expected:
         problems.append(f"Cargo.toml: the workspace version is {actual}, not {expected}")
-    members = {}
+    # The members whose version is the release's: those that inherit it, and every published one.
+    released = set()
     for member in workspace.get("members", []):
         package = tomllib.loads((root / member / "Cargo.toml").read_text()).get("package", {})
-        members[package.get("name")] = package.get("version")
+        publish = package.get("publish", True)
+        if publish == {"workspace": True}:
+            publish = workspace.get("package", {}).get("publish", True)
+        # An unpublished member, such as an example, keeps its own version.
+        if package.get("version") == {"workspace": True} or publish is not False:
+            released.add(package.get("name"))
+        if publish is not False and isinstance(package.get("version"), str) and package["version"] != expected:
+            problems.append(f"{member}/Cargo.toml: {package.get('name')} has version {package['version']}, not {expected}; "
+                            "use `version.workspace = true`")
     for path in [root / "Cargo.toml", *(root / member / "Cargo.toml" for member in workspace.get("members", []))]:
         data = tomllib.loads(path.read_text())
         tables = [data, data.get("workspace", {}), *data.get("target", {}).values()]
@@ -361,7 +370,7 @@ def workspace_problems(root, version):
     lock = root / "Cargo.lock"
     if lock.exists():
         for package in tomllib.loads(lock.read_text()).get("package", []):
-            if "source" in package or members.get(package["name"]) != {"workspace": True}:
+            if "source" in package or package["name"] not in released:
                 continue
             if package["version"] != expected:
                 problems.append(
@@ -900,6 +909,11 @@ def version_run(runs, pull, now):
         )
     if newest.get("version_job") is None:
         raise Refused(f"CI run {newest['html_url']} of #{pull} has no Version job; {advice}")
+    if newest["version_job"].get("status") != "completed":
+        raise Refused(
+            f"the Version job {newest['version_job'].get('html_url')} of #{pull} has not finished; let it finish, "
+            "then run Publish release again"
+        )
     return newest
 
 
@@ -907,6 +921,10 @@ def command_rerun_version_check(args):
     newest = version_run(ci_runs(args.repo, args.sha), args.pull, datetime.now(timezone.utc))
     jobs_path = f"repos/{args.repo}/actions/runs/{newest['id']}/jobs?filter=latest&per_page=100"
     before = newest["version_job"]
+    if before.get("conclusion") == "success":
+        # A Publish re-run after the check already passed at this tagged head.
+        print(f"The Version check already passed: {before['html_url']}")
+        return
     if before.get("status") != "completed":
         raise Refused(f"the Version job {before['html_url']} is still running; let it finish, then run Publish again")
     result = subprocess.run(["gh", "api", "--method", "POST", f"repos/{args.repo}/actions/jobs/{before['id']}/rerun"],

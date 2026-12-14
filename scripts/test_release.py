@@ -173,6 +173,21 @@ class Agreement(unittest.TestCase):
         self.assertIn("a has version 0.3.0", problems[0])
         self.assertIn("Cargo.lock: a is 0.3.0", problems[1])
 
+    def test_a_member_with_its_own_version_fails(self):
+        self.write("Cargo.toml", '[workspace]\nmembers = ["crates/a"]\n\n[workspace.package]\nversion = "0.4.0"\n')
+        self.write("crates/a/Cargo.toml", '[package]\nname = "a"\nversion = "0.4.1"\n')
+        self.write("Cargo.lock", 'version = 4\n\n[[package]]\nname = "a"\nversion = "0.4.1"\n')
+        problems = release.workspace_problems(self.root, (0, 4, 0))
+        self.assertEqual(problems, ["crates/a/Cargo.toml: a has version 0.4.1, not 0.4.0; use `version.workspace = true`",
+                                    "Cargo.lock: a is 0.4.1, not 0.4.0; run `cargo update --workspace`"])
+        self.write("Cargo.lock", 'version = 4\n\n[[package]]\nname = "a"\nversion = "0.4.0"\n')
+        self.write("crates/a/Cargo.toml", '[package]\nname = "a"\nversion = "0.4.0"\n')
+        self.assertEqual(release.workspace_problems(self.root, (0, 4, 0)), [])
+        # An unpublished member, such as an example, keeps its own version.
+        self.write("crates/a/Cargo.toml", '[package]\nname = "a"\nversion = "0.0.0"\npublish = false\n')
+        self.write("Cargo.lock", 'version = 4\n\n[[package]]\nname = "a"\nversion = "0.0.0"\n')
+        self.assertEqual(release.workspace_problems(self.root, (0, 4, 0)), [])
+
 
 class Repository(unittest.TestCase):
     """The repository's own configuration."""
@@ -586,7 +601,7 @@ class VersionRun(unittest.TestCase):
     """Which CI run's Version job Publish re-runs, and when it refuses before tagging."""
 
     NOW = datetime(2026, 12, 14, tzinfo=timezone.utc)
-    JOB = {"id": 1, "name": "Version"}
+    JOB = {"id": 1, "name": "Version", "status": "completed", "conclusion": "failure", "html_url": "job1"}
 
     def run_of(self, ident, pulls, age=timedelta(days=1), job=JOB):
         return {"id": ident, "created_at": (self.NOW - age).isoformat().replace("+00:00", "Z"), "html_url": f"run{ident}",
@@ -605,6 +620,12 @@ class VersionRun(unittest.TestCase):
         with self.assertRaisesRegex(Refused, "run3 of #7 is too old to re-run; push nothing to the branch, close and reopen"):
             release.version_run([self.run_of(3, [7], age=timedelta(days=29, hours=1))], 7, self.NOW)
         release.version_run([self.run_of(3, [7], age=timedelta(days=28))], 7, self.NOW)
+
+    def test_an_unfinished_version_job_is_refused(self):
+        for status in ("queued", "in_progress"):
+            job = dict(self.JOB, status=status)
+            with self.assertRaisesRegex(Refused, "the Version job job1 of #7 has not finished; let it finish, then run Publish release again"):
+                release.version_run([self.run_of(3, [7], job=job)], 7, self.NOW)
 
     def test_a_run_without_a_version_job_is_refused(self):
         with self.assertRaisesRegex(Refused, "run3 of #7 has no Version job; push nothing to the branch"):
@@ -645,6 +666,12 @@ class RerunVersionCheck(unittest.TestCase):
         self.assertEqual(polls, [])
         self.assertTrue(all("/runs/10/" in path for path in self.jobs_paths[2:]))
 
+    def test_a_version_check_that_already_passed_is_not_rerun(self):
+        passed = {"id": 1, "name": "Version", "status": "completed", "conclusion": "success", "html_url": "passed"}
+        posted = []
+        self.rerun(self.stub([[passed], [passed]]), posted)
+        self.assertEqual(posted, [])
+
     def test_a_failed_rerun_is_refused(self):
         old = {"id": 1, "name": "Version", "status": "completed", "conclusion": "failure", "html_url": "old"}
         new = {"id": 2, "name": "Version", "status": "completed", "conclusion": "failure", "html_url": "new"}
@@ -673,7 +700,7 @@ class Recovery(unittest.TestCase):
         args = mock.Mock(sha="a" * 40, ref="release/v0.5.0")
         args.tag = release_tag
         with mock.patch.object(release, "check_merge_with_main", mock.Mock(side_effect=Refused("the release branch conflicts with main"))):
-            with self.assertRaisesRegex(Refused, "conflicts with main\nv0.5.0 is already tagged and released.*\n1\. Create a branch from main"):
+            with self.assertRaisesRegex(Refused, r"conflicts with main\nv0.5.0 is already tagged and released.*\n1\. Create a branch from main"):
                 release.command_merge_check(args)
 
     def test_a_merge_of_the_tag_into_a_branch_from_main_passes_version(self):
