@@ -407,9 +407,10 @@ def workspace_problems(root, version):
         # An unpublished member, such as an example, keeps its own version.
         if package.get("version") == {"workspace": True} or publish is not False:
             released.add(package.get("name"))
-        if publish is not False and isinstance(package.get("version"), str) and package["version"] != expected:
-            problems.append(f"{member}/Cargo.toml: {package.get('name')} has version {package['version']}, not {expected}; "
-                            "use `version.workspace = true`")
+        # Every published crate inherits the release version.
+        if publish is not False and package.get("version") != {"workspace": True}:
+            problems.append(f"{member}/Cargo.toml: the published crate {package.get('name')} must use "
+                            "`version.workspace = true`")
     for path in [root / "Cargo.toml", *(root / member / "Cargo.toml" for member in members)]:
         for table in dependency_tables(tomllib.loads(path.read_text())):
             for name, spec in table.items():
@@ -551,20 +552,19 @@ def check_release_workflows(root):
         )
 
 
-def check_branch_free(version, exists):
-    """Prepare's last refusal: the release branch must not exist yet."""
-    if exists:
+def check_no_release_branch(branches):
+    """Prepare's last refusal: one release at a time, so no `release/*` branch may exist."""
+    if branches:
         raise Refused(
-            f"release/v{show(version)} already exists; publish it, or close its pull request and delete the branch "
-            "to prepare again"
+            f"{', '.join(branches)} already exists; one release at a time: publish it, or close its pull request "
+            "and delete the branch, before preparing a release"
         )
 
 
-def release_branch_exists(root, version):
-    return subprocess.run(
-        ["git", "rev-parse", "--quiet", "--verify", f"refs/remotes/origin/release/v{show(version)}"],
-        cwd=root, capture_output=True,
-    ).returncode == 0
+def release_branches(root):
+    """The `release/*` branches on origin, as `git fetch` last saw them."""
+    output = run(["git", "for-each-ref", "--format=%(refname)", "refs/remotes/origin/release/"], cwd=root)
+    return [ref.removeprefix("refs/remotes/origin/") for ref in output.split()]
 
 
 def command_prepare(args):
@@ -574,7 +574,8 @@ def command_prepare(args):
         on_main=FULL_SHA.fullmatch(args.sha or "") is not None and is_ancestor(ROOT, args.sha, MAIN),
     )
     check_release_workflows(ROOT)
-    check_branch_free(choose(ROOT, args.version).version, release_branch_exists(ROOT, parse_version(args.version)))
+    choose(ROOT, args.version)
+    check_no_release_branch(release_branches(ROOT))
     if args.dry_run:
         with tempfile.TemporaryDirectory(prefix="ganzir-release-") as scratch:
             copy = Path(scratch) / "ganzir"
@@ -789,6 +790,15 @@ def check_no_fragments(found):
 PREPARE_AGAIN = "Close the pull request, delete the branch and run Prepare release again from a newer commit of main."
 
 
+def check_previous_release_merged(newest, on_main):
+    """Before tagging: the newest `v*` tag is on main, so the release before this one has merged."""
+    if not on_main:
+        raise Refused(
+            f"the newest tag {newest} is not on main: its release has not merged; one release at a time, so finish "
+            f"{newest} first, by running Publish release on release/{newest} again or following its recovery"
+        )
+
+
 def check_merges(clean):
     """Check 4, continued: the release commit merges into main without a conflict. The caller adds what to do."""
     if not clean:
@@ -876,6 +886,8 @@ def command_publish_check(args):
     # Once the tip is tagged (a re-run), Publish goes on to create any missing Release, and
     # `merge-check` checks the merge with main just before merging, giving the recovery.
     if action == "tag":
+        newest = f"v{show(newest_tag(ROOT))}"
+        check_previous_release_merged(newest, is_ancestor(ROOT, newest, MAIN))
         try:
             check_merge_with_main(ROOT, head)
         except Refused as error:

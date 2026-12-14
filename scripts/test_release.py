@@ -182,7 +182,7 @@ class Agreement(unittest.TestCase):
         self.write("Cargo.lock", 'version = 4\n\n[[package]]\nname = "a"\nversion = "0.4.0"\n\n'
                                  '[[package]]\nname = "b"\nversion = "0.4.1"\n')
         self.assertEqual(release.workspace_problems(self.root, (0, 4, 0)), [
-            "crates/b/Cargo.toml: b has version 0.4.1, not 0.4.0; use `version.workspace = true`",
+            "crates/b/Cargo.toml: the published crate b must use `version.workspace = true`",
             "Cargo.lock: b is 0.4.1, not 0.4.0; run `cargo update --workspace`",
         ])
         # Inherited from `[workspace.dependencies]`, the path dependency is a member too.
@@ -191,7 +191,7 @@ class Agreement(unittest.TestCase):
         self.write("crates/a/Cargo.toml", '[package]\nname = "a"\nversion.workspace = true\n\n'
                                           '[dependencies]\nb.workspace = true\n')
         self.assertEqual(release.workspace_problems(self.root, (0, 4, 0)), [
-            "crates/b/Cargo.toml: b has version 0.4.1, not 0.4.0; use `version.workspace = true`",
+            "crates/b/Cargo.toml: the published crate b must use `version.workspace = true`",
             "Cargo.lock: b is 0.4.1, not 0.4.0; run `cargo update --workspace`",
         ])
         # A listed member under an excluded path is still a member.
@@ -205,15 +205,23 @@ class Agreement(unittest.TestCase):
                                  '[workspace.package]\nversion = "0.4.0"\n')
         self.assertEqual(release.workspace_problems(self.root, (0, 4, 0)), [])
 
-    def test_a_member_with_its_own_version_fails(self):
+    def test_a_published_member_must_inherit_the_version(self):
         self.write("Cargo.toml", '[workspace]\nmembers = ["crates/a"]\n\n[workspace.package]\nversion = "0.4.0"\n')
         self.write("crates/a/Cargo.toml", '[package]\nname = "a"\nversion = "0.4.1"\n')
         self.write("Cargo.lock", 'version = 4\n\n[[package]]\nname = "a"\nversion = "0.4.1"\n')
         problems = release.workspace_problems(self.root, (0, 4, 0))
-        self.assertEqual(problems, ["crates/a/Cargo.toml: a has version 0.4.1, not 0.4.0; use `version.workspace = true`",
+        self.assertEqual(problems, ["crates/a/Cargo.toml: the published crate a must use `version.workspace = true`",
                                     "Cargo.lock: a is 0.4.1, not 0.4.0; run `cargo update --workspace`"])
+        # Even an explicit version equal to the release fails: Prepare moves only inherited versions.
         self.write("Cargo.lock", 'version = 4\n\n[[package]]\nname = "a"\nversion = "0.4.0"\n')
         self.write("crates/a/Cargo.toml", '[package]\nname = "a"\nversion = "0.4.0"\n')
+        self.assertEqual(release.workspace_problems(self.root, (0, 4, 0)),
+                         ["crates/a/Cargo.toml: the published crate a must use `version.workspace = true`"])
+        # A published crate with no version at all fails too.
+        self.write("crates/a/Cargo.toml", '[package]\nname = "a"\n')
+        self.assertEqual(release.workspace_problems(self.root, (0, 4, 0)),
+                         ["crates/a/Cargo.toml: the published crate a must use `version.workspace = true`"])
+        self.write("crates/a/Cargo.toml", '[package]\nname = "a"\nversion.workspace = true\n')
         self.assertEqual(release.workspace_problems(self.root, (0, 4, 0)), [])
         # An unpublished member, such as an example, keeps its own version.
         self.write("crates/a/Cargo.toml", '[package]\nname = "a"\nversion = "0.0.0"\npublish = false\n')
@@ -298,10 +306,23 @@ class PrepareStart(unittest.TestCase):
     def test_this_repository_can_be_published(self):
         release.check_release_workflows(ROOT)
 
-    def test_an_existing_release_branch_is_refused(self):
-        with self.assertRaisesRegex(Refused, "release/v0.5.0 already exists; publish it, or close its pull request"):
-            release.check_branch_free((0, 5, 0), exists=True)
-        release.check_branch_free((0, 5, 0), exists=False)
+    def test_any_release_branch_is_refused_by_name(self):
+        with self.assertRaisesRegex(Refused, "release/v0.5.0 already exists; one release at a time: publish it, or close "
+                                             "its pull request and delete the branch"):
+            release.check_no_release_branch(["release/v0.5.0"])
+        with self.assertRaisesRegex(Refused, "release/v0.5.0, release/v0.6.0 already exists"):
+            release.check_no_release_branch(["release/v0.5.0", "release/v0.6.0"])
+        release.check_no_release_branch([])
+
+    def test_release_branches_are_read_from_origin(self):
+        repo = Repo()
+        self.addCleanup(repo.directory.cleanup)
+        head = repo.commit("v0.4.0", "0.4.0")
+        self.assertEqual(release.release_branches(repo.root), [])
+        repo.git("update-ref", "refs/remotes/origin/release/v0.6.0", head)
+        repo.git("update-ref", "refs/remotes/origin/main", head)
+        repo.git("update-ref", "refs/heads/release/v0.7.0", head)
+        self.assertEqual(release.release_branches(repo.root), ["release/v0.6.0"])
 
 
 class Repo:
@@ -475,6 +496,13 @@ class PublishChecks(unittest.TestCase):
             release.check_no_fragments([("Fixed-1.yaml", "Fixed")])
         release.check_no_fragments([])
 
+    def test_3_a_newest_tag_not_on_main_is_refused(self):
+        with self.assertRaisesRegex(Refused, "the newest tag v0.5.0 is not on main: its release has not merged; one release "
+                                             "at a time, so finish v0.5.0 first, by running Publish release on "
+                                             "release/v0.5.0 again or following its recovery"):
+            release.check_previous_release_merged("v0.5.0", on_main=False)
+        release.check_previous_release_merged("v0.5.0", on_main=True)
+
     def test_4_a_merge_that_fails_the_release_checks_is_refused(self):
         with self.assertRaisesRegex(Refused, "merged with main, the release fails its checks:\n- README.md:3: a stale pin"):
             release.check_merge_result(["README.md:3: a stale pin"])
@@ -616,6 +644,23 @@ class PublishCheckCommand(unittest.TestCase):
         approved = [{"user": {"login": "m"}, "state": "APPROVED", "commit_id": self.head, "submitted_at": "x"}]
         self.repo.git("tag", "-a", "v0.5.0", "-m", "v0.5.0")
         self.problems = ["README.md:3: a stale pin"]
+        self.assertIn("tag_action=release", self.run_check(approved))
+
+    def test_refuses_to_tag_while_the_previous_release_is_unmerged(self):
+        approved = [{"user": {"login": "m"}, "state": "APPROVED", "commit_id": self.head, "submitted_at": "x"}]
+        # An earlier release, v0.4.1, tagged on its own branch and never merged into main.
+        self.repo.git("checkout", "--quiet", "--detach", self.main)
+        (self.repo.root / "fix.txt").write_text("a fix\n")
+        unmerged = self.repo.commit("Release v0.4.1", "0.4.1")
+        self.repo.git("tag", "-a", "v0.4.1", "-m", "v0.4.1", unmerged)
+        self.repo.git("checkout", "--quiet", "release/v0.5.0")
+        with self.assertRaisesRegex(Refused, "the newest tag v0.4.1 is not on main.*finish v0.4.1 first"):
+            self.run_check(approved)
+
+    def test_a_tagged_rerun_skips_the_previous_release_check(self):
+        approved = [{"user": {"login": "m"}, "state": "APPROVED", "commit_id": self.head, "submitted_at": "x"}]
+        # v0.5.0 is tagged on this tip but not yet merged: the newest tag is off main, and a re-run still goes on.
+        self.repo.git("tag", "-a", "v0.5.0", "-m", "v0.5.0")
         self.assertIn("tag_action=release", self.run_check(approved))
 
     def test_refuses_a_conflict_with_main_before_tagging(self):
