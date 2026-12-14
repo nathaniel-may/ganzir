@@ -344,10 +344,11 @@ def dependency_tables(data):
             yield table.get(section, {})
 
 
-def workspace_members(root, workspace):
+def workspace_members(root, workspace, root_package=False):
     """Each workspace member's directory, relative to `root`, as Cargo resolves them.
 
-    That is the listed members (globs expanded) plus every path dependency of a
+    That is the root package, when the root manifest has one, the listed members
+    (a glob's matches only when not excluded) plus every path dependency of a
     member that lies under the workspace root and isn't excluded, which Cargo
     makes a member too. A `foo.workspace = true` dependency takes its path from
     `[workspace.dependencies]`, relative to the root.
@@ -356,9 +357,11 @@ def workspace_members(root, workspace):
     excluded = [(root / path).resolve() for path in workspace.get("exclude", [])]
     inherited = {name: (root / spec["path"]).resolve()
                  for name, spec in workspace.get("dependencies", {}).items() if isinstance(spec, dict) and "path" in spec}
-    # (directory, listed): a listed member counts even under an excluded path, as in Cargo.
-    queue = [(root / path, True) for pattern in workspace.get("members", [])
-             for path in sorted(glob.glob(pattern, root_dir=root))]
+    # (directory, listed): a member listed by its path counts even under an excluded path, as in Cargo; a
+    # glob's match does not.
+    queue = [(root, True)] if root_package else []
+    queue += [(root / path, not glob.has_magic(pattern)) for pattern in workspace.get("members", [])
+              for path in sorted(glob.glob(pattern, root_dir=root))]
     members = []
     while queue:
         directory, listed = queue.pop(0)
@@ -396,7 +399,7 @@ def workspace_problems(root, version):
         problems.append(f"Cargo.toml: the workspace version is {actual}, not {expected}")
     # The members whose version is the release's: those that inherit it, and every published one.
     released = set()
-    members = workspace_members(root, workspace)
+    members = workspace_members(root, workspace, root_package="package" in manifest)
     for member in members:
         package = tomllib.loads((root / member / "Cargo.toml").read_text()).get("package", {})
         publish = package.get("publish", True)
@@ -409,9 +412,9 @@ def workspace_problems(root, version):
             released.add(package.get("name"))
         # Every published crate inherits the release version.
         if publish is not False and package.get("version") != {"workspace": True}:
-            problems.append(f"{member}/Cargo.toml: the published crate {package.get('name')} must use "
+            problems.append(f"{member / 'Cargo.toml'}: the published crate {package.get('name')} must use "
                             "`version.workspace = true`")
-    for path in [root / "Cargo.toml", *(root / member / "Cargo.toml" for member in members)]:
+    for path in [root / "Cargo.toml", *(root / member / "Cargo.toml" for member in members if member != Path("."))]:
         for table in dependency_tables(tomllib.loads(path.read_text())):
             for name, spec in table.items():
                 if isinstance(spec, dict) and "path" in spec and "version" in spec and spec["version"] != expected:

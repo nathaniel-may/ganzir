@@ -229,6 +229,28 @@ class Agreement(unittest.TestCase):
         self.assertEqual(release.workspace_problems(self.root, (0, 4, 0)), [])
 
 
+    def test_the_root_package_must_inherit_the_version(self):
+        # Cargo makes the root manifest's package a member, listed or not.
+        self.write("Cargo.toml", '[workspace]\nmembers = []\n\n[workspace.package]\nversion = "0.4.0"\n\n'
+                                 '[package]\nname = "root"\nversion = "0.4.0"\n')
+        self.assertEqual(release.workspace_problems(self.root, (0, 4, 0)),
+                         ["Cargo.toml: the published crate root must use `version.workspace = true`"])
+        self.write("Cargo.toml", '[workspace]\nmembers = []\n\n[workspace.package]\nversion = "0.4.0"\n\n'
+                                 '[package]\nname = "root"\nversion.workspace = true\n')
+        self.assertEqual(release.workspace_problems(self.root, (0, 4, 0)), [])
+
+    def test_an_excluded_glob_match_is_not_a_member(self):
+        # As in Cargo, `exclude` removes a glob's match but not a member listed by its path.
+        self.write("Cargo.toml", '[workspace]\nmembers = ["crates/*"]\nexclude = ["crates/b"]\n\n'
+                                 '[workspace.package]\nversion = "0.4.0"\n')
+        self.write("crates/a/Cargo.toml", '[package]\nname = "a"\nversion.workspace = true\n')
+        self.write("crates/b/Cargo.toml", '[package]\nname = "b"\nversion = "0.1.0"\n')
+        self.assertEqual(release.workspace_problems(self.root, (0, 4, 0)), [])
+        self.write("Cargo.toml", '[workspace]\nmembers = ["crates/*"]\n\n[workspace.package]\nversion = "0.4.0"\n')
+        self.assertEqual(release.workspace_problems(self.root, (0, 4, 0)),
+                         ["crates/b/Cargo.toml: the published crate b must use `version.workspace = true`"])
+
+
 class Repository(unittest.TestCase):
     """The repository's own configuration."""
 
