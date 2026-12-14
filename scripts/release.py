@@ -337,8 +337,44 @@ def tracked_files(root):
     return sorted({name for name in output.split("\0") if name and (root / name).is_file()})
 
 
+def dependency_tables(data):
+    """Every dependency table of a manifest, `[target.*]` ones included."""
+    for table in [data, data.get("workspace", {}), *data.get("target", {}).values()]:
+        for section in ("dependencies", "dev-dependencies", "build-dependencies"):
+            yield table.get(section, {})
+
+
+def workspace_members(root, workspace):
+    """Each workspace member's directory, relative to `root`, as Cargo resolves them.
+
+    That is the listed members (globs expanded) plus every path dependency of a
+    member that lies under the workspace root and isn't excluded, which Cargo
+    makes a member too.
+    """
+    root = root.resolve()
+    excluded = {(root / path).resolve() for path in workspace.get("exclude", [])}
+    queue = [Path(path) for pattern in workspace.get("members", []) for path in sorted(glob.glob(pattern, root_dir=root))]
+    members = []
+    while queue:
+        directory = (root / queue.pop(0)).resolve()
+        if directory in excluded or any(directory.is_relative_to(path) for path in excluded):
+            continue
+        relative = directory.relative_to(root)
+        if relative in members or not (directory / "Cargo.toml").is_file():
+            continue
+        members.append(relative)
+        for table in dependency_tables(tomllib.loads((directory / "Cargo.toml").read_text())):
+            for spec in table.values():
+                if isinstance(spec, dict) and "path" in spec:
+                    target = (directory / spec["path"]).resolve()
+                    if target.is_relative_to(root):
+                        queue.append(target.relative_to(root))
+    return members
+
+
 def workspace_problems(root, version):
     """The workspace version, the path dependencies' versions and `Cargo.lock` against `version`."""
+    root = root.resolve()
     problems = []
     expected = show(version)
     manifest = tomllib.loads((root / "Cargo.toml").read_text())
@@ -348,7 +384,8 @@ def workspace_problems(root, version):
         problems.append(f"Cargo.toml: the workspace version is {actual}, not {expected}")
     # The members whose version is the release's: those that inherit it, and every published one.
     released = set()
-    for member in workspace.get("members", []):
+    members = workspace_members(root, workspace)
+    for member in members:
         package = tomllib.loads((root / member / "Cargo.toml").read_text()).get("package", {})
         publish = package.get("publish", True)
         if publish == {"workspace": True}:
@@ -361,14 +398,11 @@ def workspace_problems(root, version):
         if publish is not False and isinstance(package.get("version"), str) and package["version"] != expected:
             problems.append(f"{member}/Cargo.toml: {package.get('name')} has version {package['version']}, not {expected}; "
                             "use `version.workspace = true`")
-    for path in [root / "Cargo.toml", *(root / member / "Cargo.toml" for member in workspace.get("members", []))]:
-        data = tomllib.loads(path.read_text())
-        tables = [data, data.get("workspace", {}), *data.get("target", {}).values()]
-        for table in tables:
-            for section in ("dependencies", "dev-dependencies", "build-dependencies"):
-                for name, spec in table.get(section, {}).items():
-                    if isinstance(spec, dict) and "path" in spec and "version" in spec and spec["version"] != expected:
-                        problems.append(f"{path.relative_to(root)}: {name} has version {spec['version']}, not {expected}")
+    for path in [root / "Cargo.toml", *(root / member / "Cargo.toml" for member in members)]:
+        for table in dependency_tables(tomllib.loads(path.read_text())):
+            for name, spec in table.items():
+                if isinstance(spec, dict) and "path" in spec and "version" in spec and spec["version"] != expected:
+                    problems.append(f"{path.relative_to(root)}: {name} has version {spec['version']}, not {expected}")
     lock = root / "Cargo.lock"
     if lock.exists():
         for package in tomllib.loads(lock.read_text()).get("package", []):
@@ -827,11 +861,13 @@ def command_publish_check(args):
     tag = f"v{show(version)}"
     action = check_tag(tag, tag_commit(ROOT, tag), head)
     check_no_fragments(fragments(ROOT))
-    try:
-        check_merge_with_main(ROOT, head)
-    except Refused as error:
-        advice = recovery(tag, args.ref) if action == "release" else PREPARE_AGAIN
-        raise Refused(f"{error}\n{advice}") from None
+    # Once the tip is tagged (a re-run), Publish goes on to create any missing Release, and
+    # `merge-check` checks the merge with main just before merging, giving the recovery.
+    if action == "tag":
+        try:
+            check_merge_with_main(ROOT, head)
+        except Refused as error:
+            raise Refused(f"{error}\n{PREPARE_AGAIN}") from None
     owner = args.repo.split("/")[0]
     pulls = gh_list(f"repos/{args.repo}/pulls?state=open&base=main&head={owner}:{args.ref}&per_page=100")
     reviews = gh_list(f"repos/{args.repo}/pulls/{pulls[0]['number']}/reviews?per_page=100") if len(pulls) == 1 else []

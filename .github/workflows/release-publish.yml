@@ -5,8 +5,9 @@
 # 1. the branch name matches the version in Cargo.toml at the tip;
 # 2. the branch is exactly one commit by the release App, on a commit of main;
 # 3. the tag doesn't exist;
-# 4. no unreleased fragments are left at the tip, and the tip merges into main
-#    without a conflict into a tree that passes `release.py check`;
+# 4. no unreleased fragments are left at the tip, and, unless the tip is already
+#    tagged (a re-run), it merges into main without a conflict into a tree that
+#    passes `release.py check`;
 # 5. the open pull request from the branch has the tip as its head and an
 #    approving review of it;
 # 6. the release rehearsal, with Semver against the previous tag, passes at the tip.
@@ -201,10 +202,19 @@ jobs:
             echo "::error::$TAG points at $target, not $GITHUB_SHA. Find out who moved it before releasing anything."
             exit 1
           fi
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "The $TAG Release already exists."
+          # A draft someone staged is published with the approved notes.
+          if draft=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [ "$draft" = true ]; then
+              gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --verify-tag --title "$TAG" --notes-file ".changes/$TAG.md"
+            else
+              echo "The $TAG Release already exists."
+            fi
           else
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --notes-file ".changes/$TAG.md"
+          fi
+          if [ "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" != false ]; then
+            echo "::error::The $TAG Release is not published. Publish it with .changes/$TAG.md as its notes, then run Publish release again."
+            exit 1
           fi
 
       # The pull request's Version check failed before the tag existed; with

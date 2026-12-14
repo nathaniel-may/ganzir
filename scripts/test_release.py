@@ -173,6 +173,23 @@ class Agreement(unittest.TestCase):
         self.assertIn("a has version 0.3.0", problems[0])
         self.assertIn("Cargo.lock: a is 0.3.0", problems[1])
 
+    def test_an_implicit_member_is_checked(self):
+        # Cargo makes a path dependency under the workspace root a member, listed or not.
+        self.write("Cargo.toml", '[workspace]\nmembers = ["crates/a"]\n\n[workspace.package]\nversion = "0.4.0"\n')
+        self.write("crates/a/Cargo.toml", '[package]\nname = "a"\nversion.workspace = true\n\n'
+                                          '[dev-dependencies]\nb = { path = "../b" }\n')
+        self.write("crates/b/Cargo.toml", '[package]\nname = "b"\nversion = "0.4.1"\n')
+        self.write("Cargo.lock", 'version = 4\n\n[[package]]\nname = "a"\nversion = "0.4.0"\n\n'
+                                 '[[package]]\nname = "b"\nversion = "0.4.1"\n')
+        self.assertEqual(release.workspace_problems(self.root, (0, 4, 0)), [
+            "crates/b/Cargo.toml: b has version 0.4.1, not 0.4.0; use `version.workspace = true`",
+            "Cargo.lock: b is 0.4.1, not 0.4.0; run `cargo update --workspace`",
+        ])
+        # Excluded, it is not a member.
+        self.write("Cargo.toml", '[workspace]\nmembers = ["crates/a"]\nexclude = ["crates/b"]\n\n'
+                                 '[workspace.package]\nversion = "0.4.0"\n')
+        self.assertEqual(release.workspace_problems(self.root, (0, 4, 0)), [])
+
     def test_a_member_with_its_own_version_fails(self):
         self.write("Cargo.toml", '[workspace]\nmembers = ["crates/a"]\n\n[workspace.package]\nversion = "0.4.0"\n')
         self.write("crates/a/Cargo.toml", '[package]\nname = "a"\nversion = "0.4.1"\n')
@@ -579,12 +596,12 @@ class PublishCheckCommand(unittest.TestCase):
         with self.assertRaisesRegex(Refused, "merged with main, the release fails its checks"):
             self.run_check(approved)
 
-    def test_after_tagging_a_failed_merge_check_gives_the_recovery(self):
+    def test_after_tagging_the_merge_is_left_to_merge_check(self):
+        # A re-run must still reach the Release step, so a failing merge doesn't stop it here.
+        approved = [{"user": {"login": "m"}, "state": "APPROVED", "commit_id": self.head, "submitted_at": "x"}]
         self.repo.git("tag", "-a", "v0.5.0", "-m", "v0.5.0")
         self.problems = ["README.md:3: a stale pin"]
-        with self.assertRaisesRegex(Refused, "fails its checks:\n- README.md:3: a stale pin\nv0.5.0 is already tagged and "
-                                             "released.*\n1\\. Create a branch from main"):
-            self.run_check([])
+        self.assertIn("tag_action=release", self.run_check(approved))
 
     def test_refuses_a_conflict_with_main_before_tagging(self):
         self.repo.git("checkout", "--quiet", "--detach", self.main)
