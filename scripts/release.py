@@ -350,7 +350,8 @@ def workspace_members(root, workspace, root_package=False):
     That is the root package, when the root manifest has one, the listed members
     (a glob's matches only when not excluded) plus every path dependency of a
     member that lies under the workspace root and isn't excluded, which Cargo
-    makes a member too. A `foo.workspace = true` dependency takes its path from
+    makes a member too. A directory at or under a member listed by its path is
+    never excluded. A `foo.workspace = true` dependency takes its path from
     `[workspace.dependencies]`, relative to the root.
     """
     root = root.resolve()
