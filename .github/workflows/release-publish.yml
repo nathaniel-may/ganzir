@@ -252,8 +252,10 @@ jobs:
             exit 1
           fi
 
+      # Only for a failed merge: the merge check prints the recovery itself,
+      # and the steps before it say what to do when they fail.
       - name: Give the recovery
-        if: ${{ failure() && steps.release.outcome == 'success' && steps.merge.outcome != 'success' }}
+        if: ${{ failure() && steps.merge.outcome == 'failure' }}
         env:
           TAG: ${{ steps.check.outputs.tag }}
           PULL: ${{ steps.check.outputs.pull }}

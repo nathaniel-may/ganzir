@@ -648,7 +648,7 @@ class RerunVersionCheck(unittest.TestCase):
     def test_a_failed_rerun_is_refused(self):
         old = {"id": 1, "name": "Version", "status": "completed", "conclusion": "failure", "html_url": "old"}
         new = {"id": 2, "name": "Version", "status": "completed", "conclusion": "failure", "html_url": "new"}
-        with self.assertRaisesRegex(Refused, "re-run Version check concluded failure: new"):
+        with self.assertRaisesRegex(Refused, "re-run Version check concluded failure: new; read its log.*run Publish release again"):
             self.rerun(self.stub([[old], [old], [new]]), [])
 
     def test_no_run_of_the_pull_request_is_refused(self):

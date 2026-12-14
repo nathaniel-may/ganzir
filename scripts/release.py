@@ -886,6 +886,7 @@ def ci_runs(repo, sha):
 
 def version_run(runs, pull, now):
     """The newest CI run of pull request `pull` among `runs`, refusing unless its Version job can be re-run."""
+    # A run from a fork lists no pull requests; release branches are never forks.
     mine = [item for item in runs if any(request.get("number") == pull for request in item.get("pull_requests") or [])]
     advice = "push nothing to the branch, re-run CI on the pull request, then run Publish release again"
     if not mine:
@@ -911,7 +912,10 @@ def command_rerun_version_check(args):
     result = subprocess.run(["gh", "api", "--method", "POST", f"repos/{args.repo}/actions/jobs/{before['id']}/rerun"],
                             capture_output=True, text=True)
     if result.returncode:
-        raise Refused(f"could not re-run {before['html_url']}: {result.stderr.strip()}")
+        raise Refused(
+            f"could not re-run {before['html_url']}: {result.stderr.strip()}; re-run it by hand, then run Publish "
+            "release again (it skips the tag)"
+        )
     print(f"Re-running the Version check: {before['html_url']}", flush=True)
     deadline = time.monotonic() + args.timeout
     while time.monotonic() < deadline:
@@ -920,10 +924,16 @@ def command_rerun_version_check(args):
         if job is None or job["id"] == before["id"] or job.get("status") != "completed":
             continue
         if job.get("conclusion") != "success":
-            raise Refused(f"the re-run Version check concluded {job.get('conclusion')}: {job['html_url']}")
+            raise Refused(
+                f"the re-run Version check concluded {job.get('conclusion')}: {job['html_url']}; read its log, fix what "
+                "it reports without pushing to the release branch, then run Publish release again (it skips the tag)"
+            )
         print(f"The Version check passed: {job['html_url']}")
         return
-    raise Refused(f"the re-run Version check did not finish within {args.timeout} seconds")
+    raise Refused(
+        f"the re-run Version check did not finish within {args.timeout} seconds; once it passes, run Publish release "
+        "again (it skips the tag)"
+    )
 
 
 def main():
