@@ -11,9 +11,15 @@
 #
 # Then it creates the annotated tag, publishes the GitHub Release, re-runs the
 # pull request's Version check, merges the pull request with the merge method
-# and deletes the branch. Checks 1-5 run main's copy of scripts/release.py, so
-# the branch can't change them. Safe to re-run: a tag already on this tip skips
-# the tag and creates only a missing Release; a tag anywhere else refuses.
+# and deletes the branch. Safe to re-run: a tag already on this tip skips the
+# tag and creates only a missing Release; a tag anywhere else refuses.
+#
+# A dispatch runs this file as the release branch has it, so the branch's
+# writers decide what runs with the release environment's secrets. Checks 1-5
+# run main's copy of scripts/release.py, which keeps the release commit itself
+# from changing them, but only the repository settings keep a branch from
+# replacing this file: the release environment allows only main and release/*,
+# and a ruleset lets only the release App create or update release/* branches.
 name: Publish release
 
 on:

@@ -131,14 +131,17 @@ jobs:
   # tag. The release type comes from the unreleased fragments' highest
   # `auto` level (`patch` with none), so a breaking change passes only with
   # a Breaking changes fragment. A release pull request has batched its
-  # fragments, and its version's bump gives the type.
+  # fragments, and its version's bump gives the type. Like Version, it checks
+  # the pull request's head: a release pull request merged with a newer main
+  # would mix its batched release with main's new fragments.
   semver:
     name: Semver
     runs-on: ubuntu-latest
     steps:
-      # Full history and tags, for the baseline tag.
+      # The pull request's head, with full history and tags for the baseline tag.
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
 
       - name: Install the pinned toolchain
