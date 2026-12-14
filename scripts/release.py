@@ -357,16 +357,16 @@ def workspace_members(root, workspace, root_package=False):
     excluded = [(root / path).resolve() for path in workspace.get("exclude", [])]
     inherited = {name: (root / spec["path"]).resolve()
                  for name, spec in workspace.get("dependencies", {}).items() if isinstance(spec, dict) and "path" in spec}
-    # (directory, listed): a member listed by its path counts even under an excluded path, as in Cargo; a
-    # glob's match does not.
-    queue = [(root, True)] if root_package else []
-    queue += [(root / path, not glob.has_magic(pattern)) for pattern in workspace.get("members", [])
-              for path in sorted(glob.glob(pattern, root_dir=root))]
+    # As in Cargo, a directory at or under a member listed by its path counts even under an excluded path;
+    # a glob's match does not.
+    listed = [(root / pattern).resolve() for pattern in workspace.get("members", []) if not glob.has_magic(pattern)]
+    queue = [root] if root_package else []
+    queue += [root / path for pattern in workspace.get("members", []) for path in sorted(glob.glob(pattern, root_dir=root))]
     members = []
     while queue:
-        directory, listed = queue.pop(0)
-        directory = directory.resolve()
-        if not listed and any(directory == path or directory.is_relative_to(path) for path in excluded):
+        directory = queue.pop(0).resolve()
+        if (not (root_package and directory == root) and not any(directory.is_relative_to(path) for path in listed)
+                and any(directory.is_relative_to(path) for path in excluded)):
             continue
         relative = directory.relative_to(root)
         if relative in members or not (directory / "Cargo.toml").is_file():
@@ -383,7 +383,7 @@ def workspace_members(root, workspace, root_package=False):
                 else:
                     continue
                 if target.is_relative_to(root):
-                    queue.append((target, False))
+                    queue.append(target)
     return members
 
 

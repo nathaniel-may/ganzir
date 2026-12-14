@@ -249,6 +249,14 @@ class Agreement(unittest.TestCase):
         self.write("Cargo.toml", '[workspace]\nmembers = ["crates/*"]\n\n[workspace.package]\nversion = "0.4.0"\n')
         self.assertEqual(release.workspace_problems(self.root, (0, 4, 0)),
                          ["crates/b/Cargo.toml: the published crate b must use `version.workspace = true`"])
+        # A path dependency under a member listed by its path stays a member, even under an excluded path.
+        self.write("Cargo.toml", '[workspace]\nmembers = ["crates/a"]\nexclude = ["crates/a/x"]\n\n'
+                                 '[workspace.package]\nversion = "0.4.0"\n')
+        self.write("crates/a/Cargo.toml", '[package]\nname = "a"\nversion.workspace = true\n\n'
+                                          '[dependencies]\nx = { path = "x" }\n')
+        self.write("crates/a/x/Cargo.toml", '[package]\nname = "x"\nversion = "0.1.0"\n')
+        self.assertEqual(release.workspace_problems(self.root, (0, 4, 0)),
+                         ["crates/a/x/Cargo.toml: the published crate x must use `version.workspace = true`"])
 
 
 class Repository(unittest.TestCase):
