@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import tempfile
 import unittest
@@ -298,6 +299,11 @@ class VersionCheck(unittest.TestCase):
         self.assertIn("0.5.0 is not the newest tag's version 0.4.0, and there is no tag v0.5.0", message)
         self.assertIn("passes once Publish release has tagged it", message)
 
+    def test_a_branch_from_before_the_latest_release_says_to_merge_main(self):
+        with self.assertRaisesRegex(Refused, "0.4.0 is below the newest tag v0.5.0, which was released after this branch "
+                                             "started; merge main into this branch"):
+            release.version_verdict(version=(0, 4, 0), newest=(0, 5, 0), head=self.HEAD, tagged="b" * 40)
+
     def test_a_tag_on_another_commit_fails_and_says_where(self):
         with self.assertRaisesRegex(Refused, f"v0.5.0 tags {'b' * 40}, not this commit {self.HEAD}"):
             release.version_verdict(version=(0, 5, 0), newest=(0, 4, 0), head=self.HEAD, tagged="b" * 40)
@@ -423,12 +429,12 @@ class PublishChecks(unittest.TestCase):
         release.check_no_fragments([])
 
     def test_4_a_merge_that_fails_the_release_checks_is_refused(self):
-        with self.assertRaisesRegex(Refused, "merged with main, the release fails its checks.*\n- README.md:3: a stale pin"):
+        with self.assertRaisesRegex(Refused, "merged with main, the release fails its checks:\n- README.md:3: a stale pin"):
             release.check_merge_result(["README.md:3: a stale pin"])
         release.check_merge_result([])
 
     def test_4_a_conflict_with_main_is_refused(self):
-        with self.assertRaisesRegex(Refused, "conflicts with main; close the pull request, delete the branch"):
+        with self.assertRaisesRegex(Refused, "the release branch conflicts with main"):
             release.check_merges(False)
         release.check_merges(True)
 
@@ -504,10 +510,20 @@ class PublishCheckCommand(unittest.TestCase):
         )
         self.head = self.repo.git("rev-parse", "HEAD")
 
+    runs = None
+
     def run_check(self, reviews):
+        fresh = datetime.now(timezone.utc).isoformat()
+        runs = self.runs if self.runs is not None else [
+            {"id": 3, "created_at": fresh, "html_url": "run", "pull_requests": [{"number": 7}]}]
+
         def gh_list(path, key=None):
             if path.endswith("/reviews?per_page=100"):
                 return reviews
+            if "/actions/workflows/ci.yml/runs?" in path:
+                return [dict(item) for item in runs]
+            if "/jobs?" in path:
+                return [{"id": 1, "name": "Version", "status": "completed", "html_url": "job"}]
             return [{"number": 7, "head": {"sha": self.head}}]
         output = self.repo.root / "output"
         args = mock.Mock(repo="o/r", ref="release/v0.5.0", author=self.BOT, github_output=str(output))
@@ -524,6 +540,16 @@ class PublishCheckCommand(unittest.TestCase):
         with self.assertRaisesRegex(Refused, "no approving review of the tip"):
             self.run_check([])
 
+    def test_refuses_before_tagging_without_a_rerunnable_version_run(self):
+        approved = [{"user": {"login": "m"}, "state": "APPROVED", "commit_id": self.head, "submitted_at": "x"}]
+        self.runs = [{"id": 3, "created_at": "2020-01-01T00:00:00Z", "html_url": "run", "pull_requests": [{"number": 7}]}]
+        with self.assertRaisesRegex(Refused, "too old to re-run; push nothing to the branch"):
+            self.run_check(approved)
+        self.runs = [{"id": 3, "created_at": datetime.now(timezone.utc).isoformat(), "html_url": "run",
+                      "pull_requests": [{"number": 8}]}]
+        with self.assertRaisesRegex(Refused, "no CI run of pull request #7"):
+            self.run_check(approved)
+
     def merged_problems(self, root, tree):
         self.merged_tree = tree
         return self.problems
@@ -538,10 +564,11 @@ class PublishCheckCommand(unittest.TestCase):
         with self.assertRaisesRegex(Refused, "merged with main, the release fails its checks"):
             self.run_check(approved)
 
-    def test_after_tagging_a_failed_merge_check_says_to_merge_by_hand(self):
+    def test_after_tagging_a_failed_merge_check_gives_the_recovery(self):
         self.repo.git("tag", "-a", "v0.5.0", "-m", "v0.5.0")
         self.problems = ["README.md:3: a stale pin"]
-        with self.assertRaisesRegex(Refused, "already tagged on this commit.*\n- README.md:3.*\nInstead, merge the pull request by hand"):
+        with self.assertRaisesRegex(Refused, "fails its checks:\n- README.md:3: a stale pin\nv0.5.0 is already tagged and "
+                                             "released.*\n1\\. Create a branch from main"):
             self.run_check([])
 
     def test_refuses_a_conflict_with_main_before_tagging(self):
@@ -550,51 +577,129 @@ class PublishCheckCommand(unittest.TestCase):
         newer = self.repo.commit("A conflicting change on main", "0.4.1")
         self.repo.git("update-ref", "refs/remotes/origin/main", newer)
         self.repo.git("checkout", "--quiet", "release/v0.5.0")
-        with self.assertRaisesRegex(Refused, "conflicts with main"):
+        with self.assertRaisesRegex(Refused, "the release branch conflicts with main\nClose the pull request, delete the "
+                                             "branch and run Prepare release again"):
             self.run_check([])
+
+
+class VersionRun(unittest.TestCase):
+    """Which CI run's Version job Publish re-runs, and when it refuses before tagging."""
+
+    NOW = datetime(2026, 12, 14, tzinfo=timezone.utc)
+    JOB = {"id": 1, "name": "Version"}
+
+    def run_of(self, ident, pulls, age=timedelta(days=1), job=JOB):
+        return {"id": ident, "created_at": (self.NOW - age).isoformat().replace("+00:00", "Z"), "html_url": f"run{ident}",
+                "pull_requests": [{"number": number} for number in pulls], "version_job": job}
+
+    def test_picks_the_newest_run_of_that_pull_request(self):
+        runs = [self.run_of(1, [7]), self.run_of(5, [9]), self.run_of(3, [7])]
+        self.assertEqual(release.version_run(runs, 7, self.NOW)["id"], 3)
+
+    def test_a_run_of_another_pull_request_at_the_same_sha_does_not_count(self):
+        with self.assertRaisesRegex(Refused, "no CI run of pull request #7 at its head; push nothing to the branch, "
+                                             "re-run CI on the pull request, then run Publish release again"):
+            release.version_run([self.run_of(5, [9]), self.run_of(6, [])], 7, self.NOW)
+
+    def test_a_run_too_old_to_rerun_is_refused(self):
+        with self.assertRaisesRegex(Refused, "run3 of #7 is too old to re-run; push nothing to the branch, close and reopen"):
+            release.version_run([self.run_of(3, [7], age=timedelta(days=29, hours=1))], 7, self.NOW)
+        release.version_run([self.run_of(3, [7], age=timedelta(days=28))], 7, self.NOW)
+
+    def test_a_run_without_a_version_job_is_refused(self):
+        with self.assertRaisesRegex(Refused, "run3 of #7 has no Version job; push nothing to the branch"):
+            release.version_run([self.run_of(3, [7], job=None)], 7, self.NOW)
 
 
 class RerunVersionCheck(unittest.TestCase):
     """rerun-version-check with the GitHub calls stubbed."""
 
-    def test_waits_past_the_old_job_for_the_new_one(self):
-        old = {"id": 1, "name": "Version", "status": "completed", "conclusion": "failure", "html_url": "old"}
-        new_running = {"id": 2, "name": "Version", "status": "in_progress", "html_url": "new"}
-        new_done = {"id": 2, "name": "Version", "status": "completed", "conclusion": "success", "html_url": "new"}
-        polls = [[old], [old], [old], [new_running], [new_done]]
+    def stub(self, polls, runs=None):
+        fresh = datetime.now(timezone.utc).isoformat()
+        runs = runs or [{"id": 10, "created_at": fresh, "html_url": "run", "pull_requests": [{"number": 7}]},
+                        {"id": 11, "created_at": fresh, "html_url": "other", "pull_requests": [{"number": 8}]}]
+        self.jobs_paths = []
 
         def gh_list(path, key=None):
             if "/runs?" in path:
-                return [{"id": 10, "html_url": "run"}]
+                return [dict(item) for item in runs]
+            self.jobs_paths.append(path)
             return polls.pop(0)
+        return gh_list
 
-        posted = []
-        args = mock.Mock(repo="o/r", sha="a" * 40, timeout=60, interval=0)
+    def rerun(self, gh_list, posted):
+        args = mock.Mock(repo="o/r", sha="a" * 40, pull=7, timeout=60, interval=0)
         with mock.patch.object(release, "gh_list", gh_list), mock.patch("sys.stdout"), \
                 mock.patch.object(release.subprocess, "run", lambda command, **_: posted.append(command) or mock.Mock(returncode=0)):
             release.command_rerun_version_check(args)
+
+    def test_waits_past_the_old_job_for_the_new_one_of_that_pull_request(self):
+        old = {"id": 1, "name": "Version", "status": "completed", "conclusion": "failure", "html_url": "old"}
+        other = {"id": 9, "name": "Version", "status": "completed", "conclusion": "failure", "html_url": "other"}
+        new_running = {"id": 2, "name": "Version", "status": "in_progress", "html_url": "new"}
+        new_done = {"id": 2, "name": "Version", "status": "completed", "conclusion": "success", "html_url": "new"}
+        polls = [[old], [other], [old], [old], [new_running], [new_done]]
+        posted = []
+        self.rerun(self.stub(polls), posted)
         self.assertEqual(posted, [["gh", "api", "--method", "POST", "repos/o/r/actions/jobs/1/rerun"]])
         self.assertEqual(polls, [])
+        self.assertTrue(all("/runs/10/" in path for path in self.jobs_paths[2:]))
 
     def test_a_failed_rerun_is_refused(self):
         old = {"id": 1, "name": "Version", "status": "completed", "conclusion": "failure", "html_url": "old"}
         new = {"id": 2, "name": "Version", "status": "completed", "conclusion": "failure", "html_url": "new"}
-        polls = [[old], [new]]
+        with self.assertRaisesRegex(Refused, "re-run Version check concluded failure: new"):
+            self.rerun(self.stub([[old], [old], [new]]), [])
 
-        def gh_list(path, key=None):
-            return [{"id": 10, "html_url": "run"}] if "/runs?" in path else polls.pop(0)
+    def test_no_run_of_the_pull_request_is_refused(self):
+        fresh = datetime.now(timezone.utc).isoformat()
+        with self.assertRaisesRegex(Refused, "no CI run of pull request #7"):
+            self.rerun(self.stub([[]], runs=[{"id": 11, "created_at": fresh, "html_url": "x", "pull_requests": [{"number": 8}]}]), [])
 
-        args = mock.Mock(repo="o/r", sha="a" * 40, timeout=60, interval=0)
-        with mock.patch.object(release, "gh_list", gh_list), mock.patch("sys.stdout"), \
-                mock.patch.object(release.subprocess, "run", lambda command, **_: mock.Mock(returncode=0)):
-            with self.assertRaisesRegex(Refused, "re-run Version check concluded failure: new"):
-                release.command_rerun_version_check(args)
 
-    def test_no_ci_run_is_refused(self):
-        args = mock.Mock(repo="o/r", sha="a" * 40, timeout=60, interval=0)
-        with mock.patch.object(release, "gh_list", lambda path, key=None: []):
-            with self.assertRaisesRegex(Refused, "no CI run of the pull request.*merge it by hand"):
-                release.command_rerun_version_check(args)
+class Recovery(unittest.TestCase):
+    """The one recovery once a release is tagged but its pull request can't merge."""
+
+    def test_the_steps_keep_the_tag_and_write_nothing_to_the_release_branch(self):
+        text = release.recovery("v0.5.0", "release/v0.5.0")
+        self.assertIn("git switch -c merge-v0.5.0 origin/main", text)
+        self.assertIn("`git merge v0.5.0`", text)
+        self.assertIn("merge it with the merge method", text)
+        self.assertIn("delete release/v0.5.0 by hand", text)
+        self.assertNotIn("git push origin release/", text)
+
+    def test_merge_check_refuses_with_the_recovery(self):
+        release_tag = "v0.5.0"  # Not `tag=`, which the agreement check would read as a pin.
+        args = mock.Mock(sha="a" * 40, ref="release/v0.5.0")
+        args.tag = release_tag
+        with mock.patch.object(release, "check_merge_with_main", mock.Mock(side_effect=Refused("the release branch conflicts with main"))):
+            with self.assertRaisesRegex(Refused, "conflicts with main\nv0.5.0 is already tagged and released.*\n1\. Create a branch from main"):
+                release.command_merge_check(args)
+
+    def test_a_merge_of_the_tag_into_a_branch_from_main_passes_version(self):
+        repo = Repo()
+        self.addCleanup(repo.directory.cleanup)
+        repo.commit("v0.4.0", "0.4.0")
+        repo.git("tag", "-a", "v0.4.0", "-m", "v0.4.0")
+        fork = repo.git("rev-parse", "HEAD")
+        repo.git("checkout", "--quiet", "-b", "release/v0.5.0")
+        repo.commit("Release v0.5.0", "0.5.0")
+        repo.git("tag", "-a", "v0.5.0", "-m", "v0.5.0")
+        # main moves on, conflicting with the release's Cargo.toml.
+        repo.git("checkout", "--quiet", "-b", "main-moved", fork)
+        (repo.root / "Cargo.toml").write_text('[workspace.package]\nversion = "0.4.0"\nedition = "2024"\n')
+        repo.git("commit", "--quiet", "-am", "A change on main")
+        # The recovery: a branch from main that merges the tag, resolved to the release's version.
+        repo.git("checkout", "--quiet", "-b", "merge-v0.5.0")
+        merged = subprocess.run(["git", "-C", str(repo.root), "-c", "user.name=t", "-c", "user.email=t@example.com",
+                                 "merge", "--no-edit", "v0.5.0"], capture_output=True, text=True)
+        self.assertNotEqual(merged.returncode, 0, "expected a conflict")
+        (repo.root / "Cargo.toml").write_text('[workspace.package]\nversion = "0.5.0"\nedition = "2024"\n')
+        repo.git("add", "Cargo.toml")
+        repo.git("commit", "--quiet", "--no-edit")
+        self.assertEqual(len(repo.git("rev-list", "--parents", "-n", "1", "HEAD").split()), 3)
+        with mock.patch.object(release, "ROOT", repo.root), mock.patch("sys.stdout"):
+            release.command_version_check(None)
 
 
 if __name__ == "__main__":

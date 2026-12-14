@@ -11,10 +11,14 @@
 #    approving review of it;
 # 6. the release rehearsal, with Semver against the previous tag, passes at the tip.
 #
-# Then it creates the annotated tag, publishes the GitHub Release, re-runs the
-# pull request's Version check, merges the pull request with the merge method
-# and deletes the branch. Safe to re-run: a tag already on this tip skips the
-# tag and creates only a missing Release; a tag anywhere else refuses.
+# Checks 1-5 also find the pull request's CI run and refuse unless its Version
+# job can be re-run. Then it creates the annotated tag, publishes the GitHub
+# Release, re-runs the pull request's Version check and waits for it, checks
+# the merge with the newest main once more, and at once merges the pull request
+# with the merge method and deletes the branch. Safe to re-run: a tag already
+# on this tip skips the tag and creates only a missing Release; a tag anywhere
+# else refuses. If the merge fails after tagging, the error gives the recovery
+# (also in AGENTS.md): merge the tag into a new branch from main by pull request.
 #
 # A dispatch runs this file as the release branch has it, so the branch's
 # writers decide what runs with the release environment's secrets. Checks 1-5
@@ -42,9 +46,11 @@ jobs:
     name: Check release
     runs-on: ubuntu-latest
     environment: release
+    # GITHUB_TOKEN reads the pull request and its CI run.
     permissions:
       contents: read
       pull-requests: read
+      actions: read
     steps:
       - name: Refuse unless on a release branch
         run: |
@@ -206,15 +212,29 @@ jobs:
       - name: Re-run the Version check
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 -I "$RUNNER_TEMP/release.py" --root "$GITHUB_WORKSPACE" rerun-version-check --repo "$GITHUB_REPOSITORY" --sha "$GITHUB_SHA"
+          PULL: ${{ steps.check.outputs.pull }}
+        run: >-
+          python3 -I "$RUNNER_TEMP/release.py" --root "$GITHUB_WORKSPACE" rerun-version-check
+          --repo "$GITHUB_REPOSITORY" --sha "$GITHUB_SHA" --pull "$PULL"
 
-      # Minted again: the wait above can outlast an hour-long token.
+      # Minted again: the wait above can outlast an hour-long token. Minted
+      # before the last merge check, so nothing waits between it and the merge.
       - name: Mint the release App's token for the merge
         id: merge-app
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           app-id: ${{ secrets.RELEASE_APP_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
+      # main may have moved during the rehearsal and the wait: check the merge
+      # with its newest commit, then merge at once.
+      - name: Check the merge with main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.check.outputs.tag }}
+        run: |
+          git fetch --quiet "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "+refs/heads/main:refs/remotes/origin/main"
+          python3 -I "$RUNNER_TEMP/release.py" --root "$GITHUB_WORKSPACE" merge-check --sha "$GITHUB_SHA" --tag "$TAG" --ref "$GITHUB_REF_NAME"
 
       - name: Merge the release pull request
         id: merge
@@ -232,11 +252,12 @@ jobs:
             exit 1
           fi
 
-      - name: Say to merge by hand
+      - name: Give the recovery
         if: ${{ failure() && steps.release.outcome == 'success' && steps.merge.outcome != 'success' }}
         env:
           TAG: ${{ steps.check.outputs.tag }}
           PULL: ${{ steps.check.outputs.pull }}
         run: |
-          echo "::error::$TAG is tagged and released, but pull request #$PULL did not merge. Merge it by hand with the merge method (not squash or rebase) once its Version check passes, then delete $GITHUB_REF_NAME."
+          echo "::error::$TAG is tagged and released, but pull request #$PULL did not merge."
+          python3 -I "$RUNNER_TEMP/release.py" recovery --tag "$TAG" --ref "$GITHUB_REF_NAME"
           exit 1

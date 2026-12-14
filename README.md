@@ -243,7 +243,7 @@ Pass secret _references_ in config and Messages. Resolve each reference inside t
 
 - `Version` is a required check in `main`'s ruleset.
 - The release App has Contents and Pull requests (read and write).
-- Release pull requests merge with the merge method, never squash or rebase; Publish release does this, and a merge by hand after a failed Publish does the same.
+- Release pull requests merge with the merge method, never squash or rebase; Publish release does this. If its merge fails after tagging, Publish prints the recovery that `AGENTS.md` also gives: merge the tag `v<version>` into a new branch from `main`, resolve, open a pull request and merge it with the merge method, then delete the release branch by hand.
 - The `release` environment deploys only from `main` and `release/*`, and a ruleset lets only the release App create or update `release/*` branches; maintainers can still delete one. Publish release runs its workflow file as the release branch has it, so these settings decide who can change it.
 
 **Public API.** Each published crate's public API is recorded in `public-api/<crate>.txt`. CI's Public API job regenerates the files and fails when they differ, so a change to the public API updates its file in the same pull request.

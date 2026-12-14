@@ -23,6 +23,7 @@ Every refusal says what to do.
 
 import argparse
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 import glob
 import json
 from pathlib import Path
@@ -594,6 +595,11 @@ def version_verdict(*, version, newest, head, tagged):
     """
     if version == newest or tagged == head:
         return
+    if version < newest:
+        raise Refused(
+            f"the workspace version {show(version)} is below the newest tag v{show(newest)}, which was released after "
+            "this branch started; merge main into this branch"
+        )
     if tagged is None:
         on_head = f"there is no tag v{show(version)}"
     else:
@@ -722,22 +728,20 @@ def check_no_fragments(found):
         )
 
 
+# What to do when the release doesn't merge into main and nothing is tagged yet.
+PREPARE_AGAIN = "Close the pull request, delete the branch and run Prepare release again from a newer commit of main."
+
+
 def check_merges(clean):
-    """Check 4, continued: the release commit merges into main without a conflict, before anything is tagged."""
+    """Check 4, continued: the release commit merges into main without a conflict. The caller adds what to do."""
     if not clean:
-        raise Refused(
-            "the release branch conflicts with main; close the pull request, delete the branch and run "
-            "Prepare release again from a newer commit of main"
-        )
+        raise Refused("the release branch conflicts with main")
 
 
 def check_merge_result(problems):
-    """Check 4, continued: the merge into main passes the release checks every pull request runs."""
+    """Check 4, continued: the merge into main passes the release checks every pull request runs. The caller adds what to do."""
     if problems:
-        raise Refused(
-            "merged with main, the release fails its checks; close the pull request, delete the branch and run "
-            "Prepare release again from a newer commit of main:\n" + "\n".join(f"- {problem}" for problem in problems)
-        )
+        raise Refused("merged with main, the release fails its checks:\n" + "\n".join(f"- {problem}" for problem in problems))
 
 
 def merged_problems(root, tree):
@@ -812,31 +816,57 @@ def command_publish_check(args):
     tag = f"v{show(version)}"
     action = check_tag(tag, tag_commit(ROOT, tag), head)
     check_no_fragments(fragments(ROOT))
-    merge = subprocess.run(["git", "merge-tree", "--write-tree", MAIN, head], cwd=ROOT, capture_output=True, text=True)
-    if merge.returncode not in (0, 1):
-        raise Refused(f"`git merge-tree` failed: {merge.stderr.strip()}; install Git 2.38 or newer")
     try:
-        check_merges(merge.returncode == 0)
-        check_merge_result(merged_problems(ROOT, merge.stdout.split()[0]))
+        check_merge_with_main(ROOT, head)
     except Refused as error:
-        if action == "release":
-            raise Refused(
-                f"{tag} is already tagged on this commit, so preparing again would not help: {error}\n"
-                "Instead, merge the pull request by hand with the merge method, fixing the merge in its merge commit, "
-                "then delete the branch"
-            ) from None
-        raise
+        advice = recovery(tag, args.ref) if action == "release" else PREPARE_AGAIN
+        raise Refused(f"{error}\n{advice}") from None
     owner = args.repo.split("/")[0]
     pulls = gh_list(f"repos/{args.repo}/pulls?state=open&base=main&head={owner}:{args.ref}&per_page=100")
     reviews = gh_list(f"repos/{args.repo}/pulls/{pulls[0]['number']}/reviews?per_page=100") if len(pulls) == 1 else []
     number = check_approval(pulls, reviews, head, args.ref)
+    version_run(ci_runs(args.repo, head), number, datetime.now(timezone.utc))
     print(f"Publish checks passed: {tag} at {head}, pull request #{number}" + (", already tagged" if action == "release" else ""))
     if args.github_output:
         with open(args.github_output, "a") as output:
             output.write(f"version={show(version)}\ntag={tag}\npull={number}\ntag_action={action}\n")
 
 
-# Re-running the release pull request's Version check
+def check_merge_with_main(root, head):
+    """Check 4, continued: `head` merges into main without a conflict, into a tree that passes the release checks."""
+    merge = subprocess.run(["git", "merge-tree", "--write-tree", MAIN, head], cwd=root, capture_output=True, text=True)
+    if merge.returncode not in (0, 1):
+        raise Refused(f"`git merge-tree` failed: {merge.stderr.strip()}; install Git 2.38 or newer")
+    check_merges(merge.returncode == 0)
+    check_merge_result(merged_problems(root, merge.stdout.split()[0]))
+
+
+def recovery(tag, branch):
+    """The one recovery once `tag` is released but its pull request can't merge. It writes nothing to `branch`."""
+    return (
+        f"{tag} is already tagged and released, so preparing again would not help. Recover without writing to {branch}:\n"
+        f"1. Create a branch from main: `git fetch origin main --tags && git switch -c merge-{tag} origin/main`.\n"
+        f"2. Merge the release into it: `git merge {tag}`. Resolve any conflicts, keeping version {tag[1:]} "
+        "everywhere `release.py check` looks, and commit.\n"
+        f"3. Push merge-{tag}, open a pull request into main and, once its checks pass (its Version check passes, "
+        "since its workspace version is the newest tag's), merge it with the merge method.\n"
+        f"4. Close the release pull request and delete {branch} by hand."
+    )
+
+
+def command_merge_check(args):
+    try:
+        check_merge_with_main(ROOT, args.sha)
+    except Refused as error:
+        raise Refused(f"{error}\n{recovery(args.tag, args.ref)}") from None
+    print(f"{args.sha} merges into main, and the merge passes the release checks")
+
+
+# The release pull request's Version check
+
+
+# GitHub refuses to re-run a workflow run older than 30 days; Publish takes hours, so keep a day's margin.
+RERUN_AGE = timedelta(days=29)
 
 
 def version_job(jobs):
@@ -844,18 +874,38 @@ def version_job(jobs):
     return found[0] if found else None
 
 
+def ci_runs(repo, sha):
+    """The `ci.yml` pull request runs at `sha`, each with its Version job."""
+    runs = gh_list(f"repos/{repo}/actions/workflows/ci.yml/runs?head_sha={sha}&event=pull_request&per_page=100",
+                   "workflow_runs")
+    for item in runs:
+        item["version_job"] = version_job(gh_list(f"repos/{repo}/actions/runs/{item['id']}/jobs?filter=latest&per_page=100",
+                                                  "jobs"))
+    return runs
+
+
+def version_run(runs, pull, now):
+    """The newest CI run of pull request `pull` among `runs`, refusing unless its Version job can be re-run."""
+    mine = [item for item in runs if any(request.get("number") == pull for request in item.get("pull_requests") or [])]
+    advice = "push nothing to the branch, re-run CI on the pull request, then run Publish release again"
+    if not mine:
+        raise Refused(f"no CI run of pull request #{pull} at its head; {advice}")
+    newest = max(mine, key=lambda item: item["id"])
+    created = datetime.fromisoformat(newest["created_at"].replace("Z", "+00:00"))
+    if now - created > RERUN_AGE:
+        raise Refused(
+            f"CI run {newest['html_url']} of #{pull} is too old to re-run; push nothing to the branch, close and reopen "
+            "the pull request so CI runs again, then run Publish release again"
+        )
+    if newest.get("version_job") is None:
+        raise Refused(f"CI run {newest['html_url']} of #{pull} has no Version job; {advice}")
+    return newest
+
+
 def command_rerun_version_check(args):
-    runs = gh_list(
-        f"repos/{args.repo}/actions/workflows/ci.yml/runs?head_sha={args.sha}&event=pull_request&per_page=100",
-        "workflow_runs",
-    )
-    if not runs:
-        raise Refused(f"no CI run of the pull request at {args.sha}; re-run CI on the pull request, then merge it by hand")
-    newest = max(runs, key=lambda item: item["id"])
+    newest = version_run(ci_runs(args.repo, args.sha), args.pull, datetime.now(timezone.utc))
     jobs_path = f"repos/{args.repo}/actions/runs/{newest['id']}/jobs?filter=latest&per_page=100"
-    before = version_job(gh_list(jobs_path, "jobs"))
-    if before is None:
-        raise Refused(f"CI run {newest['html_url']} has no Version job; re-run CI on the pull request, then merge it by hand")
+    before = newest["version_job"]
     if before.get("status") != "completed":
         raise Refused(f"the Version job {before['html_url']} is still running; let it finish, then run Publish again")
     result = subprocess.run(["gh", "api", "--method", "POST", f"repos/{args.repo}/actions/jobs/{before['id']}/rerun"],
@@ -910,9 +960,21 @@ def main():
     publish.add_argument("--github-output", help="append version=, tag=, pull= and tag_action= here")
     publish.set_defaults(handler=command_publish_check)
 
+    merge_check = commands.add_parser("merge-check", help="check SHA's merge into main just before the merge")
+    merge_check.add_argument("--sha", required=True, help="the tagged release commit")
+    merge_check.add_argument("--tag", required=True, help="its tag, for the recovery steps")
+    merge_check.add_argument("--ref", required=True, help="the release branch, for the recovery steps")
+    merge_check.set_defaults(handler=command_merge_check)
+
+    recovered = commands.add_parser("recovery", help="print the recovery when a released tag's pull request can't merge")
+    recovered.add_argument("--tag", required=True)
+    recovered.add_argument("--ref", required=True, help="the release branch")
+    recovered.set_defaults(handler=lambda args: print(recovery(args.tag, args.ref)))
+
     rerun = commands.add_parser("rerun-version-check", help="re-run the pull request's Version check and wait")
     rerun.add_argument("--repo", required=True, help="owner/name")
     rerun.add_argument("--sha", required=True, help="the pull request's head commit")
+    rerun.add_argument("--pull", type=int, required=True, help="the pull request's number")
     rerun.add_argument("--timeout", type=int, default=30 * 60, help="seconds")
     rerun.add_argument("--interval", type=int, default=15, help="seconds between polls")
     rerun.set_defaults(handler=command_rerun_version_check)
