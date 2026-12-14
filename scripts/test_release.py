@@ -310,7 +310,7 @@ class PrepareStart(unittest.TestCase):
         with self.assertRaisesRegex(Refused, "release/v0.5.0 already exists; one release at a time: publish it, or close "
                                              "its pull request and delete the branch"):
             release.check_no_release_branch(["release/v0.5.0"])
-        with self.assertRaisesRegex(Refused, "release/v0.5.0, release/v0.6.0 already exists"):
+        with self.assertRaisesRegex(Refused, "release/v0.5.0, release/v0.6.0 already exist;"):
             release.check_no_release_branch(["release/v0.5.0", "release/v0.6.0"])
         release.check_no_release_branch([])
 

@@ -556,8 +556,8 @@ def check_no_release_branch(branches):
     """Prepare's last refusal: one release at a time, so no `release/*` branch may exist."""
     if branches:
         raise Refused(
-            f"{', '.join(branches)} already exists; one release at a time: publish it, or close its pull request "
-            "and delete the branch, before preparing a release"
+            f"{', '.join(branches)} already exist{'s' if len(branches) == 1 else ''}; one release at a time: publish "
+            "it, or close its pull request and delete the branch, before preparing a release"
         )
 
 
