@@ -353,6 +353,8 @@ def workspace_problems(root, version):
         publish = package.get("publish", True)
         if publish == {"workspace": True}:
             publish = workspace.get("package", {}).get("publish", True)
+        if publish == []:
+            publish = False  # An empty registry list publishes nowhere.
         # An unpublished member, such as an example, keeps its own version.
         if package.get("version") == {"workspace": True} or publish is not False:
             released.add(package.get("name"))
