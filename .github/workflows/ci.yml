@@ -128,19 +128,13 @@ jobs:
       - run: test -z "$(git status --porcelain -- public-api)" || { git status --short -- public-api; git diff -- public-api; exit 1; }
 
   # cargo-semver-checks compares each published crate with the newest `v*`
-  # tag, or with its latest crates.io version once Ganzir is published there.
-  # Only a change that adds `.changes/v<version>.md` for the workspace
-  # version, judged from RELEASE_BASE, is a release: it is compared with the
-  # release before it, and its version says what kind of release it is. On any other change the unreleased fragments do, so a breaking change
-  # passes only with a Breaking changes fragment; while a merged release is
-  # not tagged yet, such a change is compared with that release commit.
-  # scripts/rehearse-release.py runs the same command with RELEASE_CANDIDATE
-  # set, on a release candidate, so it gates releases.
+  # tag. The release type comes from the unreleased fragments' highest
+  # `auto` level (`patch` with none), so a breaking change passes only with
+  # a Breaking changes fragment. A release pull request has batched its
+  # fragments, and its version's bump gives the type.
   semver:
     name: Semver
     runs-on: ubuntu-latest
-    env:
-      RELEASE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
     steps:
       # Full history and tags, for the baseline tag.
       - uses: actions/checkout@v4
@@ -159,3 +153,20 @@ jobs:
           fallback: none
 
       - run: python3 -I scripts/release.py semver
+
+  # The workspace version must be released: it equals the newest `v*` tag's,
+  # or the pull request's head is exactly the commit tagged with it. A
+  # release pull request fails it until Publish release tags its head and
+  # re-runs this job. Make it a required check of main's ruleset.
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    steps:
+      # The pull request's head, not the merge commit, with every tag.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - run: python3 -I scripts/release.py version-check

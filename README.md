@@ -237,9 +237,13 @@ Pass secret _references_ in config and Messages. Resolve each reference inside t
 
 **MSRV.** The minimum supported Rust version (MSRV) is the `rust-version` in the root `Cargo.toml`, now 1.89. CI's MSRV job checks the published crates on it. Raising the MSRV is a breaking change and bumps the version as above. `rust-toolchain.toml` pins the newer toolchain that development, CI and Verus use, and bumping it does not change the MSRV.
 
-**Release checks.** `cargo-semver-checks` gates releases: CI's Semver job checks every pull request against the previous release tag (or a merged release that is not tagged yet), and against each crate's latest crates.io version once a registry baseline exists. A release pull request also runs `scripts/rehearse-release.py`, which builds the README tutorial and Quickstart against the candidate commit.
+**Release checks.** `cargo-semver-checks` gates releases: CI's Semver job checks every pull request against the newest release tag, and a breaking change passes only with a Breaking changes changelog entry. CI's Version job passes only when the workspace version is already released, so only a release pull request, once tagged, can change it.
 
-**Cutting a release.** A maintainer runs the Prepare release workflow on `main`. It picks the version from the unreleased changelog entries, or takes a typed one, and opens a release pull request that updates the changelog, the crate versions and every version pin. Merging it, once its checks pass, tags the commit `v<version>` and publishes a GitHub Release with that version's notes.
+**Cutting a release.** A release is two buttons with a review between them, and nothing publishes on a push to `main`. A maintainer runs **Prepare release** with a commit of `main` and the new version. It opens a release pull request with one commit that updates the changelog, the crate versions and every version pin. Once a maintainer approves it, they run **Publish release** on its branch. Publish rehearses the release, tags the commit `v<version>`, publishes a GitHub Release with that version's notes, and merges the pull request. Repository setup the release needs:
+
+- `Version` is a required check in `main`'s ruleset.
+- The release App has Contents and Pull requests (read and write).
+- Release pull requests merge with the merge method, never squash or rebase; Publish release does this, and a merge by hand after a failed Publish does the same.
 
 **Public API.** Each published crate's public API is recorded in `public-api/<crate>.txt`. CI's Public API job regenerates the files and fails when they differ, so a change to the public API updates its file in the same pull request.
 

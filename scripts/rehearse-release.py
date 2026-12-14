@@ -74,6 +74,7 @@ INSTALL_VERUS = "verification/install-verus.sh"
 # The oldest nightly whose rustdoc JSON cargo-public-api 0.53 reads.
 PUBLIC_API_NIGHTLY = "nightly-2025-11-22"
 CI_SHELL = ("bash", "--noprofile", "--norc", "-eo", "pipefail", "-c")
+VERSION_CHECK = "python3 -I scripts/release.py version-check"
 CI_COMMANDS = {
     "quality-gate": (
         INSTALL_RUST,
@@ -120,13 +121,16 @@ CI_COMMANDS = {
         'test -z "$(git status --porcelain -- public-api)"'
         " || { git status --short -- public-api; git diff -- public-api; exit 1; }",
     ),
-    # cargo-semver-checks against the release before this one (RELEASE_CANDIDATE,
-    # set by ci() below), or crates.io once Ganzir is published there. Step 2 runs it, so it gates releases. CI installs the
-    # tool and changie with Actions, so the rehearsal needs both on PATH.
+    # cargo-semver-checks against the newest `v*` tag. At a release candidate
+    # the version's bump gives the release type. Step 2 runs it, so it gates
+    # releases. CI installs the tool and changie with Actions, so the
+    # rehearsal needs both on PATH.
     "semver": (
         INSTALL_RUST,
         "python3 -I scripts/release.py semver",
     ),
+    # ci() skips it: a release candidate passes only once Publish release has tagged it.
+    "version": (VERSION_CHECK,),
 }
 STEPS = (
     "Preconditions",
@@ -461,11 +465,10 @@ class Rehearsal:
         self.record(f"Cargo `{self.cargo('--version').stdout.strip()}`")
 
     def ci(self):
-        # The rehearsal runs on a release candidate: `release.py semver`
-        # checks it as a release against the release before it, even after
-        # its tag exists on a squash commit.
-        self.env["RELEASE_CANDIDATE"] = "1"
         for command in ci_commands(WORKFLOW):
+            if command == VERSION_CHECK:
+                self.record("Skipped: the Version check, which a release candidate passes once Publish release tags it.")
+                continue
             if command == INSTALL_VERUS:
                 # Check the install exit status before evaluating its PATH export.
                 result = self.run([
@@ -866,7 +869,8 @@ class Rehearsal:
             else "Optionally, run this script locally on the public commit with the private-name patterns"
             " (`--private-pattern` or `GANZIR_PRIVATE_PATTERNS`); without them, pass `--skip-private-names`. CI skips the scan.",
             f"Tag the public commit `{TAG}`." if self.crates_io
-            else f"Merge the release pull request. Tag release tags it `{TAG}` and publishes the GitHub Release.",
+            else f"Approve the release pull request, then run Publish release on its branch: it tags `{TAG}`,"
+            " publishes the GitHub Release and merges the pull request.",
             *(("Publish in the recorded order.",) if self.crates_io else ()),
         ]
         self.record("### For the human\n\n" + "\n".join(f"{i}. {step}" for i, step in enumerate(steps, 1)))

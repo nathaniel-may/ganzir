@@ -1,17 +1,21 @@
 #!/usr/bin/env python3
 """Prepare and check Ganzir releases with Python 3.11+, Git and changie.
 
-The same commands run locally and in CI:
+A release is two buttons and one reviewed pull request; nothing publishes on
+a push to `main`. The same commands run locally and in CI:
 
-- `version` chooses the next version and says why, or refuses.
-- `prepare` batches the changelog, edits its Upgrade section, moves every
-  version and pin, and writes the release pull request's body. With
-  `--dry-run` it works on a throwaway copy and prints the diff.
+- `prepare --sha <sha> --version <v>` refuses unless the release can start,
+  then batches the changelog, edits its Upgrade section, moves every version
+  and pin, and writes the release pull request's body. With `--dry-run` it
+  works on a throwaway copy and prints the diff. Prepare release runs it.
 - `check` runs the pull request checks: versions agree, fragments parse, the
   changelog is generated, and `.changes/` files end with one newline.
+- `version-check` is the `Version` check: the workspace version is the
+  newest tag's, or HEAD is the commit tagged with it.
 - `semver` runs cargo-semver-checks against the newest `v*` tag.
-- `latest`, `is-release`, `unbatched`, `tag-plan`, `required-checks` and `wait-for-checks`
-  serve the Tag release and release rehearsal workflows.
+- `publish-check` and `rerun-version-check` serve Publish release.
+
+Every refusal says what to do.
 
 `.changie.yaml`'s `replacements` list every place that names the version.
 `changie merge` applies them, and `check` reads the same list.
@@ -21,7 +25,6 @@ import argparse
 from dataclasses import dataclass
 import glob
 import json
-import os
 from pathlib import Path
 import re
 import shutil
@@ -30,8 +33,6 @@ import sys
 import tempfile
 import time
 import tomllib
-from urllib.error import HTTPError
-from urllib.request import Request, urlopen
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,7 +40,8 @@ CONFIG = ".changie.yaml"
 CHANGES = ".changes"
 UNRELEASED = ".changes/unreleased"
 CHANGELOG = "CHANGELOG.md"
-CRATES_IO_INDEX = "https://index.crates.io/ga/nz/ganzir"
+MAIN = "origin/main"
+FULL_SHA = re.compile(r"[0-9a-f]{40}")
 # changie's bump levels, lowest first.
 LEVELS = ("patch", "minor", "major")
 VERSION = re.compile(r"v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
@@ -193,47 +195,43 @@ def highest_level(found, levels):
 class Choice:
     version: tuple
     previous: tuple
-    how: str
+    suggested: tuple
     note: str | None
 
 
 def choose_version(*, requested, default, latest, tags, found, levels):
-    """Choose the release version, or refuse.
+    """Check the typed release version, or refuse, and name a lower bump than the fragments suggest.
 
-    `requested` is the typed version or None, `default` what `changie next auto`
-    gives, `latest` the newest version file in `.changes/`, `tags` every tag,
-    and `found` the unreleased fragments with their kinds.
+    `requested` is the typed version, `default` what `changie next auto` gives,
+    `latest` the newest version in `CHANGELOG.md`, `tags` every tag, and
+    `found` the unreleased fragments with their kinds.
     """
-    if not found:
-        raise Refused(f"there is nothing to release: {UNRELEASED}/ has no fragments")
     released = release_tags(tags)
     if not released:
-        raise Refused("there is no v* release tag to release after")
+        raise Refused("there is no v* release tag to release after; fetch the tags (`fetch-depth: 0`)")
     previous = released[-1]
+    version = parse_version(requested)
+    if f"v{show(version)}" in tags:
+        raise Refused(f"the tag v{show(version)} already exists; type a version that has not been released")
+    if version <= previous:
+        raise Refused(f"v{show(version)} is not above the newest tag v{show(previous)}; type a higher version")
+    if not found:
+        raise Refused(f"there is nothing to release: {UNRELEASED}/ has no fragments at this commit; pick a later commit of main")
     if latest != previous:
         raise Refused(
             f"the newest changelog version is v{show(latest)} but the newest tag is v{show(previous)}; "
-            "Tag release tags a merged release before the next one is prepared"
+            f"publish or abandon v{show(latest)} before preparing another release"
         )
-    version = parse_version(requested) if requested else default
-    if f"v{show(version)}" in tags:
-        raise Refused(f"the tag v{show(version)} already exists")
-    if version <= previous:
-        raise Refused(f"v{show(version)} is not above the newest tag v{show(previous)}")
-    level = highest_level(found, levels)
-    if not requested:
-        return Choice(version, previous, f"the default: a {level} bump from v{show(previous)}, from the fragments' `auto` levels", None)
-    how = f"typed; the default from the fragments was v{show(default)}"
     if version >= default:
-        return Choice(version, previous, how, None)
-    chosen = bump_level(previous, version)
-    higher = [f"`{name}` ({kind})" for name, kind in found if LEVELS.index(levels[kind]) > LEVELS.index(chosen)]
+        return Choice(version, previous, default, None)
+    level = bump_level(previous, version)
+    higher = [f"`{name}` ({kind})" for name, kind in found if LEVELS.index(levels[kind]) > LEVELS.index(level)]
     note = (
-        f"**Lower bump than the fragments suggest.** v{show(version)} is a {chosen} release, "
-        f"but the default was v{show(default)}"
-        + (f", suggested by {', '.join(higher)}." if higher else ".")
+        f"**Lower bump than the fragments suggest.** v{show(version)} is a {level} release, "
+        f"but the fragments suggest v{show(default)}"
+        + (f", because of {', '.join(higher)}." if higher else ".")
     )
-    return Choice(version, previous, how, note)
+    return Choice(version, previous, default, note)
 
 
 # The Upgrade section
@@ -444,24 +442,14 @@ def choose(root, requested):
     found = fragments(root)
     levels = auto_levels((root / CONFIG).read_text())
     tags = run(["git", "tag", "--list", "v*"], cwd=root).split()
-    if not found:
-        raise Refused(f"there is nothing to release: {UNRELEASED}/ has no fragments")
     return choose_version(
-        requested=requested or None,
-        default=default_version(root),
+        requested=requested,
+        default=default_version(root) if found else None,
         latest=parse_version(run(["changie", "latest"], cwd=root)),
         tags=tags,
         found=found,
         levels=levels,
     )
-
-
-def command_version(args):
-    choice = choose(ROOT, args.version)
-    print(f"Version: v{show(choice.version)}")
-    print(f"Chosen: {choice.how}")
-    if choice.note:
-        print(choice.note)
 
 
 def apply_release(root, choice):
@@ -480,7 +468,43 @@ def apply_release(root, choice):
     return f"{choice.note}\n\n{body}" if choice.note else body
 
 
+def is_ancestor(root, commit, of):
+    return subprocess.run(["git", "merge-base", "--is-ancestor", commit, of], cwd=root, capture_output=True).returncode == 0
+
+
+def check_prepare_start(*, sha, head, on_main):
+    """Prepare's refusals about the commit: a full SHA, checked out, on `main`."""
+    if not FULL_SHA.fullmatch(sha or ""):
+        raise Refused(f"{sha!r} is not a full commit SHA; copy the 40-character SHA of a commit on main")
+    if head != sha:
+        raise Refused(f"HEAD is {head}, not {sha}; check out {sha} first")
+    if not on_main:
+        raise Refused(f"{sha} is not on main; pick a commit from main's history")
+
+
+def check_branch_free(version, exists):
+    """Prepare's last refusal: the release branch must not exist yet."""
+    if exists:
+        raise Refused(
+            f"release/v{show(version)} already exists; publish it, or close its pull request and delete the branch "
+            "to prepare again"
+        )
+
+
+def release_branch_exists(root, version):
+    return subprocess.run(
+        ["git", "rev-parse", "--quiet", "--verify", f"refs/remotes/origin/release/v{show(version)}"],
+        cwd=root, capture_output=True,
+    ).returncode == 0
+
+
 def command_prepare(args):
+    check_prepare_start(
+        sha=args.sha,
+        head=run(["git", "rev-parse", "HEAD"], cwd=ROOT).strip(),
+        on_main=FULL_SHA.fullmatch(args.sha or "") is not None and is_ancestor(ROOT, args.sha, MAIN),
+    )
+    check_branch_free(choose(ROOT, args.version).version, release_branch_exists(ROOT, parse_version(args.version)))
     if args.dry_run:
         with tempfile.TemporaryDirectory(prefix="ganzir-release-") as scratch:
             copy = Path(scratch) / "ganzir"
@@ -493,7 +517,8 @@ def command_prepare(args):
             run(["git", "fetch", "--quiet", "--no-write-fetch-head", str(ROOT), "+refs/tags/*:refs/tags/*"], cwd=copy)
             # Commit the copy as it is, so the diff shows only what the release changes.
             run(["git", "add", "--all"], cwd=copy)
-            run(["git", "-c", "user.name=dry run", "-c", "user.email=dry-run@invalid", "commit", "--quiet",
+            run(["git", "-c", "user.name=dry run", "-c", "user.email=dry-run@invalid", "-c", "commit.gpgsign=false",
+                 "commit", "--quiet",
                  "--no-verify", "--allow-empty", "--message", "dry run base"], cwd=copy)
             choice = choose(copy, args.version)
             body = apply_release(copy, choice)
@@ -505,7 +530,8 @@ def command_prepare(args):
         diff = None
     tag = f"v{show(choice.version)}"
     print(f"Version: {tag}")
-    print(f"Chosen: {choice.how}")
+    print(f"The fragments suggest: v{show(choice.suggested)}")
+    print(f"Bump note: {choice.note or '(none)'}")
     if args.body_file:
         Path(args.body_file).write_text(body)
     if args.github_output:
@@ -523,328 +549,182 @@ def command_check(args):
     print(f"release checks: versions agree at v{show(changelog_version((ROOT / CHANGELOG).read_text()))}")
 
 
-def semver_release_type(version, previous, level, releasing):
-    """cargo-semver-checks' `--release-type` for an unreleased change, or None for a release.
+def workspace_version(root):
+    return parse_version(tomllib.loads((root / "Cargo.toml").read_text())["workspace"]["package"]["version"])
 
-    For a release, the version says what kind of release it is. Any other
-    change takes its type from the fragments: below 1.0 a changie `minor` bump
-    is a breaking release and a `patch` bump may add API.
+
+def tag_commit(root, tag):
+    """The commit `tag` points at, or None when there is no such tag."""
+    return subprocess.run(
+        ["git", "rev-parse", "--quiet", "--verify", f"refs/tags/{tag}^{{commit}}"],
+        cwd=root, capture_output=True, text=True,
+    ).stdout.strip() or None
+
+
+def head_commit(root):
+    return run(["git", "rev-parse", "HEAD"], cwd=root).strip()
+
+
+def newest_tag(root):
+    released = release_tags(run(["git", "tag", "--list", "v*"], cwd=root).split())
+    if not released:
+        raise Refused("there is no v* release tag; fetch the tags (`fetch-depth: 0`)")
+    return released[-1]
+
+
+# The Version check
+
+
+def version_verdict(*, version, newest, head, tagged):
+    """The `Version` check: refuse unless the workspace version is the newest tag's, or HEAD is its tag's commit.
+
+    `tagged` is the commit `v<version>` points at, or None.
     """
-    if version < previous:
-        raise Refused(f"the workspace version {show(version)} is below the newest tag v{show(previous)}")
-    if releasing:
-        return None
+    if version == newest or tagged == head:
+        return
+    if tagged is None:
+        on_head = f"there is no tag v{show(version)}"
+    else:
+        on_head = f"v{show(version)} tags {tagged}, not this commit {head}"
+    raise Refused(
+        f"the workspace version {show(version)} is not the newest tag's version {show(newest)}, and {on_head}. "
+        "A release pull request's Version check passes once Publish release has tagged it; any other "
+        f"pull request keeps the workspace version at {show(newest)}."
+    )
+
+
+def command_version_check(args):
+    version = workspace_version(ROOT)
+    newest = newest_tag(ROOT)
+    head = head_commit(ROOT)
+    version_verdict(version=version, newest=newest, head=head, tagged=tag_commit(ROOT, f"v{show(version)}"))
+    print(f"Version: the workspace version {show(version)} is released (newest tag v{show(newest)})")
+
+
+# Semver
+
+
+def semver_release_type(*, version, newest, level):
+    """cargo-semver-checks' `--release-type` against the newest tag.
+
+    A change keeps the newest tag's version and takes its type from the
+    unreleased fragments' highest `auto` level, `patch` with none. A release
+    tip, whose version is above the newest tag, has batched its fragments, so
+    its version's bump stands in for them. Below 1.0, a changie `minor` bump is
+    a breaking release and a `patch` bump may add API.
+    """
+    if version < newest:
+        raise Refused(
+            f"the workspace version {show(version)} is below the newest tag v{show(newest)}; "
+            "merge main into this branch"
+        )
+    if version > newest:
+        if level:
+            raise Refused(
+                f"the workspace version {show(version)} is above the newest tag v{show(newest)} but "
+                f"{UNRELEASED}/ still has fragments; prepare the release again from a commit of main"
+            )
+        level = bump_level(newest, version)
     level = level or "patch"
     if version[0] == 0:
         return {"patch": "minor", "minor": "major", "major": "major"}[level]
     return level
 
 
-def crates_io_has_ganzir():
-    request = Request(CRATES_IO_INDEX, headers={"User-Agent": "ganzir-release-checks"})
-    try:
-        with urlopen(request, timeout=30) as response:
-            return response.status == 200
-    except HTTPError as error:
-        if error.code == 404:
-            return False
-        raise Refused(f"the crates.io index returned HTTP {error.code}") from None
-
-
-def semver_command(root, base, on_crates_io, candidate=False):
-    """The cargo-semver-checks command for `root`'s HEAD, and the lines that explain it.
-
-    With a known `base`, the change is a release only when it adds a
-    `.changes/v<version>.md` for the workspace version. `candidate` (the
-    release rehearsal, which runs only on a release candidate) makes it a
-    release whatever the tags say, so a re-run after a squash merge and its
-    tag keeps the same baseline. Without either, as in a local run, a version
-    above the newest tag is a release, and so is HEAD when it already carries
-    its version's tag. A
-    release is compared with the release before it, never with its own tag,
-    so tagging a candidate doesn't change its baseline. Any other change above
-    the newest tag sits on a merged release that is not tagged yet, so its
-    baseline is that release commit rather than the older tag or crates.io,
-    where the release isn't published yet.
-    `on_crates_io` is called only when the baseline depends on it.
-    """
+def semver_command(root):
+    """The cargo-semver-checks command for `root`'s HEAD, and the lines that explain it."""
     version = workspace_version(root)
-    released = release_tags(run(["git", "tag", "--list", "v*"], cwd=root).split())
-    if not released:
-        raise Refused("there is no v* tag to compare with; fetch the tags (`fetch-depth: 0`)")
+    newest = newest_tag(root)
     level = highest_level(fragments(root), auto_levels((root / CONFIG).read_text()))
-    adds = True if candidate else adds_version_since(root, base)
-    if adds is None:
-        own_tag = subprocess.run(
-            ["git", "rev-parse", "--quiet", "--verify", f"refs/tags/v{show(version)}^{{commit}}"],
-            cwd=root, capture_output=True, text=True,
-        ).stdout.strip()
-        releasing = version > released[-1] or own_tag == run(["git", "rev-parse", "HEAD"], cwd=root).strip()
-    else:
-        releasing = adds
-    # A release's baseline is the release before it, even once its own tag exists.
-    earlier = [tag for tag in released if tag < version] if releasing else released
-    if not earlier:
-        raise Refused(f"there is no v* tag below v{show(version)} to compare the release with")
-    previous = earlier[-1]
-    command = ["cargo", "semver-checks", "--workspace"]
-    lines = []
-    if version > previous and not releasing:
-        version_file = f"{CHANGES}/v{show(version)}.md"
-        release_commit = run(
-            ["git", "log", "--first-parent", "--diff-filter=A", "--format=%H", "-1", "HEAD", "--", version_file],
-            cwd=root,
-        ).strip()
-        if not release_commit:
-            raise Refused(f"the workspace version {show(version)} is above the newest tag, but no commit adds {version_file}")
-        command += ["--baseline-rev", release_commit]
-        lines.append(f"Baseline: the release commit of v{show(version)}, {release_commit}, which is not tagged yet.")
-    elif on_crates_io():
-        lines.append("Baseline: each crate's latest version on crates.io.")
-    else:
-        command += ["--baseline-rev", f"v{show(previous)}"]
-        lines.append(f"Baseline: the newest release tag, v{show(previous)}. Ganzir is not on crates.io yet.")
-    release_type = semver_release_type(version, previous, level, releasing)
-    if release_type:
-        command += ["--release-type", release_type]
-        lines.append(f"Release type: {release_type}, from the unreleased fragments' highest level ({level or 'none'}).")
-    else:
-        lines.append(f"Release: v{show(version)}; the version gives the release type.")
-    return command, lines
+    release_type = semver_release_type(version=version, newest=newest, level=level)
+    command = ["cargo", "semver-checks", "--workspace", "--baseline-rev", f"v{show(newest)}", "--release-type", release_type]
+    source = f"the v{show(version)} release" if version > newest else f"the unreleased fragments' highest level ({level or 'none'})"
+    return command, [f"Baseline: the newest tag, v{show(newest)}.", f"Release type: {release_type}, from {source}."]
 
 
 def command_semver(args):
-    command, lines = semver_command(ROOT, args.base, crates_io_has_ganzir, args.release_candidate)
+    command, lines = semver_command(ROOT)
     for line in lines:
         print(line)
     print(" ".join(command), flush=True)
-    return subprocess.run(command, cwd=ROOT).returncode
+    run(command, cwd=ROOT, capture=False)
 
 
-def command_latest(args):
-    print(show(changelog_version((ROOT / CHANGELOG).read_text())))
+# Publish release's checks, in the order it runs them. Each stops Publish with what to do.
 
 
-def adds_version_file(names, version):
-    """Whether `names` include the version file of `version`, the workspace version being released.
-
-    Another version's file, such as imported notes for an older release,
-    doesn't make a change a release.
-    """
-    return f"{CHANGES}/v{show(version)}.md" in names
-
-
-def workspace_version(root):
-    return parse_version(tomllib.loads((root / "Cargo.toml").read_text())["workspace"]["package"]["version"])
-
-
-def adds_version_since(root, base):
-    """Whether the changes from `base` to HEAD add the workspace version's file.
-
-    None when there is no `base` to compare with.
-    """
-    if not base or re.fullmatch(r"0+", base):
-        return None
-    reachable = subprocess.run(["git", "cat-file", "-e", f"{base}^{{commit}}"], cwd=root, capture_output=True)
-    if reachable.returncode:
-        # After a force push the previous head may be gone; there is nothing to compare with.
-        print(f"{base} is not in this checkout; there is nothing to compare with", file=sys.stderr)
-        return None
-    names = run(["git", "diff", "--name-only", "--diff-filter=A", f"{base}...HEAD", "--", CHANGES], cwd=root)
-    return adds_version_file(names.split(), workspace_version(root))
-
-
-def command_is_release(args):
-    print("true" if adds_version_since(ROOT, args.base) else "false")
-
-
-def unbatched_fragments(root, rev):
-    """The unreleased fragments in `rev`'s tree: changes a release made from it would leave out."""
-    names = run(["git", "ls-tree", "-z", "--name-only", rev, "--", f"{UNRELEASED}/"], cwd=root)
-    return sorted(Path(name).name for name in names.split("\0") if name.endswith(".yaml"))
-
-
-def command_unbatched(args):
-    left = unbatched_fragments(ROOT, args.rev)
-    if left:
+def check_branch_name(ref, version):
+    """Check 1: Publish runs on `release/v<version>`, for the version `Cargo.toml` has at the tip."""
+    if not ref.startswith("release/"):
+        raise Refused(f"Publish release runs only on a release/* branch, not {ref}; run it on the release pull request's branch")
+    if ref != f"release/v{show(version)}":
         raise Refused(
-            f"{args.rev} leaves fragments in {UNRELEASED}: {', '.join(left)}. "
-            "Their changes would ship without notes; close this release pull request and run Prepare release again."
+            f"the branch {ref} does not match the workspace version {show(version)}; "
+            "close its pull request, delete the branch and run Prepare release again"
         )
-    print(f"No fragments left in {UNRELEASED}.")
 
 
-# Versions tagged before Changie's import added their files: their tags sit
-# on an earlier commit than the one that added `.changes/v<version>.md`.
-TAGGED_BEFORE_THEIR_FILES = frozenset({"v0.1.0", "v0.2.0", "v0.3.0", "v0.4.0"})
-
-
-def tag_action(tag_commit, sha, release_commit, tag_predates_release):
-    """What Tag release does on `sha`: `tag`, `release` (the tag is on this commit), or `none`.
-
-    `release_commit` is the commit on `main` that added the version's file, the
-    only commit the tag may go on. A later commit never takes the tag: its
-    changes were not in the release pull request. An existing tag counts only
-    on the release commit, or, for a version in `TAGGED_BEFORE_THEIR_FILES`
-    (`tag_predates_release`: the tag is a strict ancestor of the release
-    commit), as an earlier release with nothing to do.
-    """
-    if tag_commit is None:
-        if release_commit == sha:
-            return "tag"
+def check_release_commit(*, parents, parent_on_main, head_on_main, author, committer, expected):
+    """Check 2: the branch is one commit, by the release App, on a commit reachable from `main`."""
+    if head_on_main:
+        raise Refused("the release commit is already on main; delete the release branch, there is nothing to publish")
+    if len(parents) != 1 or not parent_on_main:
         raise Refused(
-            f"its release commit {release_commit} was never tagged, and {sha} is a later commit; "
-            f"re-run Tag release for the push of {release_commit}"
+            "the release branch must be exactly one commit on a commit of main; "
+            "close its pull request, delete the branch and run Prepare release again"
         )
-    if tag_commit == release_commit:
-        return "release" if tag_commit == sha else "none"
-    if tag_predates_release and sha != release_commit:
-        return "none"
-    if tag_predates_release:
-        raise Refused(f"the tag is on {tag_commit}, an earlier commit than its release commit {sha}")
-    raise Refused(f"the tag is on {tag_commit}, not on its release commit {release_commit}")
+    for role, identity in (("author", author), ("committer", committer)):
+        if identity != expected:
+            raise Refused(
+                f"the release commit's {role} is {identity}, not the release App ({expected}); "
+                "close its pull request, delete the branch and run Prepare release again"
+            )
 
 
-def command_tag_plan(args):
-    version = show(changelog_version((ROOT / CHANGELOG).read_text()))
-    tag = f"v{version}"
-    sha = run(["git", "rev-parse", f"{args.sha}^{{commit}}"], cwd=ROOT).strip()
-    found = subprocess.run(
-        ["git", "rev-parse", "--quiet", "--verify", f"refs/tags/{tag}^{{commit}}"],
-        cwd=ROOT, capture_output=True, text=True,
+def check_tag(tag, tagged, head):
+    """Check 3: the tag doesn't exist. A tag already on this tip is a re-run: return "release" to skip tagging."""
+    if tagged is None:
+        return "tag"
+    if tagged == head:
+        return "release"
+    raise Refused(
+        f"the tag {tag} already exists on {tagged}, not on this release commit {head}; "
+        "close the pull request, delete the branch and prepare a higher version"
     )
-    tag_commit = found.stdout.strip() if found.returncode == 0 else None
-    # The first-parent commit that added the version file: the squash or merge
-    # commit of the release pull request.
-    release_commit = run(
-        ["git", "log", "--first-parent", "--diff-filter=A", "--format=%H", "-1", sha, "--", f"{CHANGES}/{tag}.md"],
-        cwd=ROOT,
-    ).strip()
-    if not release_commit:
-        raise Refused(f"{tag}: no commit on {sha}'s first-parent history adds {CHANGES}/{tag}.md")
-    tag_predates_release = tag in TAGGED_BEFORE_THEIR_FILES and tag_commit not in (None, release_commit) and subprocess.run(
-        ["git", "merge-base", "--is-ancestor", tag_commit, release_commit], cwd=ROOT,
-    ).returncode == 0
-    try:
-        action = tag_action(tag_commit, sha, release_commit, tag_predates_release)
-        # Publishing from an existing tag checks too, so a tag pushed by hand
-        # never publishes a release that leaves fragments out.
-        left = unbatched_fragments(ROOT, sha) if action in ("tag", "release") else []
-        if left:
-            raise Refused(f"the release commit leaves fragments in {UNRELEASED}: {', '.join(left)}")
-    except Refused as error:
-        raise Refused(f"{tag}: {error}") from None
-    print({"tag": f"{tag} has no tag yet: tag {sha}.", "release": f"{tag} is already on {sha}.",
-           "none": f"{tag} was released at {tag_commit}; nothing to do."}[action])
-    if args.github_output:
-        with open(args.github_output, "a") as output:
-            output.write(f"action={action}\nversion={version}\ntag={tag}\n")
 
 
-# Waiting for checks
-
-# GitHub Actions' App: the checks named with `--require` are jobs of this repository's workflows.
-ACTIONS_APP_ID = 15368
-
-
-@dataclass(frozen=True)
-class Required:
-    """A check the tagged commit needs: its name, the App that must report it, and whether a skip counts."""
-
-    name: str
-    app_id: int | None
-    # A strict check passes only with `success`; a skipped job does not count.
-    strict: bool = False
-
-
-@dataclass(frozen=True)
-class Result:
-    name: str
-    app_id: int | None
-    state: str  # success, neutral, skipped, failure or pending
-    # A check run names its App; a commit status carries none.
-    is_status: bool = False
-
-
-def run_state(run_):
-    if run_.get("status") != "completed":
-        return "pending"
-    return {"success": "success", "neutral": "neutral", "skipped": "skipped"}.get(run_.get("conclusion"), "failure")
-
-
-def status_state(status):
-    return {"success": "success", "pending": "pending"}.get(status.get("state"), "failure")
-
-
-def requirement_state(requirement, observed):
-    """One required check's state across every result that matches its name and App.
-
-    A commit status names no App, so it can't meet a requirement pinned to
-    one. When such a requirement has no check run but a commit status of its
-    name exists, it fails at once rather than wait for a match that never comes.
-    """
-    states = {
-        result.state for result in observed
-        if result.name == requirement.name and (requirement.app_id is None or result.app_id == requirement.app_id)
-    }
-    if not states:
-        if requirement.app_id is not None and any(r.is_status and r.name == requirement.name for r in observed):
-            return "status"
-        return "missing"
-    # A strict check needs a literal success; a configured one also accepts neutral and skipped.
-    if "failure" in states or (requirement.strict and states & {"neutral", "skipped"}):
-        return "failure"
-    if "pending" in states:
-        return "pending"
-    return "success"
-
-
-def checks_verdict(required, observed, *, waited, grace):
-    """Decide from the results on a commit: `("pass" | "wait" | "fail", reason)`.
-
-    Every required check must be present and pass. Nothing at all after
-    `grace` seconds means no checks ran.
-    """
-    if not required:
-        return "fail", "no required checks to wait for"
-    # Keyed by the requirement itself (name, App and strictness), never by its label:
-    # two requirements can render the same label, and each must be judged on its own.
-    states = {requirement: requirement_state(requirement, observed) for requirement in required}
-
-    def labels(wanted, *, suffix=False):
-        return ", ".join(sorted(
-            describe(requirement) + (f" ({state})" if suffix else "")
-            for requirement, state in states.items() if state in wanted
-        ))
-
-    if any(state == "status" for state in states.values()):
-        return "fail", (
-            f"reported as a commit status, which names no App, so it can't meet a check pinned to one: "
-            f"{labels({'status'})}"
+def check_no_fragments(found):
+    """Check 4: the release batched every fragment."""
+    if found:
+        names = ", ".join(name for name, _ in found)
+        raise Refused(
+            f"{UNRELEASED}/ still has fragments at the tip ({names}); "
+            "close the pull request, delete the branch and run Prepare release again"
         )
-    if any(state == "failure" for state in states.values()):
-        return "fail", f"failed: {labels({'failure'})}"
-    if not observed and waited >= grace:
-        return "fail", "no checks ran on this commit"
-    if any(state != "success" for state in states.values()):
-        return "wait", f"waiting for: {labels({'missing', 'pending'}, suffix=True)}"
-    return "pass", f"passed: {labels({'success'})}"
 
 
-def describe(requirement):
-    if requirement.app_id is None:
-        return requirement.name
-    if requirement.app_id == ACTIONS_APP_ID:
-        return f"{requirement.name} (Actions{', must succeed' if requirement.strict else ''})"
-    return f"{requirement.name} (App {requirement.app_id})"
+def check_approval(pulls, reviews, head, branch):
+    """Check 5: the open pull request from the branch has an approving review of the tip.
 
-
-def gh_json(path):
-    """Read a GitHub API path with `gh`. A failed read raises."""
-    result = subprocess.run(["gh", "api", path], capture_output=True, text=True)
-    if result.returncode:
-        raise Refused(f"`gh api {path}` failed: {result.stderr.strip()}")
-    return json.loads(result.stdout)
+    Approved means some reviewer's latest decisive review approves the tip and
+    no reviewer's latest decisive review requests changes. Returns its number.
+    """
+    if len(pulls) != 1:
+        raise Refused(
+            f"expected one open pull request from {branch} into main, found {len(pulls)}; "
+            f"open one from {branch} into main, or close the extras"
+        )
+    latest = {}
+    for review in sorted(reviews, key=lambda review: review.get("submitted_at") or ""):
+        if review.get("state") in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):
+            latest[(review.get("user") or {}).get("login")] = review
+    number = pulls[0]["number"]
+    blocking = [login for login, review in latest.items() if review["state"] == "CHANGES_REQUESTED"]
+    if blocking:
+        raise Refused(f"#{number} has changes requested by {', '.join(blocking)}; resolve them and get an approval of the tip")
+    if not any(review["state"] == "APPROVED" and review.get("commit_id") == head for review in latest.values()):
+        raise Refused(f"#{number} has no approving review of the tip {head}; approve the pull request, then run Publish again")
+    return number
 
 
 def gh_list(path, key=None):
@@ -858,85 +738,89 @@ def gh_list(path, key=None):
     return [item for page in json.loads(result.stdout) for item in (page[key] if key else page)]
 
 
-def app_or_any(app_id):
-    # A ruleset writes no integration_id (or -1) for "any App".
-    return None if app_id in (None, -1) else app_id
+def identity(root, field):
+    return run(["git", "show", "--no-patch", f"--format=%{field}N <%{field}E>", "HEAD"], cwd=root).strip()
 
 
-def configured_checks(repo, branch):
-    """The branch's required checks from the rulesets that apply to it, each with its App.
-
-    Rulesets are readable with the job's `GITHUB_TOKEN`. Classic branch
-    protection is not read: `main` is governed by a ruleset, and the
-    `--require` list is the floor whatever the rules say.
-    """
-    required = set()
-    for rule in gh_list(f"repos/{repo}/rules/branches/{branch}?per_page=100"):
-        if rule.get("type") == "required_status_checks":
-            for check in rule.get("parameters", {}).get("required_status_checks", []):
-                required.add(Required(check["context"], app_or_any(check.get("integration_id"))))
-    return required
-
-
-def observed_checks(repo, sha):
-    observed = []
-    for run_ in gh_list(f"repos/{repo}/commits/{sha}/check-runs?per_page=100", "check_runs"):
-        observed.append(Result(run_["name"], (run_.get("app") or {}).get("id"), run_state(run_)))
-    for status in gh_list(f"repos/{repo}/commits/{sha}/status?per_page=100", "statuses"):
-        observed.append(Result(status["context"], None, status_state(status), is_status=True))
-    return observed
-
-
-def command_required_checks(args):
-    required = {requirement for requirement in configured_checks(args.repo, args.branch) if requirement.name not in args.exclude}
-    # Each name given with --require must also be a successful Actions job, beside whatever the rules require.
-    required |= {Required(name, ACTIONS_APP_ID, strict=True) for name in args.require}
-    entries = sorted((requirement.__dict__ for requirement in required), key=lambda entry: (entry["name"], str(entry["app_id"])))
-    Path(args.output).write_text(json.dumps(entries, indent=2) + "\n")
-    for requirement in sorted(required, key=describe):
-        print(f"Required: {describe(requirement)}")
+def command_publish_check(args):
+    version = workspace_version(ROOT)
+    check_branch_name(args.ref, version)
+    head = head_commit(ROOT)
+    parents = run(["git", "rev-list", "--parents", "-n", "1", "HEAD"], cwd=ROOT).split()[1:]
+    check_release_commit(
+        parents=parents,
+        parent_on_main=len(parents) == 1 and is_ancestor(ROOT, parents[0], MAIN),
+        head_on_main=is_ancestor(ROOT, head, MAIN),
+        author=identity(ROOT, "a"),
+        committer=identity(ROOT, "c"),
+        expected=args.author,
+    )
+    tag = f"v{show(version)}"
+    action = check_tag(tag, tag_commit(ROOT, tag), head)
+    check_no_fragments(fragments(ROOT))
+    owner = args.repo.split("/")[0]
+    pulls = gh_list(f"repos/{args.repo}/pulls?state=open&base=main&head={owner}:{args.ref}&per_page=100")
+    reviews = gh_list(f"repos/{args.repo}/pulls/{pulls[0]['number']}/reviews?per_page=100") if len(pulls) == 1 else []
+    number = check_approval(pulls, reviews, head, args.ref)
+    print(f"Publish checks passed: {tag} at {head}, pull request #{number}" + (", already tagged" if action == "release" else ""))
+    if args.github_output:
+        with open(args.github_output, "a") as output:
+            output.write(f"version={show(version)}\ntag={tag}\npull={number}\ntag_action={action}\n")
 
 
-def command_wait_for_checks(args):
-    required = {Required(**entry) for entry in json.loads(Path(args.required_file).read_text())}
-    started = time.monotonic()
-    failed_reads = 0
-    while True:
-        waited = time.monotonic() - started
-        try:
-            observed = observed_checks(args.repo, args.sha)
-        except Refused as error:
-            # One failed read can be a blip; three in a row fail the wait.
-            failed_reads += 1
-            if failed_reads >= 3:
-                raise
-            print(f"{error}; retrying", flush=True)
-            time.sleep(args.interval)
-            continue
-        failed_reads = 0
-        verdict, reason = checks_verdict(required, observed, waited=waited, grace=args.grace)
-        print(reason, flush=True)
-        if verdict == "pass":
-            return
-        if verdict == "fail":
-            raise Refused(f"the checks on {args.sha} did not pass: {reason}")
-        if waited >= args.timeout:
-            raise Refused(f"gave up after {args.timeout} seconds; {reason}")
+# Re-running the release pull request's Version check
+
+
+def version_job(jobs):
+    found = [job for job in jobs if job.get("name") == "Version"]
+    return found[0] if found else None
+
+
+def command_rerun_version_check(args):
+    runs = gh_list(
+        f"repos/{args.repo}/actions/workflows/ci.yml/runs?head_sha={args.sha}&event=pull_request&per_page=100",
+        "workflow_runs",
+    )
+    if not runs:
+        raise Refused(f"no CI run of the pull request at {args.sha}; re-run CI on the pull request, then merge it by hand")
+    newest = max(runs, key=lambda item: item["id"])
+    jobs_path = f"repos/{args.repo}/actions/runs/{newest['id']}/jobs?filter=latest&per_page=100"
+    before = version_job(gh_list(jobs_path, "jobs"))
+    if before is None:
+        raise Refused(f"CI run {newest['html_url']} has no Version job; re-run CI on the pull request, then merge it by hand")
+    if before.get("status") != "completed":
+        raise Refused(f"the Version job {before['html_url']} is still running; let it finish, then run Publish again")
+    result = subprocess.run(["gh", "api", "--method", "POST", f"repos/{args.repo}/actions/jobs/{before['id']}/rerun"],
+                            capture_output=True, text=True)
+    if result.returncode:
+        raise Refused(f"could not re-run {before['html_url']}: {result.stderr.strip()}")
+    print(f"Re-running the Version check: {before['html_url']}", flush=True)
+    deadline = time.monotonic() + args.timeout
+    while time.monotonic() < deadline:
         time.sleep(args.interval)
+        job = version_job(gh_list(jobs_path, "jobs"))
+        if job is None or job["id"] == before["id"] or job.get("status") != "completed":
+            continue
+        if job.get("conclusion") != "success":
+            raise Refused(f"the re-run Version check concluded {job.get('conclusion')}: {job['html_url']}")
+        print(f"The Version check passed: {job['html_url']}")
+        return
+    raise Refused(f"the re-run Version check did not finish within {args.timeout} seconds")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     if sys.version_info < (3, 11):
         parser.error("Python 3.11 or newer is required")
+    parser.add_argument(
+        "--root", type=Path,
+        help="the checkout to work on (default: this script's); Publish release runs main's script on the release tip",
+    )
     commands = parser.add_subparsers(dest="command", required=True)
 
-    version = commands.add_parser("version", help="choose the next version and say why")
-    version.add_argument("--version", default="", help="the version to release; empty takes the default")
-    version.set_defaults(handler=command_version)
-
-    prepare = commands.add_parser("prepare", help="batch the changelog and move every version")
-    prepare.add_argument("--version", default="", help="the version to release; empty takes the default")
+    prepare = commands.add_parser("prepare", help="refuse or prepare the release of SHA as VERSION")
+    prepare.add_argument("--sha", required=True, help="the full SHA of a commit on main, checked out")
+    prepare.add_argument("--version", required=True, help="the version to release, like 0.5.0")
     prepare.add_argument("--dry-run", action="store_true", help="work on a throwaway copy and print the diff")
     prepare.add_argument("--body-file", help="write the release pull request's body here")
     prepare.add_argument("--github-output", help="append version= and tag= here")
@@ -945,53 +829,30 @@ def main():
     check = commands.add_parser("check", help="the release checks every pull request runs")
     check.set_defaults(handler=command_check)
 
-    semver = commands.add_parser("semver", help="run cargo-semver-checks against the newest release")
-    semver.add_argument(
-        "--base", default=os.environ.get("RELEASE_BASE"),
-        help="the commit the change starts from, to tell a release pull request from any other "
-        "(default: $RELEASE_BASE; without one, a version above the newest tag is a release)",
-    )
-    semver.add_argument(
-        "--release-candidate", action="store_true", default=bool(os.environ.get("RELEASE_CANDIDATE")),
-        help="check HEAD as a release, against the release before it (default: set when $RELEASE_CANDIDATE is)",
-    )
+    version_check = commands.add_parser("version-check", help="the Version check: HEAD's version is released")
+    version_check.set_defaults(handler=command_version_check)
+
+    semver = commands.add_parser("semver", help="run cargo-semver-checks against the newest v* tag")
     semver.set_defaults(handler=command_semver)
 
-    latest = commands.add_parser("latest", help="print the newest version in CHANGELOG.md")
-    latest.set_defaults(handler=command_latest)
+    publish = commands.add_parser("publish-check", help="Publish release's checks 1-5, in order")
+    publish.add_argument("--repo", required=True, help="owner/name")
+    publish.add_argument("--ref", required=True, help="the branch Publish runs on")
+    publish.add_argument("--author", required=True, help="the release App's Git identity, `name <email>`")
+    publish.add_argument("--github-output", help="append version=, tag=, pull= and tag_action= here")
+    publish.set_defaults(handler=command_publish_check)
 
-    is_release = commands.add_parser("is-release", help="print whether the changes since BASE add the workspace version's version file")
-    is_release.add_argument("--base", required=True)
-    is_release.set_defaults(handler=command_is_release)
-
-    unbatched = commands.add_parser("unbatched", help="fail when REV's tree has unreleased fragments")
-    unbatched.add_argument("--rev", default="HEAD")
-    unbatched.set_defaults(handler=command_unbatched)
-
-    tag_plan = commands.add_parser("tag-plan", help="decide whether Tag release tags SHA")
-    tag_plan.add_argument("--sha", required=True)
-    tag_plan.add_argument("--github-output", help="append action=, version= and tag= here")
-    tag_plan.set_defaults(handler=command_tag_plan)
-
-    required = commands.add_parser("required-checks", help="write the checks a tagged commit needs")
-    required.add_argument("--repo", required=True, help="owner/name")
-    required.add_argument("--branch", default="main")
-    required.add_argument("--require", action="append", default=[],
-                          help="an Actions job that must succeed even if no rule requires it")
-    required.add_argument("--exclude", action="append", default=[], help="a configured check to ignore")
-    required.add_argument("--output", required=True, help="the JSON file wait-for-checks reads")
-    required.set_defaults(handler=command_required_checks)
-
-    wait = commands.add_parser("wait-for-checks", help="wait for the required checks on SHA to pass")
-    wait.add_argument("--repo", required=True, help="owner/name")
-    wait.add_argument("--sha", required=True)
-    wait.add_argument("--required-file", required=True, help="written by required-checks")
-    wait.add_argument("--timeout", type=int, default=3 * 60 * 60, help="seconds")
-    wait.add_argument("--grace", type=int, default=10 * 60, help="seconds to wait for a first check")
-    wait.add_argument("--interval", type=int, default=30, help="seconds between polls")
-    wait.set_defaults(handler=command_wait_for_checks)
+    rerun = commands.add_parser("rerun-version-check", help="re-run the pull request's Version check and wait")
+    rerun.add_argument("--repo", required=True, help="owner/name")
+    rerun.add_argument("--sha", required=True, help="the pull request's head commit")
+    rerun.add_argument("--timeout", type=int, default=30 * 60, help="seconds")
+    rerun.add_argument("--interval", type=int, default=15, help="seconds between polls")
+    rerun.set_defaults(handler=command_rerun_version_check)
 
     args = parser.parse_args()
+    if args.root:
+        global ROOT
+        ROOT = args.root.resolve()
     try:
         return args.handler(args) or 0
     except Refused as error:

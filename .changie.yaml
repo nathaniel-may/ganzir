@@ -4,7 +4,6 @@ headerPath: header.md
 changelogPath: CHANGELOG.md
 versionExt: md
 versionFormat: '## [{{.VersionNoPrefix}}]'
-headerFormat: 'Released as the Git tag `{{.Version}}` of <https://github.com/nathaniel-may/ganzir>. Install it as a Git dependency.'
 kindFormat: '### {{.Kind}}'
 changeFormat: '- {{.Body}}'
 # `auto` is each kind's bump for `changie batch auto` and `changie next auto`.

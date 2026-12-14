@@ -19,24 +19,23 @@ REPOSITORY = 'git = "https://github.com/nathaniel-may/ganzir", tag = "'
 PIN_FIND = r'(git = "https://github\.com/nathaniel-may/ganzir", tag = ")v[0-9]+\.[0-9]+\.[0-9]+(")'
 
 
-def choose(requested=None, *, found=FRAGMENTS, tags=TAGS, latest=(0, 4, 0), default=(0, 5, 0)):
+def choose(requested="0.5.0", *, found=FRAGMENTS, tags=TAGS, latest=(0, 4, 0), default=(0, 5, 0)):
     return release.choose_version(
         requested=requested, default=default, latest=latest, tags=tags, found=found, levels=LEVELS,
     )
 
 
 class VersionRule(unittest.TestCase):
-    def test_default_comes_from_the_fragments(self):
+    def test_the_suggested_version_has_no_note(self):
         choice = choose()
         self.assertEqual(choice.version, (0, 5, 0))
         self.assertEqual(choice.previous, (0, 4, 0))
-        self.assertIn("default", choice.how)
+        self.assertEqual(choice.suggested, (0, 5, 0))
         self.assertIsNone(choice.note)
 
     def test_a_higher_typed_version_wins_without_a_note(self):
         choice = choose("1.0.0")
         self.assertEqual(choice.version, (1, 0, 0))
-        self.assertIn("typed", choice.how)
         self.assertIsNone(choice.note)
 
     def test_a_lower_typed_version_wins_with_a_note_naming_the_fragments(self):
@@ -51,8 +50,8 @@ class VersionRule(unittest.TestCase):
         with self.assertRaisesRegex(Refused, "tag v0.4.0 already exists"):
             choose("0.4.0")
 
-    def test_a_lower_version_is_refused(self):
-        with self.assertRaisesRegex(Refused, "not above the newest tag v0.4.0"):
+    def test_a_version_below_the_newest_tag_without_its_own_tag_is_refused(self):
+        with self.assertRaisesRegex(Refused, "v0.3.5 is not above the newest tag v0.4.0; type a higher version"):
             choose("0.3.5")
 
     def test_an_existing_tag_is_refused(self):
@@ -60,7 +59,7 @@ class VersionRule(unittest.TestCase):
             choose("0.3.0")
 
     def test_no_fragments_is_refused(self):
-        with self.assertRaisesRegex(Refused, "no fragments"):
+        with self.assertRaisesRegex(Refused, "has no fragments at this commit; pick a later commit of main"):
             choose(found=[])
 
     def test_an_untagged_changelog_version_is_refused(self):
@@ -68,12 +67,16 @@ class VersionRule(unittest.TestCase):
             choose(latest=(0, 5, 0), default=(0, 5, 1))
 
     def test_tags_compare_as_versions_not_text(self):
-        choice = choose(tags=["v0.9.0", "v0.10.0", "not-a-release"], latest=(0, 10, 0), default=(0, 10, 1))
+        choice = choose("0.10.1", tags=["v0.9.0", "v0.10.0", "not-a-release"], latest=(0, 10, 0), default=(0, 10, 1))
         self.assertEqual(choice.previous, (0, 10, 0))
 
     def test_an_unknown_kind_is_refused(self):
         with self.assertRaisesRegex(Refused, "unknown kind 'Mystery'"):
-            choose(found=[("x.yaml", "Mystery")])
+            release.highest_level([("x.yaml", "Mystery")], LEVELS)
+
+    def test_no_tags_is_refused(self):
+        with self.assertRaisesRegex(Refused, "fetch the tags"):
+            choose(tags=[])
 
     def test_a_malformed_version_is_refused(self):
         with self.assertRaisesRegex(Refused, "not a version"):
@@ -213,45 +216,40 @@ class Endings(unittest.TestCase):
         self.assertEqual(sorted(problem.split()[0] for problem in problems),
                          [".changes/unreleased/none.yaml", ".changes/v0.1.0.md"])
 
+class PrepareStart(unittest.TestCase):
+    SHA = "a" * 40
 
-class Semver(unittest.TestCase):
-    def test_a_release_derives_its_type_from_the_version(self):
-        self.assertIsNone(release.semver_release_type((0, 5, 0), (0, 4, 0), "patch", releasing=True))
+    def test_a_short_sha_is_refused(self):
+        with self.assertRaisesRegex(Refused, "not a full commit SHA; copy the 40-character SHA"):
+            release.check_prepare_start(sha="abc1234", head=self.SHA, on_main=True)
 
-    def test_an_unreleased_change_takes_its_type_from_the_fragments(self):
-        self.assertEqual(release.semver_release_type((0, 4, 0), (0, 4, 0), "minor", releasing=False), "major")
-        self.assertEqual(release.semver_release_type((0, 4, 0), (0, 4, 0), "patch", releasing=False), "minor")
-        self.assertEqual(release.semver_release_type((0, 4, 0), (0, 4, 0), None, releasing=False), "minor")
-        self.assertEqual(release.semver_release_type((1, 2, 0), (1, 2, 0), "minor", releasing=False), "minor")
-        # On a merged release that is not tagged yet.
-        self.assertEqual(release.semver_release_type((0, 5, 0), (0, 4, 0), None, releasing=False), "minor")
+    def test_another_checkout_is_refused(self):
+        with self.assertRaisesRegex(Refused, f"HEAD is {'b' * 40}, not {self.SHA}; check out {self.SHA} first"):
+            release.check_prepare_start(sha=self.SHA, head="b" * 40, on_main=True)
 
-    def test_a_version_below_the_tag_is_refused(self):
-        with self.assertRaises(Refused):
-            release.semver_release_type((0, 3, 0), (0, 4, 0), None, releasing=False)
+    def test_a_commit_off_main_is_refused(self):
+        with self.assertRaisesRegex(Refused, "is not on main; pick a commit from main's history"):
+            release.check_prepare_start(sha=self.SHA, head=self.SHA, on_main=False)
+
+    def test_a_commit_of_main_passes(self):
+        release.check_prepare_start(sha=self.SHA, head=self.SHA, on_main=True)
+
+    def test_an_existing_release_branch_is_refused(self):
+        with self.assertRaisesRegex(Refused, "release/v0.5.0 already exists; publish it, or close its pull request"):
+            release.check_branch_free((0, 5, 0), exists=True)
+        release.check_branch_free((0, 5, 0), exists=False)
 
 
-class SemverCommand(unittest.TestCase):
-    """A repository with v0.4.0 tagged, a merged v0.5.0 release commit, and a later change."""
+class Repo:
+    """A scratch Git repository with a workspace version and `.changes/`."""
 
-    def setUp(self):
+    def __init__(self):
         self.directory = tempfile.TemporaryDirectory()
         self.root = Path(self.directory.name)
-        self.git("init", "--quiet")
+        self.git("init", "--quiet", "--initial-branch=main")
         (self.root / release.CONFIG).write_text('kinds:\n  - label: Fixed\n    auto: patch\n  - label: Breaking changes\n    auto: minor\n')
         (self.root / ".changes/unreleased").mkdir(parents=True)
         (self.root / ".changes/unreleased/.gitkeep").write_text("")
-        self.commit("v0.4.0", version="0.4.0")
-        self.git("tag", "v0.4.0")
-        self.tagged = self.git("rev-parse", "HEAD")
-        (self.root / ".changes/v0.5.0.md").write_text("## v0.5.0\n")
-        self.release_commit = self.commit("Release v0.5.0", version="0.5.0")
-        # An ordinary change with a Fixed fragment, but its API break has no Breaking changes fragment.
-        (self.root / ".changes/unreleased/Fixed-1.yaml").write_text("kind: Fixed\nbody: a fix\n")
-        self.commit("A breaking change without a Breaking changes fragment", version="0.5.0")
-
-    def tearDown(self):
-        self.directory.cleanup()
 
     def git(self, *args):
         return subprocess.run(
@@ -266,286 +264,219 @@ class SemverCommand(unittest.TestCase):
         self.git("commit", "--quiet", "-m", message)
         return self.git("rev-parse", "HEAD")
 
-    def command(self, base, on_crates_io=False):
-        with mock.patch("sys.stderr"):
-            return release.semver_command(self.root, base, lambda: on_crates_io)[0]
 
-    def test_a_change_after_an_untagged_release_is_checked_against_that_release(self):
-        # The pull request starts from the release commit and adds no version file.
-        command = self.command(self.release_commit)
-        self.assertEqual(command[command.index("--baseline-rev") + 1], self.release_commit)
-        # 0.x: `minor` forbids a breaking change, so the change fails without a Breaking changes fragment.
-        self.assertEqual(command[command.index("--release-type") + 1], "minor")
-        # Even once Ganzir is on crates.io, where the release isn't published yet.
-        self.assertIn(self.release_commit, self.command(self.release_commit, on_crates_io=True))
+class VersionCheck(unittest.TestCase):
+    HEAD = "a" * 40
 
-    def test_the_release_pull_request_takes_its_type_from_the_version(self):
-        self.git("checkout", "--quiet", self.release_commit)
-        command = self.command(self.tagged)
-        self.assertNotIn("--release-type", command)
-        self.assertEqual(command[command.index("--baseline-rev") + 1], "v0.4.0")
+    def test_the_newest_tags_version_passes(self):
+        release.version_verdict(version=(0, 4, 0), newest=(0, 4, 0), head=self.HEAD, tagged="b" * 40)
 
-    def test_a_tagged_release_keeps_the_previous_release_as_its_baseline(self):
-        self.git("checkout", "--quiet", self.release_commit)
-        self.git("tag", "v0.5.0")
-        # A re-run of the push check, and the rehearsal without a base.
-        for base in (self.tagged, None):
-            command = self.command(base)
-            self.assertNotIn("--release-type", command)
-            self.assertEqual(command[command.index("--baseline-rev") + 1], "v0.4.0")
-        # A later change compares with the new tag.
-        self.git("checkout", "--quiet", "-")
-        command = self.command(self.release_commit)
-        self.assertEqual(command[command.index("--baseline-rev") + 1], "v0.5.0")
-        self.assertEqual(command[command.index("--release-type") + 1], "minor")
+    def test_the_tagged_release_commit_passes(self):
+        release.version_verdict(version=(0, 5, 0), newest=(0, 5, 0), head=self.HEAD, tagged=self.HEAD)
+        release.version_verdict(version=(0, 5, 0), newest=(0, 4, 0), head=self.HEAD, tagged=self.HEAD)
 
-    def test_older_notes_added_after_a_release_are_not_a_release(self):
-        self.git("tag", "v0.5.0", self.release_commit)
-        base = self.git("rev-parse", "HEAD")
-        (self.root / ".changes/v0.3.1.md").write_text("## v0.3.1\n")
-        self.commit("Import the v0.3.1 notes", version="0.5.0")
-        command = self.command(base)
-        self.assertEqual(command[command.index("--baseline-rev") + 1], "v0.5.0")
-        self.assertEqual(command[command.index("--release-type") + 1], "minor")
+    def test_an_untagged_version_fails_and_says_why(self):
+        with self.assertRaises(Refused) as caught:
+            release.version_verdict(version=(0, 5, 0), newest=(0, 4, 0), head=self.HEAD, tagged=None)
+        message = str(caught.exception)
+        self.assertIn("0.5.0 is not the newest tag's version 0.4.0, and there is no tag v0.5.0", message)
+        self.assertIn("passes once Publish release has tagged it", message)
 
-    def test_a_release_candidate_keeps_its_baseline_after_a_squash_merge_is_tagged(self):
-        # The rehearsal re-runs on the pull request head; the squash commit carries the tag.
-        self.git("checkout", "--quiet", self.release_commit)
-        self.git("commit", "--quiet", "--allow-empty", "-m", "the squash merge")
-        self.git("tag", "v0.5.0")
-        self.git("checkout", "--quiet", self.release_commit)
-        with mock.patch("sys.stderr"):
-            command = release.semver_command(self.root, None, lambda: False, candidate=True)[0]
-        self.assertNotIn("--release-type", command)
-        self.assertEqual(command[command.index("--baseline-rev") + 1], "v0.4.0")
+    def test_a_tag_on_another_commit_fails_and_says_where(self):
+        with self.assertRaisesRegex(Refused, f"v0.5.0 tags {'b' * 40}, not this commit {self.HEAD}"):
+            release.version_verdict(version=(0, 5, 0), newest=(0, 4, 0), head=self.HEAD, tagged="b" * 40)
 
-    def test_without_a_base_a_version_above_the_tag_is_a_release(self):
-        for base in (None, "0" * 40, "f" * 40):
-            self.assertNotIn("--release-type", self.command(base))
+    def test_in_a_repository(self):
+        repo = Repo()
+        self.addCleanup(repo.directory.cleanup)
+        repo.commit("v0.4.0", "0.4.0")
+        repo.git("tag", "-a", "v0.4.0", "-m", "v0.4.0")
+        release_commit = repo.commit("Release v0.5.0", "0.5.0")
+        with mock.patch.object(release, "ROOT", repo.root), mock.patch("sys.stdout"):
+            with self.assertRaisesRegex(Refused, "there is no tag v0.5.0"):
+                release.command_version_check(None)
+            repo.git("tag", "-a", "v0.5.0", "-m", "v0.5.0", release_commit)
+            release.command_version_check(None)
 
 
-class ConfiguredChecks(unittest.TestCase):
-    RULES = [
-        {"type": "pull_request", "parameters": {}},
-        {"type": "required_status_checks", "parameters": {"required_status_checks": [
-            {"context": "Quality gate", "integration_id": 15368},
-            {"context": "External CI"},
-            {"context": "Anyone", "integration_id": -1},
-        ]}},
-    ]
+class Semver(unittest.TestCase):
+    def test_a_change_takes_its_type_from_the_fragments(self):
+        self.assertEqual(release.semver_release_type(version=(0, 4, 0), newest=(0, 4, 0), level="minor"), "major")
+        self.assertEqual(release.semver_release_type(version=(0, 4, 0), newest=(0, 4, 0), level="patch"), "minor")
+        self.assertEqual(release.semver_release_type(version=(0, 4, 0), newest=(0, 4, 0), level=None), "minor")
+        self.assertEqual(release.semver_release_type(version=(1, 2, 0), newest=(1, 2, 0), level="minor"), "minor")
+        self.assertEqual(release.semver_release_type(version=(1, 2, 0), newest=(1, 2, 0), level=None), "patch")
 
-    def gh(self, pages, returncode=0):
-        """Stand in for `gh api --paginate --slurp`, which prints a JSON array of pages."""
-        calls = []
+    def test_a_release_tip_takes_its_type_from_its_version(self):
+        self.assertEqual(release.semver_release_type(version=(0, 5, 0), newest=(0, 4, 0), level=None), "major")
+        self.assertEqual(release.semver_release_type(version=(0, 4, 1), newest=(0, 4, 0), level=None), "minor")
+        self.assertEqual(release.semver_release_type(version=(2, 0, 0), newest=(1, 2, 0), level=None), "major")
 
-        def run(command, **kwargs):
-            calls.append(command)
-            return release.subprocess.CompletedProcess(command, returncode, json.dumps(pages), "HTTP 403")
+    def test_fragments_left_at_a_release_tip_are_refused(self):
+        with self.assertRaisesRegex(Refused, "still has fragments; prepare the release again"):
+            release.semver_release_type(version=(0, 5, 0), newest=(0, 4, 0), level="patch")
 
-        return calls, mock.patch.object(release.subprocess, "run", run)
+    def test_a_version_below_the_tag_is_refused(self):
+        with self.assertRaisesRegex(Refused, "below the newest tag v0.4.0; merge main into this branch"):
+            release.semver_release_type(version=(0, 3, 0), newest=(0, 4, 0), level=None)
 
-    def test_a_ruleset_only_branch(self):
-        calls, patch = self.gh([self.RULES])
-        with patch:
-            required = release.configured_checks("owner/repo", "main")
-        self.assertEqual(calls, [["gh", "api", "--paginate", "--slurp", "repos/owner/repo/rules/branches/main?per_page=100"]])
-        self.assertEqual(required, {
-            release.Required("Quality gate", 15368),
-            release.Required("External CI", None),
-            release.Required("Anyone", None),
-        })
-
-    def test_a_required_check_on_the_second_page(self):
-        second = [{"type": "required_status_checks", "parameters": {"required_status_checks": [
-            {"context": "Late check", "integration_id": 7},
-        ]}}]
-        _, patch = self.gh([[{"type": "deletion", "parameters": {}}] * 100, second])
-        with patch:
-            self.assertEqual(release.configured_checks("owner/repo", "main"), {release.Required("Late check", 7)})
-
-    def test_a_branch_without_rules(self):
-        _, patch = self.gh([[]])
-        with patch:
-            self.assertEqual(release.configured_checks("owner/repo", "main"), set())
-
-    def test_a_failed_rules_read_fails(self):
-        _, patch = self.gh([], returncode=1)
-        with patch, self.assertRaisesRegex(Refused, "HTTP 403"):
-            release.configured_checks("owner/repo", "main")
+    def test_the_command_compares_with_the_newest_tag(self):
+        repo = Repo()
+        self.addCleanup(repo.directory.cleanup)
+        repo.commit("v0.3.0", "0.3.0")
+        repo.git("tag", "v0.3.0")
+        repo.commit("v0.4.0", "0.4.0")
+        repo.git("tag", "v0.4.0")
+        (repo.root / ".changes/unreleased/Breaking-1.yaml").write_text("kind: Breaking changes\nbody: b\n")
+        repo.commit("A breaking change", "0.4.0")
+        command, lines = release.semver_command(repo.root)
+        self.assertEqual(command[-4:], ["--baseline-rev", "v0.4.0", "--release-type", "major"])
+        self.assertIn("highest level (minor)", lines[1])
 
 
-class ObservedChecks(unittest.TestCase):
-    def test_results_on_every_page_are_read(self):
-        def run(command, **kwargs):
-            if "/check-runs?" in command[-1]:
-                pages = [
-                    {"check_runs": [{"name": f"Job {n}", "app": {"id": 15368}, "status": "queued"} for n in range(100)]},
-                    {"check_runs": [{"name": "Late", "app": {"id": 15368}, "status": "completed", "conclusion": "success"}]},
-                ]
-            else:
-                pages = [{"statuses": []}, {"statuses": [{"context": "External", "state": "success"}]}]
-            self.assertEqual(command[:4], ["gh", "api", "--paginate", "--slurp"])
-            return release.subprocess.CompletedProcess(command, 0, json.dumps(pages), "")
+class PublishChecks(unittest.TestCase):
+    """Publish release's checks 1-5, each refusing with what to do."""
 
-        with mock.patch.object(release.subprocess, "run", run):
-            observed = release.observed_checks("owner/repo", "abc")
-        self.assertEqual(len(observed), 102)
-        self.assertIn(release.Result("Late", 15368, "success"), observed)
-        self.assertIn(release.Result("External", None, "success", is_status=True), observed)
+    HEAD = "a" * 40
+    BOT = "release-app[bot] <1+release-app[bot]@users.noreply.github.com>"
+
+    def commit(self, **changes):
+        fields = dict(parents=["p" * 40], parent_on_main=True, head_on_main=False,
+                      author=self.BOT, committer=self.BOT, expected=self.BOT)
+        fields.update(changes)
+        release.check_release_commit(**fields)
+
+    def test_1_a_branch_other_than_release_is_refused(self):
+        with self.assertRaisesRegex(Refused, "runs only on a release/\\* branch, not main; run it on the release pull request's branch"):
+            release.check_branch_name("main", (0, 5, 0))
+
+    def test_1_a_branch_that_does_not_match_the_version_is_refused(self):
+        with self.assertRaisesRegex(Refused, "release/v0.6.0 does not match the workspace version 0.5.0; close its pull request"):
+            release.check_branch_name("release/v0.6.0", (0, 5, 0))
+        release.check_branch_name("release/v0.5.0", (0, 5, 0))
+
+    def test_2_the_one_release_commit_passes(self):
+        self.commit()
+
+    def test_2_a_second_commit_is_refused(self):
+        with self.assertRaisesRegex(Refused, "exactly one commit on a commit of main; close its pull request"):
+            self.commit(parent_on_main=False)
+
+    def test_2_a_merge_commit_is_refused(self):
+        with self.assertRaisesRegex(Refused, "exactly one commit on a commit of main"):
+            self.commit(parents=["p" * 40, "q" * 40])
+
+    def test_2_a_merged_release_is_refused(self):
+        with self.assertRaisesRegex(Refused, "already on main; delete the release branch"):
+            self.commit(head_on_main=True)
+
+    def test_2_another_author_or_committer_is_refused(self):
+        with self.assertRaisesRegex(Refused, "author is someone <s@example.com>, not the release App"):
+            self.commit(author="someone <s@example.com>")
+        with self.assertRaisesRegex(Refused, "committer is someone <s@example.com>, not the release App"):
+            self.commit(committer="someone <s@example.com>")
+
+    def test_3_the_tag_is_created_when_missing(self):
+        self.assertEqual(release.check_tag("v0.5.0", None, self.HEAD), "tag")
+
+    def test_3_a_tag_on_this_tip_is_a_rerun(self):
+        self.assertEqual(release.check_tag("v0.5.0", self.HEAD, self.HEAD), "release")
+
+    def test_3_a_tag_elsewhere_is_refused(self):
+        with self.assertRaisesRegex(Refused, "already exists on b+, not on this release commit .*prepare a higher version"):
+            release.check_tag("v0.5.0", "b" * 40, self.HEAD)
+
+    def test_4_fragments_at_the_tip_are_refused(self):
+        with self.assertRaisesRegex(Refused, "still has fragments at the tip \\(Fixed-1.yaml\\); close the pull request"):
+            release.check_no_fragments([("Fixed-1.yaml", "Fixed")])
+        release.check_no_fragments([])
+
+    def review(self, login, state, commit, at):
+        return {"user": {"login": login}, "state": state, "commit_id": commit, "submitted_at": at}
+
+    def approval(self, reviews, pulls=None):
+        return release.check_approval([{"number": 7}] if pulls is None else pulls, reviews, self.HEAD, "release/v0.5.0")
+
+    def test_5_an_approval_of_the_tip_passes(self):
+        self.assertEqual(self.approval([self.review("m", "APPROVED", self.HEAD, "2026-12-01T00:00:00Z")]), 7)
+
+    def test_5_no_open_pull_request_is_refused(self):
+        with self.assertRaisesRegex(Refused, "expected one open pull request from release/v0.5.0 into main, found 0"):
+            self.approval([], pulls=[])
+
+    def test_5_no_approval_is_refused(self):
+        with self.assertRaisesRegex(Refused, "#7 has no approving review of the tip"):
+            self.approval([self.review("m", "COMMENTED", self.HEAD, "2026-12-01T00:00:00Z")])
+
+    def test_5_an_approval_of_an_older_commit_is_refused(self):
+        with self.assertRaisesRegex(Refused, "no approving review of the tip"):
+            self.approval([self.review("m", "APPROVED", "b" * 40, "2026-12-01T00:00:00Z")])
+
+    def test_5_a_dismissed_approval_is_refused(self):
+        with self.assertRaisesRegex(Refused, "no approving review of the tip"):
+            self.approval([
+                self.review("m", "APPROVED", self.HEAD, "2026-12-01T00:00:00Z"),
+                self.review("m", "DISMISSED", self.HEAD, "2026-12-02T00:00:00Z"),
+            ])
+
+    def test_5_changes_requested_are_refused(self):
+        with self.assertRaisesRegex(Refused, "#7 has changes requested by r"):
+            self.approval([
+                self.review("m", "APPROVED", self.HEAD, "2026-12-01T00:00:00Z"),
+                self.review("r", "CHANGES_REQUESTED", self.HEAD, "2026-12-02T00:00:00Z"),
+            ])
+
+    def test_5_a_comment_after_an_approval_keeps_it(self):
+        self.assertEqual(self.approval([
+            self.review("m", "APPROVED", self.HEAD, "2026-12-01T00:00:00Z"),
+            self.review("m", "COMMENTED", self.HEAD, "2026-12-02T00:00:00Z"),
+        ]), 7)
 
 
-class Tagging(unittest.TestCase):
-    def test_tag_action(self):
-        self.assertEqual(release.tag_action(None, "abc", "abc", False), "tag")
-        self.assertEqual(release.tag_action("abc", "abc", "abc", False), "release")
-        self.assertEqual(release.tag_action("rel", "later", "rel", False), "none")
-        # A version tagged before its file was added, like v0.4.0.
-        self.assertEqual(release.tag_action("old", "later", "rel", True), "none")
+class PublishCheckCommand(unittest.TestCase):
+    """publish-check against a scratch repository, with the GitHub reads stubbed."""
 
-    def test_a_tag_off_the_release_commit_is_refused(self):
-        # On the commit after the release commit: never a publish-only retry.
-        with self.assertRaisesRegex(Refused, "the tag is on next, not on its release commit rel"):
-            release.tag_action("next", "next", "rel", False)
-        with self.assertRaisesRegex(Refused, "not on its release commit"):
-            release.tag_action("other", "later", "rel", False)
-        # A tag pushed by hand on an older commit before the release commit's run.
-        with self.assertRaisesRegex(Refused, "the tag is on old, an earlier commit than its release commit rel"):
-            release.tag_action("old", "rel", "rel", True)
+    BOT = "release-app[bot] <1+release-app[bot]@users.noreply.github.com>"
 
-    def test_a_later_commit_never_takes_an_untagged_release(self):
-        with self.assertRaisesRegex(Refused, "release commit rel was never tagged, and later is a later commit"):
-            release.tag_action(None, "later", "rel", False)
+    def setUp(self):
+        self.repo = Repo()
+        self.addCleanup(self.repo.directory.cleanup)
+        self.repo.commit("v0.4.0", "0.4.0")
+        self.repo.git("tag", "-a", "v0.4.0", "-m", "v0.4.0")
+        self.main = self.repo.git("rev-parse", "HEAD")
+        self.repo.git("update-ref", "refs/remotes/origin/main", self.main)
+        self.repo.git("checkout", "--quiet", "-b", "release/v0.5.0")
+        (self.repo.root / "Cargo.toml").write_text('[workspace.package]\nversion = "0.5.0"\n')
+        self.repo.git("add", ".")
+        subprocess.run(
+            ["git", "-C", str(self.repo.root), "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "Release v0.5.0"],
+            check=True, capture_output=True,
+            env={"PATH": "/usr/bin:/bin", "GIT_AUTHOR_NAME": "release-app[bot]", "GIT_COMMITTER_NAME": "release-app[bot]",
+                 "GIT_AUTHOR_EMAIL": "1+release-app[bot]@users.noreply.github.com",
+                 "GIT_COMMITTER_EMAIL": "1+release-app[bot]@users.noreply.github.com", "HOME": self.repo.directory.name},
+        )
+        self.head = self.repo.git("rev-parse", "HEAD")
 
-    def tag_plan(self, root, sha):
-        with mock.patch.object(release, "ROOT", root):
-            release.command_tag_plan(mock.Mock(sha=sha, github_output=None))
+    def run_check(self, reviews):
+        def gh_list(path, key=None):
+            if path.endswith("/reviews?per_page=100"):
+                return reviews
+            return [{"number": 7}]
+        output = self.repo.root / "output"
+        args = mock.Mock(repo="o/r", ref="release/v0.5.0", author=self.BOT, github_output=str(output))
+        with mock.patch.object(release, "ROOT", self.repo.root), mock.patch.object(release, "gh_list", gh_list), \
+                mock.patch("sys.stdout"):
+            release.command_publish_check(args)
+        return output.read_text()
 
-    def test_a_new_version_tagged_before_its_release_commit_stays_refused(self):
-        with tempfile.TemporaryDirectory() as directory, mock.patch("sys.stdout"):
-            root = Path(directory)
-            git = lambda *args: subprocess.run(
-                ["git", "-C", directory, "-c", "user.name=t", "-c", "user.email=t@example.com",
-                 "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", *args],
-                check=True, capture_output=True, text=True,
-            ).stdout.strip()
-            git("init", "--quiet")
-            (root / ".changes/unreleased").mkdir(parents=True)
-            (root / ".changes/unreleased/.gitkeep").write_text("")
-            (root / "CHANGELOG.md").write_text("# Changelog\n\n## [0.4.0]\n")
-            git("add", ".")
-            git("commit", "--quiet", "-m", "before")
-            git("tag", "v0.4.1")
-            (root / "CHANGELOG.md").write_text("# Changelog\n\n## [0.4.1]\n\n## [0.4.0]\n")
-            (root / ".changes/v0.4.1.md").write_text("## [0.4.1]\n")
-            git("add", ".")
-            git("commit", "--quiet", "-m", "release")
-            # Only the versions Changie imported may have a tag before their file.
-            with self.assertRaisesRegex(Refused, "v0.4.1: the tag is on .*, not on its release commit"):
-                self.tag_plan(root, "HEAD")
-            git("commit", "--quiet", "--allow-empty", "-m", "later")
-            with self.assertRaisesRegex(Refused, "v0.4.1: the tag is on .*, not on its release commit"):
-                self.tag_plan(root, "HEAD")
-            # A hand-made tag on a release commit that leaves fragments publishes nothing.
-            git("reset", "--quiet", "--hard", "HEAD~1")
-            (root / ".changes/unreleased/Fixed-1.yaml").write_text("kind: Fixed\n")
-            git("add", ".")
-            git("commit", "--quiet", "--amend", "-m", "release with a leftover fragment")
-            git("tag", "-f", "v0.4.1", "HEAD")
-            with self.assertRaisesRegex(Refused, "v0.4.1: the release commit leaves fragments"):
-                self.tag_plan(root, "HEAD")
+    def test_writes_the_outputs(self):
+        approved = [{"user": {"login": "m"}, "state": "APPROVED", "commit_id": self.head, "submitted_at": "x"}]
+        self.assertEqual(self.run_check(approved), "version=0.5.0\ntag=v0.5.0\npull=7\ntag_action=tag\n")
 
-    def test_unbatched_fragments_are_read_from_the_commit(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            git = lambda *args: subprocess.run(["git", "-C", directory, *args], check=True, capture_output=True)
-            git("init", "--quiet")
-            (root / ".changes/unreleased").mkdir(parents=True)
-            (root / ".changes/unreleased/.gitkeep").write_text("")
-            git("add", ".")
-            git("-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "empty")
-            self.assertEqual(release.unbatched_fragments(root, "HEAD"), [])
-            (root / ".changes/unreleased/Fixed-1.yaml").write_text("kind: Fixed\n")
-            git("add", ".")
-            git("-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "fragment")
-            self.assertEqual(release.unbatched_fragments(root, "HEAD"), ["Fixed-1.yaml"])
-            self.assertEqual(release.unbatched_fragments(root, "HEAD~1"), [])
+    def test_refuses_without_an_approval(self):
+        with self.assertRaisesRegex(Refused, "no approving review of the tip"):
+            self.run_check([])
 
-    def test_is_release(self):
-        self.assertTrue(release.adds_version_file([".changes/v0.5.0.md", "CHANGELOG.md"], (0, 5, 0)))
-        self.assertFalse(release.adds_version_file([".changes/unreleased/x.yaml", "README.md"], (0, 5, 0)))
-        # Imported notes for an older version are not a release.
-        self.assertFalse(release.adds_version_file([".changes/v0.3.1.md"], (0, 5, 0)))
-
-    def test_checks_verdict(self):
-        verdict = release.checks_verdict
-        Required, Result = release.Required, release.Result
-        ci = {Required("CI", 15368)}
-        self.assertEqual(verdict(ci, [Result("CI", 15368, "success"), Result("Other", 1, "failure")], waited=0, grace=60)[0], "pass")
-        self.assertEqual(verdict(ci, [], waited=0, grace=60)[0], "wait")
-        self.assertEqual(verdict(ci, [Result("CI", 15368, "pending")], waited=999, grace=60)[0], "wait")
-        self.assertEqual(verdict(ci, [Result("CI", 15368, "failure")], waited=0, grace=60)[0], "fail")
-        self.assertEqual(verdict(ci, [], waited=60, grace=60), ("fail", "no checks ran on this commit"))
-        self.assertEqual(verdict(set(), [Result("CI", 15368, "success")], waited=0, grace=60)[0], "fail")
-
-    def test_a_missing_required_check_is_never_a_pass(self):
-        required = {release.Required("CI", 15368), release.Required("Release rehearsal", 15368, strict=True)}
-        observed = [release.Result("CI", 15368, "success")]
-        self.assertEqual(release.checks_verdict(required, observed, waited=9999, grace=60),
-                         ("wait", "waiting for: Release rehearsal (Actions, must succeed) (missing)"))
-
-    def test_a_result_from_another_app_does_not_count(self):
-        required = {release.Required("CI", 15368)}
-        observed = [release.Result("CI", 999, "success")]
-        self.assertEqual(release.checks_verdict(required, observed, waited=0, grace=60)[0], "wait")
-        self.assertEqual(release.checks_verdict({release.Required("CI", None)}, observed, waited=0, grace=60)[0], "pass")
-
-    def test_the_same_name_from_two_apps_needs_both(self):
-        required = {release.Required("Quality gate", 42), release.Required("Quality gate", 15368, strict=True)}
-        actions_only = [release.Result("Quality gate", 15368, "success")]
-        self.assertEqual(release.checks_verdict(required, actions_only, waited=0, grace=60)[0], "wait")
-        both = actions_only + [release.Result("Quality gate", 42, "success")]
-        self.assertEqual(release.checks_verdict(required, both, waited=0, grace=60)[0], "pass")
-
-    def test_requirements_with_the_same_label_are_judged_separately(self):
-        # Both render the label "Quality gate (App 42)".
-        pinned = release.Required("Quality gate", 42)
-        literal = release.Required("Quality gate (App 42)", None)
-        self.assertEqual(release.describe(pinned), release.describe(literal))
-        observed = [release.Result("Quality gate (App 42)", 15368, "success")]
-        # A list, so the literal check is judged last: a label-keyed map would let its success overwrite.
-        verdict, reason = release.checks_verdict([pinned, literal], observed, waited=0, grace=60)
-        self.assertEqual(verdict, "wait")
-        self.assertEqual(reason, "waiting for: Quality gate (App 42) (missing)")
-        both = observed + [release.Result("Quality gate", 42, "success")]
-        self.assertEqual(release.checks_verdict([pinned, literal], both, waited=0, grace=60)[0], "pass")
-
-    def test_an_app_pinned_check_met_only_by_a_commit_status_fails_at_once(self):
-        required = {release.Required("External CI", 42)}
-        observed = [release.Result("External CI", None, "success", is_status=True)]
-        verdict, reason = release.checks_verdict(required, observed, waited=0, grace=60)
-        self.assertEqual(verdict, "fail")
-        self.assertIn("reported as a commit status", reason)
-        self.assertIn("External CI (App 42)", reason)
-        # A check run from the pinned App still meets it, whatever the statuses say.
-        with_run = observed + [release.Result("External CI", 42, "success")]
-        self.assertEqual(release.checks_verdict(required, with_run, waited=0, grace=60)[0], "pass")
-        # A requirement for any App accepts the status.
-        self.assertEqual(release.checks_verdict({release.Required("External CI", None)}, observed,
-                                                waited=0, grace=60)[0], "pass")
-
-    def test_a_strict_check_fails_when_neutral(self):
-        observed = [release.Result("Semver", 15368, "neutral")]
-        self.assertEqual(release.checks_verdict({release.Required("Semver", 15368, strict=True)},
-                                                observed, waited=0, grace=60)[0], "fail")
-        self.assertEqual(release.checks_verdict({release.Required("Semver", 15368)},
-                                                observed, waited=0, grace=60)[0], "pass")
-
-    def test_a_strict_check_fails_when_skipped(self):
-        observed = [release.Result("Release rehearsal", 15368, "skipped")]
-        self.assertEqual(release.checks_verdict({release.Required("Release rehearsal", 15368, strict=True)},
-                                                observed, waited=0, grace=60)[0], "fail")
-        self.assertEqual(release.checks_verdict({release.Required("Release rehearsal", 15368)},
-                                                observed, waited=0, grace=60)[0], "pass")
 
 if __name__ == "__main__":
     unittest.main()
