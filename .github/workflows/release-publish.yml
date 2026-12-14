@@ -6,8 +6,9 @@
 # 2. the branch is exactly one commit by the release App, on a commit of main;
 # 3. the tag doesn't exist;
 # 4. no unreleased fragments are left at the tip, and the tip merges into main
-#    without a conflict;
-# 5. the open pull request from the branch has an approving review of the tip;
+#    without a conflict into a tree that passes `release.py check`;
+# 5. the open pull request from the branch has the tip as its head and an
+#    approving review of it;
 # 6. the release rehearsal, with Semver against the previous tag, passes at the tip.
 #
 # Then it creates the annotated tag, publishes the GitHub Release, re-runs the
@@ -61,6 +62,12 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
+
+      # The merge with main must pass `release.py check`, which runs changie.
+      - name: Install changie
+        uses: miniscruff/changie-action@3223cb29b92a0972dedc864ace3da01e04780ae4 # v3.0.1
+        with:
+          version: v1.27.0
 
       - name: Mint the release App's token
         id: app
@@ -130,6 +137,12 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
+
+      # The merge with main must pass `release.py check`, which runs changie.
+      - name: Install changie
+        uses: miniscruff/changie-action@3223cb29b92a0972dedc864ace3da01e04780ae4 # v3.0.1
+        with:
+          version: v1.27.0
 
       - name: Mint the release App's token
         id: app

@@ -422,6 +422,11 @@ class PublishChecks(unittest.TestCase):
             release.check_no_fragments([("Fixed-1.yaml", "Fixed")])
         release.check_no_fragments([])
 
+    def test_4_a_merge_that_fails_the_release_checks_is_refused(self):
+        with self.assertRaisesRegex(Refused, "merged with main, the release fails its checks.*\n- README.md:3: a stale pin"):
+            release.check_merge_result(["README.md:3: a stale pin"])
+        release.check_merge_result([])
+
     def test_4_a_conflict_with_main_is_refused(self):
         with self.assertRaisesRegex(Refused, "conflicts with main; close the pull request, delete the branch"):
             release.check_merges(False)
@@ -431,7 +436,8 @@ class PublishChecks(unittest.TestCase):
         return {"user": {"login": login}, "state": state, "commit_id": commit, "submitted_at": at}
 
     def approval(self, reviews, pulls=None):
-        return release.check_approval([{"number": 7}] if pulls is None else pulls, reviews, self.HEAD, "release/v0.5.0")
+        pulls = [{"number": 7, "head": {"sha": self.HEAD}}] if pulls is None else pulls
+        return release.check_approval(pulls, reviews, self.HEAD, "release/v0.5.0")
 
     def test_5_an_approval_of_the_tip_passes(self):
         self.assertEqual(self.approval([self.review("m", "APPROVED", self.HEAD, "2026-12-01T00:00:00Z")]), 7)
@@ -439,6 +445,11 @@ class PublishChecks(unittest.TestCase):
     def test_5_no_open_pull_request_is_refused(self):
         with self.assertRaisesRegex(Refused, "expected one open pull request from release/v0.5.0 into main, found 0"):
             self.approval([], pulls=[])
+
+    def test_5_a_pull_request_that_moved_on_is_refused(self):
+        with self.assertRaisesRegex(Refused, "#7's head is b+, not the dispatched commit a+; run Publish release again"):
+            self.approval([self.review("m", "APPROVED", self.HEAD, "2026-12-01T00:00:00Z")],
+                          pulls=[{"number": 7, "head": {"sha": "b" * 40}}])
 
     def test_5_no_approval_is_refused(self):
         with self.assertRaisesRegex(Refused, "#7 has no approving review of the tip"):
@@ -497,11 +508,11 @@ class PublishCheckCommand(unittest.TestCase):
         def gh_list(path, key=None):
             if path.endswith("/reviews?per_page=100"):
                 return reviews
-            return [{"number": 7}]
+            return [{"number": 7, "head": {"sha": self.head}}]
         output = self.repo.root / "output"
         args = mock.Mock(repo="o/r", ref="release/v0.5.0", author=self.BOT, github_output=str(output))
         with mock.patch.object(release, "ROOT", self.repo.root), mock.patch.object(release, "gh_list", gh_list), \
-                mock.patch("sys.stdout"):
+                mock.patch.object(release, "merged_problems", self.merged_problems), mock.patch("sys.stdout"):
             release.command_publish_check(args)
         return output.read_text()
 
@@ -512,6 +523,20 @@ class PublishCheckCommand(unittest.TestCase):
     def test_refuses_without_an_approval(self):
         with self.assertRaisesRegex(Refused, "no approving review of the tip"):
             self.run_check([])
+
+    def merged_problems(self, root, tree):
+        self.merged_tree = tree
+        return self.problems
+
+    problems = []
+
+    def test_checks_the_merge_with_main(self):
+        approved = [{"user": {"login": "m"}, "state": "APPROVED", "commit_id": self.head, "submitted_at": "x"}]
+        self.run_check(approved)
+        self.assertEqual(self.merged_tree, self.repo.git("rev-parse", "HEAD^{tree}"))
+        self.problems = ["README.md:3: a stale pin"]
+        with self.assertRaisesRegex(Refused, "merged with main, the release fails its checks"):
+            self.run_check(approved)
 
     def test_refuses_a_conflict_with_main_before_tagging(self):
         self.repo.git("checkout", "--quiet", "--detach", self.main)

@@ -1,0 +1,3 @@
+kind: Changed
+body: Each release is a Git tag with a GitHub Release whose notes are that version's changelog section, published only after its release pull request is approved. Version sections in the changelog no longer repeat the "Released as the Git tag" line.
+time: 2026-12-14T12:00:00.000000+00:00

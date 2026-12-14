@@ -731,6 +731,27 @@ def check_merges(clean):
         )
 
 
+def check_merge_result(problems):
+    """Check 4, continued: the merge into main passes the release checks every pull request runs."""
+    if problems:
+        raise Refused(
+            "merged with main, the release fails its checks; close the pull request, delete the branch and run "
+            "Prepare release again from a newer commit of main:\n" + "\n".join(f"- {problem}" for problem in problems)
+        )
+
+
+def merged_problems(root, tree):
+    """The release checks' problems in `tree`, the merge of the release commit into main."""
+    with tempfile.TemporaryDirectory(prefix="ganzir-merge-") as scratch:
+        copy = Path(scratch) / "merged"
+        run(["git", "worktree", "add", "--quiet", "--detach", str(copy), "HEAD"], cwd=root)
+        try:
+            run(["git", "read-tree", "-u", "--reset", tree], cwd=copy)
+            return version_problems(copy) + ending_problems(copy) + changie_problems(copy)
+        finally:
+            run(["git", "worktree", "remove", "--force", str(copy)], cwd=root)
+
+
 def check_approval(pulls, reviews, head, branch):
     """Check 5: the open pull request from the branch has an approving review of the tip.
 
@@ -747,6 +768,11 @@ def check_approval(pulls, reviews, head, branch):
         if review.get("state") in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):
             latest[(review.get("user") or {}).get("login")] = review
     number = pulls[0]["number"]
+    if (pulls[0].get("head") or {}).get("sha") != head:
+        raise Refused(
+            f"#{number}'s head is {(pulls[0].get('head') or {}).get('sha')}, not the dispatched commit {head}; "
+            "run Publish release again on the branch"
+        )
     blocking = [login for login, review in latest.items() if review["state"] == "CHANGES_REQUESTED"]
     if blocking:
         raise Refused(f"#{number} has changes requested by {', '.join(blocking)}; resolve them and get an approval of the tip")
@@ -786,10 +812,11 @@ def command_publish_check(args):
     tag = f"v{show(version)}"
     action = check_tag(tag, tag_commit(ROOT, tag), head)
     check_no_fragments(fragments(ROOT))
-    merge = subprocess.run(["git", "merge-tree", "--write-tree", "--quiet", MAIN, head], cwd=ROOT, capture_output=True, text=True)
+    merge = subprocess.run(["git", "merge-tree", "--write-tree", MAIN, head], cwd=ROOT, capture_output=True, text=True)
     if merge.returncode not in (0, 1):
         raise Refused(f"`git merge-tree` failed: {merge.stderr.strip()}; install Git 2.38 or newer")
     check_merges(merge.returncode == 0)
+    check_merge_result(merged_problems(ROOT, merge.stdout.split()[0]))
     owner = args.repo.split("/")[0]
     pulls = gh_list(f"repos/{args.repo}/pulls?state=open&base=main&head={owner}:{args.ref}&per_page=100")
     reviews = gh_list(f"repos/{args.repo}/pulls/{pulls[0]['number']}/reviews?per_page=100") if len(pulls) == 1 else []
