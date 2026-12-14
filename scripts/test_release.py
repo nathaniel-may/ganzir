@@ -538,6 +538,12 @@ class PublishCheckCommand(unittest.TestCase):
         with self.assertRaisesRegex(Refused, "merged with main, the release fails its checks"):
             self.run_check(approved)
 
+    def test_after_tagging_a_failed_merge_check_says_to_merge_by_hand(self):
+        self.repo.git("tag", "-a", "v0.5.0", "-m", "v0.5.0")
+        self.problems = ["README.md:3: a stale pin"]
+        with self.assertRaisesRegex(Refused, "already tagged on this commit.*\n- README.md:3.*\nInstead, merge the pull request by hand"):
+            self.run_check([])
+
     def test_refuses_a_conflict_with_main_before_tagging(self):
         self.repo.git("checkout", "--quiet", "--detach", self.main)
         (self.repo.root / "Cargo.toml").write_text('[workspace.package]\nversion = "0.4.1"\n')

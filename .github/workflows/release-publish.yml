@@ -79,10 +79,9 @@ jobs:
       - name: Checks 1-5
         env:
           GH_TOKEN: ${{ github.token }}
-          APP_TOKEN: ${{ steps.app.outputs.token }}
           APP_SLUG: ${{ steps.app.outputs.app-slug }}
         run: |
-          user_id=$(GH_TOKEN="$APP_TOKEN" gh api "/users/${APP_SLUG}[bot]" --jq .id)
+          user_id=$(gh api "/users/${APP_SLUG}[bot]" --jq .id)
           git show origin/main:scripts/release.py > "$RUNNER_TEMP/release.py"
           python3 -I "$RUNNER_TEMP/release.py" --root "$GITHUB_WORKSPACE" publish-check \
             --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" \
@@ -157,10 +156,9 @@ jobs:
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
-          APP_TOKEN: ${{ steps.app.outputs.token }}
           APP_SLUG: ${{ steps.app.outputs.app-slug }}
         run: |
-          user_id=$(GH_TOKEN="$APP_TOKEN" gh api "/users/${APP_SLUG}[bot]" --jq .id)
+          user_id=$(gh api "/users/${APP_SLUG}[bot]" --jq .id)
           echo "identity=${APP_SLUG}[bot] <${user_id}+${APP_SLUG}[bot]@users.noreply.github.com>" >> "$GITHUB_OUTPUT"
           git show origin/main:scripts/release.py > "$RUNNER_TEMP/release.py"
           python3 -I "$RUNNER_TEMP/release.py" --root "$GITHUB_WORKSPACE" publish-check \

@@ -815,8 +815,17 @@ def command_publish_check(args):
     merge = subprocess.run(["git", "merge-tree", "--write-tree", MAIN, head], cwd=ROOT, capture_output=True, text=True)
     if merge.returncode not in (0, 1):
         raise Refused(f"`git merge-tree` failed: {merge.stderr.strip()}; install Git 2.38 or newer")
-    check_merges(merge.returncode == 0)
-    check_merge_result(merged_problems(ROOT, merge.stdout.split()[0]))
+    try:
+        check_merges(merge.returncode == 0)
+        check_merge_result(merged_problems(ROOT, merge.stdout.split()[0]))
+    except Refused as error:
+        if action == "release":
+            raise Refused(
+                f"{tag} is already tagged on this commit, so preparing again would not help: {error}\n"
+                "Instead, merge the pull request by hand with the merge method, fixing the merge in its merge commit, "
+                "then delete the branch"
+            ) from None
+        raise
     owner = args.repo.split("/")[0]
     pulls = gh_list(f"repos/{args.repo}/pulls?state=open&base=main&head={owner}:{args.ref}&per_page=100")
     reviews = gh_list(f"repos/{args.repo}/pulls/{pulls[0]['number']}/reviews?per_page=100") if len(pulls) == 1 else []
