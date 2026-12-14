@@ -205,12 +205,14 @@ jobs:
           # A draft someone staged is published with the approved notes.
           if draft=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null); then
             if [ "$draft" = true ]; then
-              gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --verify-tag --title "$TAG" --notes-file ".changes/$TAG.md"
+              gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --verify-tag --title "$TAG" --notes-file ".changes/$TAG.md" \
+              || { echo "::error::Publishing the $TAG Release failed. Run Publish release again; it skips the tag."; exit 1; }
             else
               echo "The $TAG Release already exists."
             fi
           else
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --notes-file ".changes/$TAG.md"
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --notes-file ".changes/$TAG.md" \
+              || { echo "::error::Publishing the $TAG Release failed. Run Publish release again; it skips the tag."; exit 1; }
           fi
           if [ "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" != false ]; then
             echo "::error::The $TAG Release is not published. Publish it with .changes/$TAG.md as its notes, then run Publish release again."

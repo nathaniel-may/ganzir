@@ -185,6 +185,21 @@ class Agreement(unittest.TestCase):
             "crates/b/Cargo.toml: b has version 0.4.1, not 0.4.0; use `version.workspace = true`",
             "Cargo.lock: b is 0.4.1, not 0.4.0; run `cargo update --workspace`",
         ])
+        # Inherited from `[workspace.dependencies]`, the path dependency is a member too.
+        self.write("Cargo.toml", '[workspace]\nmembers = ["crates/a"]\n\n[workspace.package]\nversion = "0.4.0"\n\n'
+                                 '[workspace.dependencies]\nb = { path = "crates/b", version = "0.4.0" }\n')
+        self.write("crates/a/Cargo.toml", '[package]\nname = "a"\nversion.workspace = true\n\n'
+                                          '[dependencies]\nb.workspace = true\n')
+        self.assertEqual(release.workspace_problems(self.root, (0, 4, 0)), [
+            "crates/b/Cargo.toml: b has version 0.4.1, not 0.4.0; use `version.workspace = true`",
+            "Cargo.lock: b is 0.4.1, not 0.4.0; run `cargo update --workspace`",
+        ])
+        # A listed member under an excluded path is still a member.
+        self.write("Cargo.toml", '[workspace]\nmembers = ["crates/a", "crates/b"]\nexclude = ["crates"]\n\n'
+                                 '[workspace.package]\nversion = "0.4.0"\n')
+        self.assertEqual(len(release.workspace_problems(self.root, (0, 4, 0))), 2)
+        self.write("crates/a/Cargo.toml", '[package]\nname = "a"\nversion.workspace = true\n\n'
+                                          '[dev-dependencies]\nb = { path = "../b" }\n')
         # Excluded, it is not a member.
         self.write("Cargo.toml", '[workspace]\nmembers = ["crates/a"]\nexclude = ["crates/b"]\n\n'
                                  '[workspace.package]\nversion = "0.4.0"\n')

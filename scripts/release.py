@@ -349,26 +349,38 @@ def workspace_members(root, workspace):
 
     That is the listed members (globs expanded) plus every path dependency of a
     member that lies under the workspace root and isn't excluded, which Cargo
-    makes a member too.
+    makes a member too. A `foo.workspace = true` dependency takes its path from
+    `[workspace.dependencies]`, relative to the root.
     """
     root = root.resolve()
-    excluded = {(root / path).resolve() for path in workspace.get("exclude", [])}
-    queue = [Path(path) for pattern in workspace.get("members", []) for path in sorted(glob.glob(pattern, root_dir=root))]
+    excluded = [(root / path).resolve() for path in workspace.get("exclude", [])]
+    inherited = {name: (root / spec["path"]).resolve()
+                 for name, spec in workspace.get("dependencies", {}).items() if isinstance(spec, dict) and "path" in spec}
+    # (directory, listed): a listed member counts even under an excluded path, as in Cargo.
+    queue = [(root / path, True) for pattern in workspace.get("members", [])
+             for path in sorted(glob.glob(pattern, root_dir=root))]
     members = []
     while queue:
-        directory = (root / queue.pop(0)).resolve()
-        if directory in excluded or any(directory.is_relative_to(path) for path in excluded):
+        directory, listed = queue.pop(0)
+        directory = directory.resolve()
+        if not listed and any(directory == path or directory.is_relative_to(path) for path in excluded):
             continue
         relative = directory.relative_to(root)
         if relative in members or not (directory / "Cargo.toml").is_file():
             continue
         members.append(relative)
         for table in dependency_tables(tomllib.loads((directory / "Cargo.toml").read_text())):
-            for spec in table.values():
-                if isinstance(spec, dict) and "path" in spec:
+            for name, spec in table.items():
+                if not isinstance(spec, dict):
+                    continue
+                if "path" in spec:
                     target = (directory / spec["path"]).resolve()
-                    if target.is_relative_to(root):
-                        queue.append(target.relative_to(root))
+                elif spec.get("workspace") is True and name in inherited:
+                    target = inherited[name]
+                else:
+                    continue
+                if target.is_relative_to(root):
+                    queue.append((target, False))
     return members
 
 
