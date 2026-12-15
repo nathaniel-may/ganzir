@@ -13,7 +13,8 @@ use core::num::NonZeroU32;
 
 use ganzir::{
     Adapter, App, AppBuilder, ChoicePoint, DriverSettings, Envelope, ExitReason, HoldKey, Logic,
-    LogicDefinition, Out, Pick, Plugins, Route, Scheduler, Started, Starting, Stopping, Wiring,
+    LogicDefinition, Out, Pick, Plugins, Route, Scheduler, ShutdownRequested, Started, Starting,
+    Stopping, Wiring,
 };
 use ganzir_ecosystem_sim::{Sim, SimCx, VirtualDuration, VirtualTime};
 use ganzir_run::DriverDefaults;
@@ -234,6 +235,52 @@ impl Adapter for PollSoon {
     }
 }
 
+/// How a [`Restless`] plugin keeps the queue busy.
+#[derive(Debug, Clone, Copy)]
+enum Busy {
+    /// Sends itself a Flood on every Flood, from Started on.
+    Facts,
+    /// The same, but from Starting on, so setup never finishes by itself.
+    FactsFromStarting,
+    /// Its adapter reports a Noise due now for every Noise, from Started on.
+    Outcomes,
+}
+/// Always has one more Message coming at the same instant, until it hears
+/// `ShutdownRequested`.
+struct Restless {
+    busy: Busy,
+    resting: bool,
+}
+impl LogicDefinition for Restless {
+    type Command = ();
+    type Outcome = Noise;
+    fn name() -> alloc::borrow::Cow<'static, str> {
+        "restless".into()
+    }
+}
+impl Restless {
+    fn again(&mut self, out: &mut Out<Msg, Self>) {
+        match self.busy {
+            _ if self.resting => {}
+            Busy::Facts | Busy::FactsFromStarting => out.send(Flood { from: 0 }),
+            Busy::Outcomes => out.command(()),
+        }
+    }
+}
+impl Logic<Msg> for Restless {
+    fn wire(w: &mut Wiring<Self, Msg>) {
+        w.on(|r: &mut Self, _: &Starting, out: &mut Out<Msg, Self>| {
+            if matches!(r.busy, Busy::FactsFromStarting) {
+                r.again(out);
+            }
+        })
+        .on(|r: &mut Self, _: &Started, out: &mut Out<Msg, Self>| r.again(out))
+        .on(|r: &mut Self, _: &Flood, out: &mut Out<Msg, Self>| r.again(out))
+        .on(|r: &mut Self, _: &Noise, out: &mut Out<Msg, Self>| r.again(out))
+        .on(|r: &mut Self, _: &ShutdownRequested, _: &mut Out<Msg, Self>| r.resting = true);
+    }
+}
+
 /// Once Running, asks its adapter for ticks; on each it says two numbered
 /// Messages.
 struct Chatter {
@@ -425,6 +472,114 @@ fn startup_chooses_the_earliest_event_and_breaks_ties() {
             assert_eq!(out.now, VirtualTime(setup_at));
             assert!(rec.delivered().any(|e| matches!(e.msg, Msg::SetupDone(_))));
         }
+    }
+}
+
+#[test]
+fn a_due_shutdown_arrives_while_a_plugin_stays_busy() {
+    for busy in [Busy::Facts, Busy::FactsFromStarting, Busy::Outcomes] {
+        // Due when the run starts, and before it starts.
+        for start in [0, 5] {
+            for seed in 0..8 {
+                let cfg = SimConfig {
+                    start: VirtualTime(start),
+                    shutdown_at: Some(VirtualTime(0)),
+                    max_steps: 100,
+                    seed,
+                    ..SimConfig::default()
+                };
+                let app = || {
+                    App::<Sim, Msg>::builder().add_plugin((
+                        Restless {
+                            busy,
+                            resting: false,
+                        },
+                        Burst(1),
+                    ))
+                };
+                let (out, rec) = record(app(), cfg);
+                let case = format!("{busy:?} from {start}, seed {seed}: {out}");
+                assert_eq!(out.exit, SimExit::Exited(ExitReason::Clean), "{case}");
+                assert_eq!(out.now, VirtualTime(start), "{case}");
+                let lifecycle: Vec<_> = rec
+                    .delivered()
+                    .filter_map(|e| match e.msg {
+                        Msg::Starting(_) => Some("Starting"),
+                        Msg::Started(_) => Some("Started"),
+                        Msg::ShutdownRequested(_) => Some("ShutdownRequested"),
+                        Msg::Stopping(_) => Some("Stopping"),
+                        _ => None,
+                    })
+                    .collect();
+                // Busy from Starting, setup only finishes once the plugin
+                // hears the request, so the instance never runs.
+                let expected: &[_] = match busy {
+                    Busy::FactsFromStarting => &["Starting", "ShutdownRequested", "Stopping"],
+                    Busy::Facts | Busy::Outcomes => {
+                        &["Starting", "Started", "ShutdownRequested", "Stopping"]
+                    }
+                };
+                assert_eq!(lifecycle, expected, "{case}");
+
+                let mut again = Recorder::new();
+                let replayed = run_replay(
+                    app().build().expect("preflight"),
+                    &mut Replay::from(&only_run(&rec)),
+                    &(),
+                    &mut again,
+                );
+                assert_eq!(replayed, out, "{case}");
+                assert_eq!(again.records, rec.records, "{case}");
+            }
+        }
+    }
+}
+
+#[test]
+fn every_outcome_due_with_the_shutdown_goes_before_it() {
+    // All due at 5. The uneven counts matter: one chatter runs out of ticks
+    // and starts talking while the other's are still waiting.
+    let ticks = |count| Ticks {
+        offset: 5,
+        every: 0,
+        count,
+    };
+    for seed in 0..32 {
+        let cfg = SimConfig {
+            shutdown_at: Some(VirtualTime(5)),
+            seed,
+            ..SimConfig::default()
+        };
+        let app = || {
+            App::<Sim, Msg>::builder()
+                .add_plugin((Chatter { me: 0, said: 0 }, ticks(5)))
+                .add_plugin_as("chatter-1", (Chatter { me: 1, said: 0 }, ticks(1)))
+        };
+        let (out, rec) = record(app(), cfg);
+        assert_eq!(out.exit, SimExit::Exited(ExitReason::Clean), "{out}");
+        let delivered: Vec<_> = rec.delivered().collect();
+        let request = delivered
+            .iter()
+            .position(|e| matches!(e.msg, Msg::ShutdownRequested(_)))
+            .expect("requested");
+        let (before, after) = delivered.split_at(request);
+        let ticks = before.iter().filter(|e| matches!(e.msg, Msg::Tick(_)));
+        assert_eq!(ticks.count(), 6, "seed {seed}");
+        // The chatters were still talking, so this was not the idle path.
+        assert!(
+            after.iter().any(|e| matches!(e.msg, Msg::Said(_))),
+            "seed {seed}"
+        );
+
+        let mut again = Recorder::new();
+        let replayed = run_replay(
+            app().build().expect("preflight"),
+            &mut Replay::from(&only_run(&rec)),
+            &(),
+            &mut again,
+        );
+        assert_eq!(replayed, out, "seed {seed}");
+        assert_eq!(again.records, rec.records, "seed {seed}");
     }
 }
 
