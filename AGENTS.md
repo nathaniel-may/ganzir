@@ -12,28 +12,34 @@ Before a design decision or a docs change, read and use the [design basis](docs/
 
 ## README versions
 
-Dependency snippets pin the latest release tag. In-repo examples, including the Quickstart's clone, track the default branch. `.changie.yaml`'s `replacements` list every place that names the release version: the workspace and path dependency versions in `Cargo.toml` and each `tag = "v…"` pin. A release moves them all. A new pin needs a new entry there, or `scripts/release.py check` fails.
+Dependency snippets pin the release the workspace version names. In-repo examples, including the Quickstart's clone, track the default branch. `.changie.yaml`'s `replacements` move the workspace version, the path dependency versions and every pin at a release. A new pin needs an entry there.
 
 ## Changelog
 
 Add a Changie fragment for each pull request unless it touches only `docs/design-basis/`. Write for someone upgrading Ganzir. Run `changie new` or create a uniquely named `.yaml` file under `.changes/unreleased/` with `kind` (a label from `.changie.yaml`), `body` (the entry text), and `time` (an RFC 3339 timestamp). End the file with one newline. Don't edit `CHANGELOG.md` or the `.changes/v*.md` files by hand outside a release pull request.
 
-A release is two buttons with a review between them. Nothing runs a release step on a push to `main`.
+### Releasing
 
-1. **Prepare release** (`.github/workflows/release-prepare.yml`), run on `main` with `sha` (a full SHA of a commit on `main`), `version` and `dry_run`. It refuses unless the version is above the newest `v*` tag, its tag doesn't exist, no `release/*` branch exists (one release at a time), `.changes/unreleased/` at that commit has fragments, and the commit has `release-publish.yml` and the Version job. It creates `release/v<version>` at the commit with one commit, made with the release App's identity: `changie batch`, the `Upgrade` section renamed to `Upgrade from v<previous>` with numbered steps, `changie merge`, every version and pin, and `Cargo.lock`. Then it opens a pull request into `main` whose body is the version's changelog section. When the fragments suggest a higher bump than the typed version, the body's first line says so and names them; that never refuses. `dry_run` prints the version, the note, the section and the diff and opens nothing. `python3 -I scripts/release.py prepare --sha <sha> --version <version> --dry-run` does the same locally. Both workflows run `main`'s copy of `scripts/release.py` (`--root` points it at the checkout).
-2. **Review and approval** of the release pull request. Its Version check fails until Publish release tags it.
-3. **Publish release** (`release-publish.yml`), run on the `release/v<version>` branch. It stops at the first failed check, saying what to do: the branch name matches `Cargo.toml`'s version, the branch is one commit by the release App on a commit of `main`, the tag doesn't exist, no fragments are left and, unless the tip is already tagged (a re-run), the newest `v*` tag is on `main` (the previous release has merged; otherwise finish it first by running its Publish again or following its recovery), the branch merges into `main` without a conflict into a tree that passes `release.py check`, the open pull request's head is the tip and has an approval of it, its CI run at the tip has a finished Version job and is young enough to re-run (under 29 days), and the release rehearsal (Semver against the previous tag among it) passes. Checks 1–5 run `main`'s copy of `scripts/release.py`, so the release commit can't change them; the workflow file itself runs as the branch has it, which the repository settings below protect. It then creates the annotated tag, publishes the GitHub Release with `.changes/v<version>.md` as its notes, re-runs that pull request's Version check and waits for it, checks the merge with the newest `main` once more, and at once merges the pull request with the merge method using the App's token and deletes the branch. A re-run is safe: a tag already on the tip skips the tag and creates only a missing Release (or publishes a draft one with the approved notes), and a tag anywhere else refuses.
+1. **Prepare** on a clean branch at the tip of `main`. This needs [changie](https://changie.dev) 1.27.0 and no release credentials.
 
-If the merge fails after tagging, Publish prints the one recovery. It keeps the tagged commit and writes nothing to `release/*`:
+   ```sh
+   git fetch origin main --tags && git switch -c release-0.5.0 origin/main
+   python3 -I scripts/release.py prepare 0.5.0
+   ```
 
-1. Create a branch from `main`: `git fetch origin main --tags && git switch -c merge-v<version> origin/main`.
-2. Merge the release into it: `git merge v<version>`. Resolve any conflicts, keeping version `<version>` everywhere `release.py check` looks, and commit.
-3. Push `merge-v<version>`, open a pull request into `main`, and merge it with the merge method once its checks pass. Its Version check passes, since its workspace version is the newest tag's.
-4. Close the release pull request and delete `release/v<version>` by hand.
+   It edits the working tree and commits nothing. Each refusal says what to do. Review the diff and `.changes/v0.5.0.md`.
+2. **Review.** Commit, push and open an ordinary pull request. Merge it by any method once its checks pass. If `main` moved, update the branch first so the checks run on what will merge. If that brings in a fragment, Semver fails: prepare again from the new tip.
+3. **Publish.** Once CI passes on the merge commit, run the **Publish release** workflow on `main` with the pull request's number. It selects that commit, rehearses a consumer against it, tags it and creates the GitHub Release.
 
-For the maintainer: add `Version` to `main`'s ruleset as a required check; give the release App Contents and Pull requests (read and write); merge release pull requests with the merge method, never squash or rebase; let the `release` environment deploy only from `main` and `release/*`; and add a ruleset that lets only the release App create or update `release/*` branches (leave deletion to maintainers, who delete a stale release branch by hand), since Publish runs its workflow file as the branch has it. A release needs no repository secret; the release App's credentials are the `release` environment's secrets (`RELEASE_APP_ID`, `RELEASE_APP_PRIVATE_KEY`). Publish's rehearsal runs without secrets and with `--skip-private-names`. The private-name scan is an optional local step: run `scripts/rehearse-release.py` by hand with `--private-pattern` or `GANZIR_PRIVATE_PATTERNS` (one regular expression per line), which the script removes from its environment before running anything, or pass `--skip-private-names` to skip it (a Git release only; `--crates-io` always scans).
+Between the merge and the publication, `main`'s version and dependency snippets name a tag that doesn't exist yet. Ordinary pull requests can keep merging. Publish before preparing the next release.
 
-Every pull request runs `scripts/release.py check`: all versions agree with the newest version in `CHANGELOG.md` (every published member uses `version.workspace = true`; unpublished members, such as the examples, keep their own), the fragments batch, `CHANGELOG.md` is what `changie merge` writes, and every file under `.changes/` ends with one newline. The Semver job compares each pull request with the newest `v*` tag, with `--release-type` from the unreleased fragments' highest `auto` level (`patch` with none); a release pull request has no fragments left, so its version's bump gives the type. The Version job (`release.py version-check`) passes only when the workspace version equals the newest `v*` tag's, or the pull request's head is exactly the commit tagged `v<workspace version>`.
+If publication fails, do what the message says and run it again with the same number. It creates only what is missing. It stops on a draft Release, or on a tag that points at another commit. Never move or delete a release tag. If the merged release can't be published, revert its pull request and prepare again.
+
+Repository settings: `main` requires the Quality gate, Verus, MSRV, Public API and Semver checks, and any rule on `v*` tags must let GitHub Actions create them. A release needs no secret, App or environment. To scan a candidate for private names, run `scripts/rehearse-release.py` locally with `--private-pattern` or `GANZIR_PRIVATE_PATTERNS` (one regular expression per line).
+
+### What CI enforces
+
+`scripts/release.py check` finds versions, pins, notes or a changelog that disagree. The Semver job compares each change with the previous release. A pull request that raises the version is checked against its own bump, and any other against the bump its unreleased fragments ask for (`changie next auto`). So compatibility is enforced per release: CI misses a breaking change without a fragment when an earlier unreleased fragment already asks for as large a bump, or while a release with as large a bump awaits publication. Write the fragment, and look for a missing one in review.
 
 ## Rust
 
@@ -56,8 +62,8 @@ To refresh the snapshots, install the Public API job's pinned nightly and `cargo
 Run before opening a PR, from the repository root:
 
 - `python3 -I scripts/check-design-basis.py`
-- `python3 -I -m unittest discover -s scripts -p 'test_*.py'` (the release script's unit tests)
-- `python3 -I scripts/release.py check` (versions agree and the changelog is generated; needs [changie](https://changie.dev) 1.27.0)
+- `python3 -I -m unittest discover -s scripts -p 'test_*.py'` (the release scripts' tests; needs [changie](https://changie.dev) 1.27.0)
+- `python3 -I scripts/release.py check` (versions, pins and the changelog agree)
 - `cargo fmt --all --check`
 - `cargo clippy --workspace --all-targets -- -D warnings`
 - `cargo test --workspace`

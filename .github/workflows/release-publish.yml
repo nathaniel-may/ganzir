@@ -1,277 +1,81 @@
-# Publish release: the second of the two release buttons, run by hand on an
-# approved release pull request's `release/v<version>` branch. It stops at the
-# first check that fails, saying what to do:
+# Publishes a merged release pull request: an annotated tag on its merge
+# commit and a GitHub Release with that commit's notes. Only this button
+# publishes; a push or a merge never does. AGENTS.md has the whole process.
 #
-# 1. the branch name matches the version in Cargo.toml at the tip;
-# 2. the branch is exactly one commit by the release App, on a commit of main;
-# 3. the tag doesn't exist;
-# 4. no unreleased fragments are left at the tip, and, unless the tip is already
-#    tagged (a re-run), it merges into main without a conflict into a tree that
-#    passes `release.py check`;
-# 5. the open pull request from the branch has the tip as its head and an
-#    approving review of it;
-# 6. the release rehearsal, with Semver against the previous tag, passes at the tip.
-#
-# Checks 1-5 also find the pull request's CI run and refuse unless its Version
-# job can be re-run. Then it creates the annotated tag, publishes the GitHub
-# Release, re-runs the pull request's Version check and waits for it, checks
-# the merge with the newest main once more, and at once merges the pull request
-# with the merge method and deletes the branch. Safe to re-run: a tag already
-# on this tip skips the tag and creates only a missing Release; a tag anywhere
-# else refuses. If the merge fails after tagging, the error gives the recovery
-# (also in AGENTS.md): merge the tag into a new branch from main by pull request.
-#
-# A dispatch runs this file as the release branch has it, so the branch's
-# writers decide what runs with the release environment's secrets. Checks 1-5
-# run main's copy of scripts/release.py, which keeps the release commit itself
-# from changing them, but only the repository settings keep a branch from
-# replacing this file: the release environment allows only main and release/*,
-# and a ruleset lets only the release App create or update release/* branches.
+# Safe to run again: it creates whichever of the tag and the Release is
+# missing, and never moves a tag or changes a Release.
 name: Publish release
 
 on:
   workflow_dispatch:
+    inputs:
+      pull_request:
+        description: Number of the merged release pull request
+        required: true
+        type: number
 
 permissions:
   contents: read
 
+# One publication at a time.
 concurrency:
   group: release
-  cancel-in-progress: false
-
-env:
-  CARGO_TERM_COLOR: always
 
 jobs:
-  check:
-    name: Check release
+  # Resolves the merge commit once; the later jobs use that commit even when
+  # main moves on. Runs main's script and none of the candidate's code.
+  select:
+    name: Select the release
     runs-on: ubuntu-latest
-    environment: release
-    # GITHUB_TOKEN reads the pull request and its CI run.
     permissions:
       contents: read
       pull-requests: read
       actions: read
+    outputs:
+      sha: ${{ steps.select.outputs.sha }}
     steps:
-      - name: Refuse unless on a release branch
+      - name: Refuse unless on main
+        if: ${{ github.ref != 'refs/heads/main' }}
         run: |
-          case "$GITHUB_REF" in
-            refs/heads/release/*) ;;
-            *)
-              echo "::error::Publish release runs only on a release/* branch, not $GITHUB_REF. Run it on the release pull request's branch."
-              exit 1
-              ;;
-          esac
-
-      # The dispatched tip, not whatever the branch holds later.
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-
-      # The merge with main must pass `release.py check`, which runs changie.
-      - name: Install changie
-        uses: miniscruff/changie-action@3223cb29b92a0972dedc864ace3da01e04780ae4 # v3.0.1
-        with:
-          version: v1.27.0
-
-      - name: Mint the release App's token
-        id: app
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          app-id: ${{ secrets.RELEASE_APP_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-
-      - name: Checks 1-5
-        env:
-          GH_TOKEN: ${{ github.token }}
-          APP_SLUG: ${{ steps.app.outputs.app-slug }}
-        run: |
-          user_id=$(gh api "/users/${APP_SLUG}[bot]" --jq .id)
-          git show origin/main:scripts/release.py > "$RUNNER_TEMP/release.py"
-          python3 -I "$RUNNER_TEMP/release.py" --root "$GITHUB_WORKSPACE" publish-check \
-            --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" \
-            --author "${APP_SLUG}[bot] <${user_id}+${APP_SLUG}[bot]@users.noreply.github.com>"
-
-  # Check 6 runs the tip's own code, so this job gets no secrets.
-  rehearse:
-    name: Release rehearsal
-    needs: check
-    runs-on: ubuntu-latest
-    timeout-minutes: 240
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Install the pinned toolchain
-        run: |
-          rustup toolchain install
-          rustc --version
-
-      - name: Install changie
-        uses: miniscruff/changie-action@3223cb29b92a0972dedc864ace3da01e04780ae4 # v3.0.1
-        with:
-          version: v1.27.0
-
-      - name: Install cargo-semver-checks
-        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
-        with:
-          tool: cargo-semver-checks@0.52.0
-          fallback: none
-
-      # The rehearsal runs every ci.yml command, Semver against the previous
-      # tag among them. The private-name scan is an optional local step.
-      - run: python3 -I scripts/rehearse-release.py --skip-private-names
-
-  publish:
-    name: Publish release
-    needs: rehearse
-    runs-on: ubuntu-latest
-    environment: release
-    # GITHUB_TOKEN reads the pull request and re-runs its Version check.
-    permissions:
-      contents: read
-      pull-requests: read
-      actions: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-
-      # The merge with main must pass `release.py check`, which runs changie.
-      - name: Install changie
-        uses: miniscruff/changie-action@3223cb29b92a0972dedc864ace3da01e04780ae4 # v3.0.1
-        with:
-          version: v1.27.0
-
-      - name: Mint the release App's token
-        id: app
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          app-id: ${{ secrets.RELEASE_APP_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-
-      # Checks 1-5 again: the rehearsal takes hours, and the approval, the
-      # tag or the pull request may have changed meanwhile.
-      - name: Checks 1-5 again
-        id: check
-        env:
-          GH_TOKEN: ${{ github.token }}
-          APP_SLUG: ${{ steps.app.outputs.app-slug }}
-        run: |
-          user_id=$(gh api "/users/${APP_SLUG}[bot]" --jq .id)
-          echo "identity=${APP_SLUG}[bot] <${user_id}+${APP_SLUG}[bot]@users.noreply.github.com>" >> "$GITHUB_OUTPUT"
-          git show origin/main:scripts/release.py > "$RUNNER_TEMP/release.py"
-          python3 -I "$RUNNER_TEMP/release.py" --root "$GITHUB_WORKSPACE" publish-check \
-            --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" \
-            --author "${APP_SLUG}[bot] <${user_id}+${APP_SLUG}[bot]@users.noreply.github.com>" \
-            --github-output "$GITHUB_OUTPUT"
-
-      - name: Create and push the annotated tag
-        if: ${{ steps.check.outputs.tag_action == 'tag' }}
-        env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
-          TAG: ${{ steps.check.outputs.tag }}
-          APP_SLUG: ${{ steps.app.outputs.app-slug }}
-        run: |
-          user_id=$(gh api "/users/${APP_SLUG}[bot]" --jq .id)
-          git -c user.name="${APP_SLUG}[bot]" -c user.email="${user_id}+${APP_SLUG}[bot]@users.noreply.github.com" \
-            tag -a "$TAG" -m "Ganzir $TAG" "$GITHUB_SHA"
-          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "refs/tags/$TAG"
-
-      # Checked on GitHub: the tag must point at the tip the checks passed on.
-      - name: Publish the GitHub Release
-        id: release
-        env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
-          TAG: ${{ steps.check.outputs.tag }}
-        run: |
-          object=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object.type + " " + .object.sha')
-          if [ "${object% *}" = tag ]; then
-            target=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/${object#* }" --jq '.object.sha')
-          else
-            target=${object#* }
-          fi
-          if [ "$target" != "$GITHUB_SHA" ]; then
-            echo "::error::$TAG points at $target, not $GITHUB_SHA. Find out who moved it before releasing anything."
-            exit 1
-          fi
-          # A draft someone staged is published with the approved notes.
-          if draft=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null); then
-            if [ "$draft" = true ]; then
-              gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --verify-tag --title "$TAG" --notes-file ".changes/$TAG.md" \
-              || { echo "::error::Publishing the $TAG Release failed. Run Publish release again; it skips the tag."; exit 1; }
-            else
-              echo "The $TAG Release already exists."
-            fi
-          else
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --notes-file ".changes/$TAG.md" \
-              || { echo "::error::Publishing the $TAG Release failed. Run Publish release again; it skips the tag."; exit 1; }
-          fi
-          if [ "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" != false ]; then
-            echo "::error::The $TAG Release is not published. Publish it with .changes/$TAG.md as its notes, then run Publish release again."
-            exit 1
-          fi
-
-      # The pull request's Version check failed before the tag existed; with
-      # its head tagged, the re-run passes.
-      - name: Re-run the Version check
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PULL: ${{ steps.check.outputs.pull }}
-        run: >-
-          python3 -I "$RUNNER_TEMP/release.py" --root "$GITHUB_WORKSPACE" rerun-version-check
-          --repo "$GITHUB_REPOSITORY" --sha "$GITHUB_SHA" --pull "$PULL"
-
-      # Minted again: the wait above can outlast an hour-long token. Minted
-      # before the last merge check, so nothing waits between it and the merge.
-      - name: Mint the release App's token for the merge
-        id: merge-app
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          app-id: ${{ secrets.RELEASE_APP_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-
-      # main may have moved during the rehearsal and the wait: check the merge
-      # with its newest commit, then merge at once.
-      - name: Check the merge with main
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.check.outputs.tag }}
-        run: |
-          git fetch --quiet "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "+refs/heads/main:refs/remotes/origin/main"
-          python3 -I "$RUNNER_TEMP/release.py" --root "$GITHUB_WORKSPACE" merge-check --sha "$GITHUB_SHA" --tag "$TAG" --ref "$GITHUB_REF_NAME"
-
-      - name: Merge the release pull request
-        id: merge
-        env:
-          GH_TOKEN: ${{ steps.merge-app.outputs.token }}
-          PULL: ${{ steps.check.outputs.pull }}
-        run: gh api --method PUT "repos/$GITHUB_REPOSITORY/pulls/$PULL/merge" -f merge_method=merge -f sha="$GITHUB_SHA"
-
-      - name: Delete the release branch
-        env:
-          GH_TOKEN: ${{ steps.merge-app.outputs.token }}
-        run: |
-          if ! gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$GITHUB_REF_NAME"; then
-            echo "::error::The release is published and merged, but $GITHUB_REF_NAME was not deleted. Delete it by hand."
-            exit 1
-          fi
-
-      # Only for a failed merge: the merge check prints the recovery itself,
-      # and the steps before it say what to do when they fail.
-      - name: Give the recovery
-        if: ${{ failure() && steps.merge.outcome == 'failure' }}
-        env:
-          TAG: ${{ steps.check.outputs.tag }}
-          PULL: ${{ steps.check.outputs.pull }}
-        run: |
-          echo "::error::$TAG is tagged and released, but pull request #$PULL did not merge."
-          python3 -I "$RUNNER_TEMP/release.py" recovery --tag "$TAG" --ref "$GITHUB_REF_NAME"
+          echo "::error::Run Publish release on main, not $GITHUB_REF."
           exit 1
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL: ${{ inputs.pull_request }}
+        run: python3 -I scripts/release.py select --pull "$PULL"
+
+  # Runs the candidate's code, so it gets a read-only token and keeps none on
+  # disk. CI's run on the same commit, which `select` found, covers the rest.
+  rehearse:
+    name: Consumer rehearsal
+    needs: select
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.select.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: python3 -I scripts/release.py check
+      - run: python3 -I scripts/rehearse-release.py
+
+  # The only job that can write. Runs main's script, not the candidate's.
+  publish:
+    name: Publish
+    needs: [select, rehearse]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.select.outputs.sha }}
+        run: python3 -I scripts/release.py publish --sha "$SHA"

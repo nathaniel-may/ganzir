@@ -237,14 +237,9 @@ Pass secret _references_ in config and Messages. Resolve each reference inside t
 
 **MSRV.** The minimum supported Rust version (MSRV) is the `rust-version` in the root `Cargo.toml`, now 1.89. CI's MSRV job checks the published crates on it. Raising the MSRV is a breaking change and bumps the version as above. `rust-toolchain.toml` pins the newer toolchain that development, CI and Verus use, and bumping it does not change the MSRV.
 
-**Release checks.** `cargo-semver-checks` gates releases: CI's Semver job checks every pull request against the newest release tag, and a breaking change passes only with a Breaking changes changelog entry. CI's Version job passes only when the workspace version is already released, so only a release pull request, once tagged, can change it.
+**Release checks.** `cargo-semver-checks` gates releases. CI's Semver job compares each change with the previous release tag and allows the bump that the release, or the unreleased changelog entries, ask for. A breaking change without an entry can pass when another unreleased entry already asks for as large a bump.
 
-**Cutting a release.** A release is two buttons with a review between them, and nothing publishes on a push to `main`. A maintainer runs **Prepare release** with a commit of `main` and the new version. It opens a release pull request with one commit that updates the changelog, the crate versions and every version pin. Once a maintainer approves it, they run **Publish release** on its branch. Publish rehearses the release, tags the commit `v<version>`, publishes a GitHub Release with that version's notes, and merges the pull request. Repository setup the release needs:
-
-- `Version` is a required check in `main`'s ruleset.
-- The release App has Contents and Pull requests (read and write).
-- Release pull requests merge with the merge method, never squash or rebase; Publish release does this. If its merge fails after tagging, Publish prints the recovery that `AGENTS.md` also gives: merge the tag `v<version>` into a new branch from `main`, resolve, open a pull request and merge it with the merge method, then delete the release branch by hand.
-- The `release` environment deploys only from `main` and `release/*`, and a ruleset lets only the release App create or update `release/*` branches; maintainers can still delete one. Publish release runs its workflow file as the release branch has it, so these settings decide who can change it.
+**Cutting a release.** A maintainer runs `python3 -I scripts/release.py prepare <version>` on a branch at the tip of `main`, reviews the diff and merges it as an ordinary pull request with green checks. They then run the **Publish release** workflow with that pull request's number. It tags the merge commit `v<version>` and creates the GitHub Release. Nothing publishes on a push or a merge. Until the workflow has run, the version and dependency snippets on `main` name a tag that doesn't exist yet, so copy them from [the newest tag](https://github.com/nathaniel-may/ganzir/tags) if one doesn't resolve. [AGENTS.md](AGENTS.md#releasing) has the steps and the retry.
 
 **Public API.** Each published crate's public API is recorded in `public-api/<crate>.txt`. CI's Public API job regenerates the files and fails when they differ, so a change to the public API updates its file in the same pull request.
 

@@ -3,8 +3,9 @@
 
 By default it rehearses a tagged Git release: the README's first plugin pins
 its Ganzir dependencies to one tag of the repository, and both consumers build
-against a checkout of the candidate commit before the tag exists. `--crates-io`
-rehearses publication to crates.io, adding the registry, packaging and archive steps.
+against a checkout of the candidate commit before the tag exists. CI's run on that
+commit is the evidence for everything else. `--crates-io` rehearses publication to
+crates.io, adding CI's commands and the registry, packaging and archive steps.
 """
 
 import argparse
@@ -32,7 +33,7 @@ WORKFLOW = ROOT / ".github/workflows/ci.yml"
 EXAMPLE = ROOT / "examples/quickstart"
 FIRST_PLUGIN_HEADING = "Write and test a plugin"
 CONSUMER_DEPENDENCY_SECTIONS = ("dependencies", "dev-dependencies")
-# The release being rehearsed: the workspace version, which Prepare release sets.
+# The release being rehearsed: the workspace version.
 with (ROOT / "Cargo.toml").open("rb") as manifest:
     VERSION = tomllib.load(manifest)["workspace"]["package"]["version"]
 REPOSITORY = "https://github.com/nathaniel-may/ganzir"
@@ -41,8 +42,6 @@ TAG = f"v{VERSION}"
 # in rust-toolchain.toml builds, tests and verifies; the `msrv` job checks this one.
 MSRV = "1.89"
 LICENSES = ("LICENSE-MIT", "LICENSE-APACHE")
-# Holds the private-name patterns; read once, then removed from the environment.
-PRIVATE_PATTERNS_VARIABLE = "GANZIR_PRIVATE_PATTERNS"
 # Adding a crate to the release requires a deliberate edit here.
 SHIPPED = (
     "ganzir",
@@ -74,7 +73,6 @@ INSTALL_VERUS = "verification/install-verus.sh"
 # The oldest nightly whose rustdoc JSON cargo-public-api 0.53 reads.
 PUBLIC_API_NIGHTLY = "nightly-2025-11-22"
 CI_SHELL = ("bash", "--noprofile", "--norc", "-eo", "pipefail", "-c")
-VERSION_CHECK = "python3 -I scripts/release.py version-check"
 CI_COMMANDS = {
     "quality-gate": (
         INSTALL_RUST,
@@ -121,16 +119,12 @@ CI_COMMANDS = {
         'test -z "$(git status --porcelain -- public-api)"'
         " || { git status --short -- public-api; git diff -- public-api; exit 1; }",
     ),
-    # cargo-semver-checks against the newest `v*` tag. At a release candidate
-    # the version's bump gives the release type. Step 2 runs it, so it gates
-    # releases. CI installs the tool and changie with Actions, so the
-    # rehearsal needs both on PATH.
+    # CI installs cargo-semver-checks and changie with Actions, so running
+    # these commands needs both on PATH.
     "semver": (
         INSTALL_RUST,
-        "python3 -I scripts/release.py semver",
+        'python3 -I scripts/release.py semver --base "${BASE_SHA:-HEAD^1}"',
     ),
-    # ci() skips it: a release candidate passes only once Publish release has tagged it.
-    "version": (VERSION_CHECK,),
 }
 STEPS = (
     "Preconditions",
@@ -148,8 +142,9 @@ STEPS = (
     "Final working tree",
     "Release report",
 )
-# Steps that only a crates.io release needs; a Git release skips them.
-CRATES_IO_ONLY = frozenset(("Registry names", "Package file lists", "Publication dry runs", "Package archives"))
+# Steps that only a crates.io release needs. A Git release skips them: it makes no
+# package, and Publish release requires a successful CI run on the same commit.
+CRATES_IO_ONLY = frozenset(("CI checks", "Coverage", "Registry names", "Package file lists", "Publication dry runs", "Package archives"))
 
 
 class CheckFailed(Exception):
@@ -349,10 +344,9 @@ def ganzir_dependency(spec, crates_io):
 
 
 class Rehearsal:
-    def __init__(self, scratch, patterns, crates_io=False, skip_private_names=False):
+    def __init__(self, scratch, patterns, crates_io=False):
         self.scratch = scratch
         self.patterns = patterns
-        self.skip_private_names = skip_private_names
         self.crates_io = crates_io
         self.candidate = None
         self.dev_only = set()
@@ -451,10 +445,6 @@ class Rehearsal:
     def preconditions(self):
         self.clean()
         self.identify()
-        # CI installs these with Actions, so step 2 cannot run their install commands.
-        for tool, probe in (("changie", ["changie", "--version"]), ("cargo-semver-checks", ["cargo", "semver-checks", "--version"])):
-            installed = shutil.which(probe[0]) and subprocess.run(probe, capture_output=True).returncode == 0
-            require(installed, f"{tool} is not installed; .github/workflows/ci.yml names the version CI uses")
         self.run(["rustup", "toolchain", "install", self.channel])
         rustc = self.run(["rustc", "--version"]).stdout.strip()
         self.record(f"Rust `{rustc}`")
@@ -466,9 +456,6 @@ class Rehearsal:
 
     def ci(self):
         for command in ci_commands(WORKFLOW):
-            if command == VERSION_CHECK:
-                self.record("Skipped: the Version check, which a release candidate passes once Publish release tags it.")
-                continue
             if command == INSTALL_VERUS:
                 # Check the install exit status before evaluating its PATH export.
                 result = self.run([
@@ -628,9 +615,8 @@ class Rehearsal:
         self.record("Archive licenses and normalized dependency tables checked. The packaged kernel builds with `verus`.")
 
     def private_names(self):
-        if self.skip_private_names and not self.crates_io:
-            # CI runs with this flag: the scan is an optional local step.
-            self.record("Skipped: `--skip-private-names`; the private-name scan is an optional local step.")
+        if not self.patterns and not self.crates_io:
+            self.record("Skipped: no private-name patterns given; a Git release's scan is an optional local step.")
             return
         require(self.patterns, "no private-name patterns given")
         if self.crates_io:
@@ -864,14 +850,14 @@ class Rehearsal:
         steps = [
             "Copy the snapshot, keeping or dereferencing the license symlinks.",
             "Record the source commit.",
-            "Run this script on the public commit with the private-name patterns and `--crates-io`."
-            if self.crates_io
-            else "Optionally, run this script locally on the public commit with the private-name patterns"
-            " (`--private-pattern` or `GANZIR_PRIVATE_PATTERNS`); without them, pass `--skip-private-names`. CI skips the scan.",
-            f"Tag the public commit `{TAG}`." if self.crates_io
-            else f"Approve the release pull request, then run Publish release on its branch: it tags `{TAG}`,"
-            " publishes the GitHub Release and merges the pull request.",
-            *(("Publish in the recorded order.",) if self.crates_io else ()),
+            "Run this script on the public commit with the private-name patterns and `--crates-io`.",
+            f"Tag the public commit `{TAG}`.",
+            "Publish in the recorded order.",
+        ] if self.crates_io else [
+            "Optionally, run this script locally on the candidate with private-name patterns"
+            " (`--private-pattern` or `GANZIR_PRIVATE_PATTERNS`).",
+            "Merge the release pull request, then run Publish release on `main` with its number:"
+            f" it tags the merge commit `{TAG}` and publishes the GitHub Release.",
         ]
         self.record("### For the human\n\n" + "\n".join(f"{i}. {step}" for i, step in enumerate(steps, 1)))
 
@@ -912,34 +898,19 @@ class Rehearsal:
         return status
 
 
-def private_patterns(given, environ):
-    """The private-name patterns: `given` plus each line of `GANZIR_PRIVATE_PATTERNS`.
-
-    Removes the variable from `environ`, so no command the rehearsal runs, and
-    no build script or test of the candidate, inherits the patterns.
-    """
-    return list(given) + environ.pop(PRIVATE_PATTERNS_VARIABLE, "").splitlines()
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     if sys.version_info < (3, 11, 4):
         parser.error("Python 3.11.4 or newer is required")
     parser.add_argument("--private-pattern", action="append", default=[], metavar="REGEX")
-    parser.add_argument(
-        "--skip-private-names", action="store_true",
-        help="skip step 10's private-name scan, an optional local step that CI skips",
-    )
     parser.add_argument("--from", dest="start", type=int, choices=range(1, len(STEPS) + 1), default=1)
     parser.add_argument(
         "--crates-io", action="store_true",
         help=f"rehearse publication to crates.io instead of the Git tag {TAG}",
     )
     args = parser.parse_args()
-    if args.skip_private_names and args.crates_io:
-        parser.error("--skip-private-names is for a Git release; a crates.io rehearsal scans its archives")
-    # Before the rehearsal copies the environment for the commands it runs.
-    patterns = private_patterns(args.private_pattern, os.environ)
+    # Removed from the environment, so no build script or test of the candidate inherits the patterns.
+    patterns = args.private_pattern + os.environ.pop("GANZIR_PRIVATE_PATTERNS", "").splitlines()
     try:
         compiled = [re.compile(pattern) for pattern in patterns if pattern.strip()]
     except re.error as error:
@@ -948,8 +919,7 @@ def main():
     if temporary_base.is_relative_to(ROOT):
         temporary_base = ROOT.parent
     with tempfile.TemporaryDirectory(prefix="ganzir-release-", dir=temporary_base) as scratch:
-        rehearsal = Rehearsal(Path(scratch).resolve(), compiled, args.crates_io, args.skip_private_names)
-        return rehearsal.rehearse(args.start)
+        return Rehearsal(Path(scratch).resolve(), compiled, args.crates_io).rehearse(args.start)
 
 
 if __name__ == "__main__":
