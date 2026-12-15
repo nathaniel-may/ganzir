@@ -83,11 +83,10 @@ impl Roster {
 pub trait LogicDefinition: Sized + 'static {
     /// Labels the plugin in config, logs and the kernel's reports.
     ///
-    /// Choose a specific kebab-case name such as `timed-work`. The first-party
-    /// config loader rejects two plugins claiming the same section. An application
-    /// can give either plugin a different name with
-    /// [`AppBuilder::add_plugin_as`](crate::AppBuilder::add_plugin_as) and use the same name
-    /// when registering its section with the loader.
+    /// Choose a specific kebab-case name such as `timed-work`. If your config
+    /// loader requires unique section names, give each plugin a distinct name
+    /// with [`AppBuilder::add_plugin_as`](crate::AppBuilder::add_plugin_as) and use
+    /// the same name when registering its section.
     ///
     /// The kernel accepts any string and allows duplicate names. It
     /// identifies plugins by position. Its reports and the
