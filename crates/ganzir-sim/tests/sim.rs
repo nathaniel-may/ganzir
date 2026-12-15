@@ -72,6 +72,31 @@ fn names(rec: &Recorder<Msg>) -> Vec<&'static str> {
 }
 
 #[test]
+fn signal_plugin_runs_with_a_non_send_message_enum() -> Result<(), PreflightReport> {
+    use alloc::rc::Rc;
+
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    struct LocalFact(Rc<str>);
+    ganzir_macros::fact!(LocalFact);
+    ganzir_macros::messages! {
+        enum LocalMsg {
+            LocalFact(LocalFact),
+            SignalOutcome(SignalOutcome),
+        }
+    }
+
+    let at = VirtualTime(100);
+    let app = App::<Sim, LocalMsg>::builder()
+        .add_plugin(ganzir_signal::plugin(SimSignal::at(at)))
+        .build()?;
+    let run = run(app, SimConfig::default(), &mut ganzir_run::NoWitness);
+
+    assert_eq!(run.now, at);
+    assert_eq!(run.exit, SimExit::Exited(ExitReason::Clean));
+    Ok(())
+}
+
+#[test]
 fn application_passes_preflight() -> Result<(), PreflightReport> {
     let _ = application(SimSignal::never()).build()?;
     Ok(())

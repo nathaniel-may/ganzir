@@ -33,13 +33,13 @@ impl Ecosystem for Here {
     fn after(at: u64, duration: u64) -> u64 {
         at.saturating_add(duration)
     }
+}
 
-    fn execute<A: Adapter<Ecosystem = Self>, M: Contains<A::Outcome> + Send + 'static>(
-        _: &mut (),
-        _: PluginId,
-        _: &mut A,
-        _: A::Command,
-    ) {
+impl<M: 'static> ganzir::Executes<M> for Here {
+    fn execute<A: Adapter<Ecosystem = Self>>(_: &mut (), _: PluginId, _: &mut A, _: A::Command)
+    where
+        M: Contains<A::Outcome>,
+    {
     }
 }
 

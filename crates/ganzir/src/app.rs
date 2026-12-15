@@ -9,7 +9,7 @@ use core::convert::Infallible;
 use core::fmt::{self, Debug};
 use core::marker::PhantomData;
 
-use crate::adapter::{AdapterFor, Ecosystem};
+use crate::adapter::{AdapterFor, Ecosystem, Executes};
 use crate::driver::{Driver, Witness};
 use crate::envelope::{Envelope, PluginId};
 use crate::message::{Contains, Messages};
@@ -45,7 +45,9 @@ use crate::roster::{PluginLabel, Roster};
 /// #     type Hub<M> = ();
 /// #     type Instant = u64; type Duration = u64;
 /// #     fn after(at: u64, d: u64) -> u64 { at.saturating_add(d) }
-/// #     fn execute<A: Adapter<Ecosystem = Self>, M: Contains<A::Outcome> + Send + 'static>(_: &mut (), _: PluginId, _: &mut A, _: A::Command) {}
+/// # }
+/// # impl<M: 'static> ganzir::Executes<M> for AnyEco {
+/// #     fn execute<A: Adapter<Ecosystem = Self>>(_: &mut (), _: PluginId, _: &mut A, _: A::Command) where M: Contains<A::Outcome> {}
 /// # }
 /// # use ganzir::{Logic, LogicDefinition, Wiring};
 /// # ganzir_macros::messages! { pub enum Msg {} }
@@ -124,7 +126,9 @@ pub struct AppBuilder<E, M, P = Nil> {
 /// #     type Hub<M> = ();
 /// #     type Instant = u64; type Duration = u64;
 /// #     fn after(at: u64, d: u64) -> u64 { at.saturating_add(d) }
-/// #     fn execute<A: Adapter<Ecosystem = Self>, M: Contains<A::Outcome> + Send + 'static>(_: &mut (), _: PluginId, _: &mut A, _: A::Command) {}
+/// # }
+/// # impl<M: 'static> ganzir::Executes<M> for AnyEco {
+/// #     fn execute<A: Adapter<Ecosystem = Self>>(_: &mut (), _: PluginId, _: &mut A, _: A::Command) where M: Contains<A::Outcome> {}
 /// # }
 /// # ganzir_macros::messages! { pub enum Msg {} }
 /// # pub struct Quiet;
@@ -151,7 +155,9 @@ pub struct AppBuilder<E, M, P = Nil> {
 /// #     type Hub<M> = ();
 /// #     type Instant = u64; type Duration = u64;
 /// #     fn after(at: u64, d: u64) -> u64 { at.saturating_add(d) }
-/// #     fn execute<A: Adapter<Ecosystem = Self>, M: Contains<A::Outcome> + Send + 'static>(_: &mut (), _: PluginId, _: &mut A, _: A::Command) {}
+/// # }
+/// # impl<M: 'static> ganzir::Executes<M> for AnyEco {
+/// #     fn execute<A: Adapter<Ecosystem = Self>>(_: &mut (), _: PluginId, _: &mut A, _: A::Command) where M: Contains<A::Outcome> {}
 /// # }
 /// # ganzir_macros::messages! { pub enum Msg {} }
 /// # pub struct Quiet;
@@ -180,8 +186,12 @@ pub struct App<E, M, P = Nil> {
 impl<E: Ecosystem, M: Messages> App<E, M, Nil> {
     /// Starts an application with no plugins, at the default ordering level.
     ///
-    /// See [`AppBuilder`] for how to finish one.
-    pub fn builder() -> AppBuilder<E, M, Nil> {
+    /// The Ecosystem must support the application Message enum through [`Executes`].
+    /// See [`AppBuilder`] for how to finish the application.
+    pub fn builder() -> AppBuilder<E, M, Nil>
+    where
+        E: Executes<M>,
+    {
         AppBuilder {
             plugins: Nil,
             ordering: OrderingLevel::default(),
@@ -252,7 +262,9 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> AppBuilder<E, M, P> {
     /// #     type Hub<M> = ();
     /// #     type Instant = u64; type Duration = u64;
     /// #     fn after(at: u64, d: u64) -> u64 { at.saturating_add(d) }
-    /// #     fn execute<A: Adapter<Ecosystem = Self>, M: Contains<A::Outcome> + Send + 'static>(_: &mut (), _: PluginId, _: &mut A, _: A::Command) {}
+    /// # }
+    /// # impl<M: 'static> ganzir::Executes<M> for AnyEco {
+    /// #     fn execute<A: Adapter<Ecosystem = Self>>(_: &mut (), _: PluginId, _: &mut A, _: A::Command) where M: Contains<A::Outcome> {}
     /// # }
     /// use ganzir::{App, Logic, LogicDefinition, Wiring};
     ///
@@ -387,7 +399,9 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> AppBuilder<E, M, P> {
 /// #     type Hub<M> = ();
 /// #     type Instant = u64; type Duration = u64;
 /// #     fn after(at: u64, d: u64) -> u64 { at.saturating_add(d) }
-/// #     fn execute<A: Adapter<Ecosystem = Self>, M: Contains<A::Outcome> + Send + 'static>(_: &mut (), _: ganzir::PluginId, _: &mut A, _: A::Command) {}
+/// # }
+/// # impl<M: 'static> ganzir::Executes<M> for Here {
+/// #     fn execute<A: Adapter<Ecosystem = Self>>(_: &mut (), _: ganzir::PluginId, _: &mut A, _: A::Command) where M: Contains<A::Outcome> {}
 /// # }
 /// # #[derive(Debug, Clone, PartialEq, Eq)]
 /// # pub struct Done;
@@ -444,14 +458,18 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> AppBuilder<E, M, P> {
 /// #     type Hub<M> = ();
 /// #     type Instant = u64; type Duration = u64;
 /// #     fn after(at: u64, d: u64) -> u64 { at.saturating_add(d) }
-/// #     fn execute<A: Adapter<Ecosystem = Self>, M: Contains<A::Outcome> + Send + 'static>(_: &mut (), _: ganzir::PluginId, _: &mut A, _: A::Command) {}
+/// # }
+/// # impl<M: 'static> ganzir::Executes<M> for Here {
+/// #     fn execute<A: Adapter<Ecosystem = Self>>(_: &mut (), _: ganzir::PluginId, _: &mut A, _: A::Command) where M: Contains<A::Outcome> {}
 /// # }
 /// # impl Ecosystem for There {
 /// #     type Cx<O> = ();
 /// #     type Hub<M> = ();
 /// #     type Instant = u64; type Duration = u64;
 /// #     fn after(at: u64, d: u64) -> u64 { at.saturating_add(d) }
-/// #     fn execute<A: Adapter<Ecosystem = Self>, M: Contains<A::Outcome> + Send + 'static>(_: &mut (), _: ganzir::PluginId, _: &mut A, _: A::Command) {}
+/// # }
+/// # impl<M: 'static> ganzir::Executes<M> for There {
+/// #     fn execute<A: Adapter<Ecosystem = Self>>(_: &mut (), _: ganzir::PluginId, _: &mut A, _: A::Command) where M: Contains<A::Outcome> {}
 /// # }
 /// # #[derive(Debug, Clone, PartialEq, Eq)]
 /// # pub struct Done;
@@ -487,14 +505,18 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> AppBuilder<E, M, P> {
 /// #     type Hub<M> = ();
 /// #     type Instant = u64; type Duration = u64;
 /// #     fn after(at: u64, d: u64) -> u64 { at.saturating_add(d) }
-/// #     fn execute<A: Adapter<Ecosystem = Self>, M: Contains<A::Outcome> + Send + 'static>(_: &mut (), _: ganzir::PluginId, _: &mut A, _: A::Command) {}
+/// # }
+/// # impl<M: 'static> ganzir::Executes<M> for Here {
+/// #     fn execute<A: Adapter<Ecosystem = Self>>(_: &mut (), _: ganzir::PluginId, _: &mut A, _: A::Command) where M: Contains<A::Outcome> {}
 /// # }
 /// # impl Ecosystem for There {
 /// #     type Cx<O> = ();
 /// #     type Hub<M> = ();
 /// #     type Instant = u64; type Duration = u64;
 /// #     fn after(at: u64, d: u64) -> u64 { at.saturating_add(d) }
-/// #     fn execute<A: Adapter<Ecosystem = Self>, M: Contains<A::Outcome> + Send + 'static>(_: &mut (), _: ganzir::PluginId, _: &mut A, _: A::Command) {}
+/// # }
+/// # impl<M: 'static> ganzir::Executes<M> for There {
+/// #     fn execute<A: Adapter<Ecosystem = Self>>(_: &mut (), _: ganzir::PluginId, _: &mut A, _: A::Command) where M: Contains<A::Outcome> {}
 /// # }
 /// # #[derive(Debug, Clone, PartialEq, Eq)]
 /// # pub struct Done;
@@ -529,7 +551,9 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> AppBuilder<E, M, P> {
 /// #     type Hub<M> = ();
 /// #     type Instant = u64; type Duration = u64;
 /// #     fn after(at: u64, d: u64) -> u64 { at.saturating_add(d) }
-/// #     fn execute<A: Adapter<Ecosystem = Self>, M: Contains<A::Outcome> + Send + 'static>(_: &mut (), _: ganzir::PluginId, _: &mut A, _: A::Command) {}
+/// # }
+/// # impl<M: 'static> ganzir::Executes<M> for Here {
+/// #     fn execute<A: Adapter<Ecosystem = Self>>(_: &mut (), _: ganzir::PluginId, _: &mut A, _: A::Command) where M: Contains<A::Outcome> {}
 /// # }
 /// # #[derive(Debug, Clone, PartialEq, Eq)]
 /// # pub struct Done;
@@ -556,7 +580,7 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> AppBuilder<E, M, P> {
 // design-basis:adapters-keyed-on-ecosystem
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not a plugin for this application",
-    note = "a plugin is a `Logic<M>` with `Command = Infallible` and `Outcome = Infallible`, or `(logic, adapter)` where the adapter's Ecosystem is the application's, it is an `AdapterFor<logic>`, and the logic's Outcome is in the application's `ganzir_macros::messages!`"
+    note = "a plugin is a `Logic<M>` with `Command = Infallible` and `Outcome = Infallible`, or `(logic, adapter)` where the adapter's Ecosystem is the application's, it is an `AdapterFor<logic>`, the Ecosystem implements `Executes<M>`, and the logic's Outcome is in the application's `ganzir_macros::messages!`"
 )]
 pub trait Plugin<E: Ecosystem, M: Messages, K> {
     // `'static` here, not only on `Cons`'s impl, so a generic application
@@ -614,8 +638,8 @@ where
 
 impl<E, M, L, A> Plugin<E, M, Adapted<A>> for (L, A)
 where
-    E: Ecosystem,
-    M: Messages + Contains<L::Outcome> + Send,
+    E: Executes<M>,
+    M: Messages + Contains<L::Outcome>,
     L: Logic<M>,
     A: AdapterFor<L, Ecosystem = E>,
 {

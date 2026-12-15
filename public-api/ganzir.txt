@@ -147,12 +147,12 @@ pub ganzir::Route::Response
 pub ganzir::Route::Response::id: u64
 pub ganzir::Route::Response::to: ganzir::PluginId
 pub struct ganzir::Adapted<A>(_)
-impl<E, M, L, A> ganzir::Plugin<E, M, ganzir::Adapted<A>> for (L, A) where E: ganzir::Ecosystem, M: ganzir::Messages + ganzir::Contains<<L as ganzir::LogicDefinition>::Outcome> + core::marker::Send, L: ganzir::Logic<M>, A: ganzir::AdapterFor<L, Ecosystem = E>
+impl<E, M, L, A> ganzir::Plugin<E, M, ganzir::Adapted<A>> for (L, A) where E: ganzir::Executes<M>, M: ganzir::Messages + ganzir::Contains<<L as ganzir::LogicDefinition>::Outcome>, L: ganzir::Logic<M>, A: ganzir::AdapterFor<L, Ecosystem = E>
 pub struct ganzir::App<E, M, P>
 impl<E: ganzir::Ecosystem, M: ganzir::Messages, P: ganzir::Plugins<E, M>> ganzir::App<E, M, P>
 pub fn ganzir::App<E, M, P>::into_driver(self) -> ganzir::Driver<E, M, P>
 impl<E: ganzir::Ecosystem, M: ganzir::Messages> ganzir::App<E, M, ganzir::Nil>
-pub fn ganzir::App<E, M, ganzir::Nil>::builder() -> ganzir::AppBuilder<E, M, ganzir::Nil>
+pub fn ganzir::App<E, M, ganzir::Nil>::builder() -> ganzir::AppBuilder<E, M, ganzir::Nil> where E: ganzir::Executes<M>
 impl<E, M, P> core::fmt::Debug for ganzir::App<E, M, P>
 pub fn ganzir::App<E, M, P>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct ganzir::AppBuilder<E, M, P>
@@ -337,7 +337,8 @@ pub type ganzir::Ecosystem::Duration: core::marker::Copy + core::fmt::Debug
 pub type ganzir::Ecosystem::Hub<M>
 pub type ganzir::Ecosystem::Instant: core::cmp::Ord + core::marker::Copy + core::fmt::Debug
 pub fn ganzir::Ecosystem::after(Self::Instant, Self::Duration) -> Self::Instant
-pub fn ganzir::Ecosystem::execute<A, M>(&mut Self::Hub, ganzir::PluginId, &mut A, <A as ganzir::Adapter>::Command) where A: ganzir::Adapter<Ecosystem = Self>, M: ganzir::Contains<<A as ganzir::Adapter>::Outcome> + core::marker::Send + 'static
+pub trait ganzir::Executes<M>: ganzir::Ecosystem
+pub fn ganzir::Executes::execute<A>(&mut Self::Hub, ganzir::PluginId, &mut A, <A as ganzir::Adapter>::Command) where A: ganzir::Adapter<Ecosystem = Self>, M: ganzir::Contains<<A as ganzir::Adapter>::Outcome>
 pub trait ganzir::Fact: ganzir::Message
 impl ganzir::Fact for ganzir::ShutdownRequested
 pub trait ganzir::Handler<L: ganzir::LogicDefinition, M, K>: ganzir::plugin::sealed::Sealed<L, M, K>
@@ -393,7 +394,7 @@ pub fn ganzir::Messages::index(&self) -> usize
 pub trait ganzir::Outcome: ganzir::Message
 impl ganzir::Outcome for core::convert::Infallible
 pub trait ganzir::Plugin<E: ganzir::Ecosystem, M: ganzir::Messages, K>
-impl<E, M, L, A> ganzir::Plugin<E, M, ganzir::Adapted<A>> for (L, A) where E: ganzir::Ecosystem, M: ganzir::Messages + ganzir::Contains<<L as ganzir::LogicDefinition>::Outcome> + core::marker::Send, L: ganzir::Logic<M>, A: ganzir::AdapterFor<L, Ecosystem = E>
+impl<E, M, L, A> ganzir::Plugin<E, M, ganzir::Adapted<A>> for (L, A) where E: ganzir::Executes<M>, M: ganzir::Messages + ganzir::Contains<<L as ganzir::LogicDefinition>::Outcome>, L: ganzir::Logic<M>, A: ganzir::AdapterFor<L, Ecosystem = E>
 impl<E, M, L> ganzir::Plugin<E, M, ()> for L where E: ganzir::Ecosystem, M: ganzir::Messages, L: ganzir::Logic<M> + ganzir::LogicDefinition<Command = core::convert::Infallible, Outcome = core::convert::Infallible>
 pub trait ganzir::Plugins<E: ganzir::Ecosystem, M: ganzir::Messages>
 impl<E, M, X, K, C, T> ganzir::Plugins<E, M> for ganzir::Cons<X, K, C, T> where E: ganzir::Ecosystem, M: ganzir::Messages, X: ganzir::Plugin<E, M, K, Command = C>, C: core::fmt::Debug + 'static, T: ganzir::Plugins<E, M>

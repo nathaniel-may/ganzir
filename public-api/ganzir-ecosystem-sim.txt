@@ -6,12 +6,13 @@ pub type ganzir_ecosystem_sim::Sim::Duration = ganzir_ecosystem_sim::VirtualDura
 pub type ganzir_ecosystem_sim::Sim::Hub<M> = ganzir_ecosystem_sim::SimHub<M>
 pub type ganzir_ecosystem_sim::Sim::Instant = ganzir_ecosystem_sim::VirtualTime
 pub fn ganzir_ecosystem_sim::Sim::after(ganzir_ecosystem_sim::VirtualTime, ganzir_ecosystem_sim::VirtualDuration) -> ganzir_ecosystem_sim::VirtualTime
-pub fn ganzir_ecosystem_sim::Sim::execute<A, M>(&mut ganzir_ecosystem_sim::SimHub<M>, ganzir::envelope::PluginId, &mut A, <A as ganzir::adapter::Adapter>::Command) where A: ganzir::adapter::Adapter<Ecosystem = Self>, M: ganzir::message::Contains<<A as ganzir::adapter::Adapter>::Outcome> + core::marker::Send + 'static
 impl ganzir_run::DriverDefaults for ganzir_ecosystem_sim::Sim
 pub const ganzir_ecosystem_sim::Sim::QUANTUM: core::num::nonzero::NonZeroU32
 pub const ganzir_ecosystem_sim::Sim::STARTING_DEADLINE_MS: core::option::Option<u64>
 pub const ganzir_ecosystem_sim::Sim::STOPPING_DEADLINE_MS: core::option::Option<u64>
 pub fn ganzir_ecosystem_sim::Sim::from_millis(u64) -> ganzir_ecosystem_sim::VirtualDuration
+impl<M: 'static> ganzir::adapter::Executes<M> for ganzir_ecosystem_sim::Sim
+pub fn ganzir_ecosystem_sim::Sim::execute<A>(&mut ganzir_ecosystem_sim::SimHub<M>, ganzir::envelope::PluginId, &mut A, <A as ganzir::adapter::Adapter>::Command) where A: ganzir::adapter::Adapter<Ecosystem = Self>, M: ganzir::message::Contains<<A as ganzir::adapter::Adapter>::Outcome>
 pub struct ganzir_ecosystem_sim::SimCx<O>
 impl<O> ganzir_ecosystem_sim::SimCx<O>
 pub fn ganzir_ecosystem_sim::SimCx<O>::now(&self) -> ganzir_ecosystem_sim::VirtualTime

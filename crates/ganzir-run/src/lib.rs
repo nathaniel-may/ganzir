@@ -328,7 +328,9 @@ pub trait RunWitness<M>: Witness<M> {
 /// #     type Instant = u64;
 /// #     type Duration = u64;
 /// #     fn after(at: u64, d: u64) -> u64 { at.saturating_add(d) }
-/// #     fn execute<A: Adapter<Ecosystem = Self>, M: Contains<A::Outcome> + Send + 'static>(_: &mut (), _: PluginId, _: &mut A, _: A::Command) {}
+/// # }
+/// # impl<M: 'static> ganzir::Executes<M> for Here {
+/// #     fn execute<A: Adapter<Ecosystem = Self>>(_: &mut (), _: PluginId, _: &mut A, _: A::Command) where M: Contains<A::Outcome> {}
 /// # }
 /// # ganzir_macros::messages! { pub enum Msg {} }
 /// # #[derive(Default)]
@@ -450,7 +452,9 @@ impl<M> RunWitness<M> for NoWitness {
 /// #     type Hub<M> = ();
 /// #     type Instant = u64; type Duration = u64;
 /// #     fn after(at: u64, d: u64) -> u64 { at.saturating_add(d) }
-/// #     fn execute<A: Adapter<Ecosystem = Self>, M: Contains<A::Outcome> + Send + 'static>(_: &mut (), _: PluginId, _: &mut A, _: A::Command) {}
+/// # }
+/// # impl<M: 'static> ganzir::Executes<M> for Here {
+/// #     fn execute<A: Adapter<Ecosystem = Self>>(_: &mut (), _: PluginId, _: &mut A, _: A::Command) where M: Contains<A::Outcome> {}
 /// # }
 /// use core::num::NonZeroU32;
 ///
@@ -522,13 +526,13 @@ mod tests {
         fn after(at: u64, duration: u64) -> u64 {
             at.saturating_add(duration)
         }
+    }
 
-        fn execute<A: Adapter<Ecosystem = Self>, M: Contains<A::Outcome> + Send + 'static>(
-            _: &mut (),
-            _: PluginId,
-            _: &mut A,
-            _: A::Command,
-        ) {
+    impl<M: 'static> ganzir::Executes<M> for Here {
+        fn execute<A: Adapter<Ecosystem = Self>>(_: &mut (), _: PluginId, _: &mut A, _: A::Command)
+        where
+            M: Contains<A::Outcome>,
+        {
         }
     }
 

@@ -83,7 +83,9 @@ pub trait Fact: Message {}
 /// #     type Hub<M> = ();
 /// #     type Instant = u64; type Duration = u64;
 /// #     fn after(at: u64, d: u64) -> u64 { at.saturating_add(d) }
-/// #     fn execute<A: Adapter<Ecosystem = Self>, M: ganzir::Contains<A::Outcome> + Send + 'static>(_: &mut (), _: ganzir::PluginId, _: &mut A, _: A::Command) {}
+/// # }
+/// # impl<M: 'static> ganzir::Executes<M> for Here {
+/// #     fn execute<A: Adapter<Ecosystem = Self>>(_: &mut (), _: ganzir::PluginId, _: &mut A, _: A::Command) where M: ganzir::Contains<A::Outcome> {}
 /// # }
 /// #[derive(Debug, Clone, PartialEq, Eq)]
 /// pub struct Ping;
