@@ -1,3 +1,0 @@
-kind: Changed
-body: 'The dependency snippets on `main` name a new release as soon as its pull request merges, shortly before its tag exists. If a tag does not resolve, copy the snippets from the newest tag. Each version in the changelog no longer repeats that it is installed as a Git dependency.'
-time: 2026-12-15T06:30:00Z

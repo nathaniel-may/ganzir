@@ -1,3 +1,0 @@
-kind: Fixed
-body: '`ganzir-sim` now requests a shutdown whose `SimConfig::shutdown_at` has come even while Messages are still being delivered. Before, a plugin that stayed busy kept it from ever arriving, and the run ended at `SimExit::StepLimit`. Runs where Messages are still being delivered when the shutdown comes due now get it earlier, so their traces differ: such a run may stop during Starting without reaching Running, and replaying choices recorded by an earlier release may report a divergence.'
-time: 2026-12-15T04:07:46Z

@@ -1,9 +1,0 @@
-kind: Breaking changes
-body: >-
-  Move `execute` out of every `Ecosystem` implementation into a separate
-  `impl<M: 'static> Executes<M> for YourEcosystem`. Remove the method's `M` parameter
-  and keep its `Contains<A::Outcome>` bound. If your Hub receives Messages across
-  threads, put `Send` on `M` in the impl header, as Tokio does. Generic application
-  builders now require `E: Executes<M>`. Simulation applications can now use adapted
-  plugins with Message enums that lack `Send`.
-time: 2026-12-15T05:35:00Z

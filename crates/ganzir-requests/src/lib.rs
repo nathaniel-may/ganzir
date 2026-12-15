@@ -147,7 +147,7 @@
 //!
 //! ```toml
 //! [dependencies]
-//! ganzir-requests = { git = "https://github.com/nathaniel-may/ganzir", tag = "v0.4.0" }
+//! ganzir-requests = { git = "https://github.com/nathaniel-may/ganzir", tag = "v0.5.0" }
 //! ```
 // design-basis:admission
 #![no_std]

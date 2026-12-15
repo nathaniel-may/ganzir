@@ -1,4 +1,0 @@
-kind: Breaking changes
-body: |-
-  `ganzir_tokio::run` now takes a `ganzir_tokio::MultiThread` runtime. In a `main` that returns `Result`, wrap your multi-thread runtime with `ganzir_tokio::MultiThread::try_from(runtime)?` before passing it to `run`. Replace a current-thread runtime with `tokio::runtime::Builder::new_multi_thread().enable_all().build()?` before wrapping it. Conversion rejects current-thread runtimes before delivery and returns the original runtime through `NotMultiThread::into_runtime`.
-time: 2026-12-15T06:44:00Z
