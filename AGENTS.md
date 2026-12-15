@@ -33,7 +33,16 @@ Add a Changie fragment for each pull request unless it touches only `docs/design
 
 Between the merge and the publication, `main`'s version and dependency snippets name a tag that doesn't exist yet. Ordinary pull requests can keep merging. Publish before preparing the next release.
 
-If publication fails, do what the message says and run it again with the same number. It creates only what is missing. It stops on a draft Release, or on a tag that points at another commit. Never move or delete a release tag. If the merged release can't be published and its tag doesn't exist yet, revert its pull request and prepare again. Never revert a tagged release: finish publishing it, or prepare a higher version. If Publish keeps refusing a tagged release that has no GitHub Release, its message has the command that creates the Release by hand. Semver fails when `main`'s version is below the newest tag.
+If publication fails, do what the message says and run it again with the same number. It creates only what is missing. It stops on a draft Release, or on a tag that points at another commit. Never move or delete a release tag. If the merged release can't be published and its tag doesn't exist yet, revert its pull request and prepare again. Never revert a tagged release: finish publishing it, or prepare a higher version. Semver fails when `main`'s version is below the newest tag.
+
+If Publish keeps failing for a tagged release that has no GitHub Release, create the Release by hand from the tag's own notes:
+
+```sh
+TAG=v0.5.0
+git fetch https://github.com/nathaniel-may/ganzir "refs/tags/$TAG" &&
+  git show "FETCH_HEAD:.changes/$TAG.md" > "/tmp/$TAG.md" &&
+  gh release create "$TAG" --repo github.com/nathaniel-may/ganzir --verify-tag --title "$TAG" --notes-file "/tmp/$TAG.md"
+```
 
 Repository settings: `main` requires the Quality gate, Verus, MSRV, Public API and Semver checks, and any rule on `v*` tags must let GitHub Actions create them. A release needs no secret, App or environment. To scan a candidate for private names, run `scripts/rehearse-release.py` locally with `--private-pattern` or `GANZIR_PRIVATE_PATTERNS` (one regular expression per line).
 

@@ -205,7 +205,10 @@ class Check(Repository):
     def test_a_stale_pin_fails_wherever_it_is(self):
         self.edit("README.md", pin("0.4.0", "ganzir-test"), pin("0.3.0", "ganzir-test"))
         self.write("docs/guide.md", "\n" + pin("0.2.0"))
-        self.fails(r"README\.md:2:.*v0\.3\.0.*\n- docs/guide\.md:2:.*v0\.2\.0")
+        spellings = (pin("0.1.1").replace(" = ", "\t=\t"), pin("0.1.2").replace("tag", '"tag"'), "cargo add --tag" + "  v0.1.3\n")
+        self.write("docs/other.md", "".join(spellings))
+        self.fails(r"README\.md:2:.*v0\.3\.0.*\n- docs/guide\.md:2:.*v0\.2\.0.*"
+                   r"\n- docs/other\.md:1:.*v0\.1\.1.*\n- docs/other\.md:2:.*v0\.1\.2.*\n- docs/other\.md:3:.*v0\.1\.3")
 
     def test_a_path_dependency_at_another_version_fails(self):
         self.edit("Cargo.toml", 'ganzir", version = "0.4.0"', 'ganzir", version = "0.4"')
@@ -499,7 +502,7 @@ class Publish(Repository):
 
     def test_a_retry_after_the_tag_creates_only_the_release(self):
         self.failing = True
-        with self.assertRaisesRegex(Refused, "GitHub is down"):
+        with self.assertRaisesRegex(Refused, "GitHub is down\nRun Publish release again.* create it by hand with .*gh release create v0.5.0 "):
             self.publish()
         before = self.git("ls-remote", "origin")
         self.public = False

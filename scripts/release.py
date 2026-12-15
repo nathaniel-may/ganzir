@@ -34,7 +34,7 @@ VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 # A Git dependency pin on a release tag, as an extended regular expression for
 # `git grep`. It knows nothing of `.changie.yaml`, so it also finds a pin that
 # no replacement covers.
-PIN = r"""(tag *= *["']|--tag[ =]["']?)v[0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z.+-]*["']?"""
+PIN = r"""(tag["']?[[:space:]]*=[[:space:]]*["']+|--tag[[:space:]=]+["']?)v[0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z.+-]*["']?"""
 TAGGER = ("github-actions[bot]", "41898282+github-actions[bot]@users.noreply.github.com")
 
 
@@ -430,7 +430,10 @@ def publish(root, repo, sha):
         print(f"The {tag} Release already exists")
         return
     notes = run(["git", "show", f"{sha}:.changes/{tag}.md"], cwd=root)
-    gh("release", "create", tag, "--repo", repo, "--verify-tag", "--title", tag, "--notes-file", "-", stdin=notes)
+    try:
+        gh("release", "create", tag, "--repo", repo, "--verify-tag", "--title", tag, "--notes-file", "-", stdin=notes)
+    except Refused as error:
+        raise Refused(f"{error}\nRun Publish release again, which creates only what is missing. {start_over(tag, tagged)}") from None
     print(f"Published the {tag} Release")
 
 
