@@ -9,8 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.4.0]
 
-Released as the Git tag `v0.4.0` of <https://github.com/nathaniel-may/ganzir>. Install it as a Git dependency.
-
 ### Breaking changes
 
 - **`Route` has a `Confirmation { to, of }` variant.** `Route` is not `#[non_exhaustive]`, so a Witness that matches on it exhaustively no longer compiles until it handles the new variant.
@@ -53,8 +51,6 @@ An upgrade from v0.2.0 also needs these:
 
 ## [0.3.0]
 
-Released as the Git tag `v0.3.0` of <https://github.com/nathaniel-may/ganzir>. Install it as a Git dependency.
-
 ### Breaking changes
 
 - **Building an application runs Preflight.** Compose plugins on an `AppBuilder` and call `build()` to get the checked `App` or a `PreflightReport`. Move Preflight error handling from runtime calls to `build()`.
@@ -88,8 +84,6 @@ Released as the Git tag `v0.3.0` of <https://github.com/nathaniel-may/ganzir>. I
 - The Quickstart prints when the trial is canceled, when each regular item completes, and when pending work drains during Stopping.
 
 ## [0.2.0]
-
-Released as the Git tag `v0.2.0` of <https://github.com/nathaniel-may/ganzir>. Install it as a Git dependency.
 
 ### Added
 

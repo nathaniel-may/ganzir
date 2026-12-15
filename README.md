@@ -227,7 +227,7 @@ Pass secret _references_ in config and Messages. Resolve each reference inside t
 
 ## Release and maintenance
 
-**Maturity.** v0.4.0 adds confirmed Facts: the driver tells a sender when its Fact, and every Message the Fact's handlers sent while handling it, has been delivered. Ganzir is available through Git release tags.
+**Maturity.** Ganzir is released as Git tags of this repository and is not on crates.io. [The changelog](CHANGELOG.md) lists each release and how to upgrade to it.
 
 **Compatibility.** For a published crate, a breaking change bumps the minor version before 1.0 (for example, 0.1 to 0.2) and the major version from 1.0 onward. Adding a Fact, Request or Outcome that an existing application must add to its enum is a breaking change for a published plugin. The [Message enum contract](docs/design-basis/architecture/message-enum-written-out.md) gives the mechanical edit. Cancellation support uses the driver’s existing Message variants and adds no enum entry. Local plugins carry no release obligation.
 
@@ -237,7 +237,9 @@ Pass secret _references_ in config and Messages. Resolve each reference inside t
 
 **MSRV.** The minimum supported Rust version (MSRV) is the `rust-version` in the root `Cargo.toml`, now 1.89. CI's MSRV job checks the published crates on it. Raising the MSRV is a breaking change and bumps the version as above. `rust-toolchain.toml` pins the newer toolchain that development, CI and Verus use, and bumping it does not change the MSRV.
 
-**Release checks.** `cargo-semver-checks` gates releases. For the `v0.4.0` Git release, check compatibility against `v0.3.0`. CI and `scripts/rehearse-release.py` use each published crate's latest crates.io version once a registry baseline exists. The rehearsal builds the README tutorial and Quickstart against the candidate commit.
+**Release checks.** `cargo-semver-checks` gates releases. CI's Semver job compares each change with the previous release tag and allows the bump that the release, or the unreleased changelog entries, ask for. A breaking change without an entry can pass when another unreleased entry already asks for as large a bump.
+
+**Cutting a release.** A maintainer runs `python3 -I scripts/release.py prepare <version>` on a branch at the tip of `main`, reviews the diff and merges it as an ordinary pull request with green checks and a merge commit. They then run the **Publish release** workflow with that pull request's number. It tags the merge commit `v<version>` and creates the GitHub Release. Nothing publishes on a push or a merge. Until the workflow has run, the version and dependency snippets on `main` name a tag that doesn't exist yet, so copy them from [the newest tag](https://github.com/nathaniel-may/ganzir/tags) if one doesn't resolve. [AGENTS.md](AGENTS.md#releasing) has the steps and the retry.
 
 **Public API.** Each published crate's public API is recorded in `public-api/<crate>.txt`. CI's Public API job regenerates the files and fails when they differ, so a change to the public API updates its file in the same pull request.
 

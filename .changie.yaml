@@ -4,22 +4,53 @@ headerPath: header.md
 changelogPath: CHANGELOG.md
 versionExt: md
 versionFormat: '## [{{.VersionNoPrefix}}]'
-headerFormat: 'Released as the Git tag `{{.Version}}` of <https://github.com/nathaniel-may/ganzir>. Install it as a Git dependency.'
 kindFormat: '### {{.Kind}}'
 changeFormat: '- {{.Body}}'
+# `auto` is each kind's bump for `changie batch auto` and `changie next auto`.
+# While Ganzir is below 1.0, Breaking changes bumps the minor version and every
+# other kind the patch version; changie's `major` would take 0.x straight to
+# 1.0.0. The release for 1.0.0 switches Breaking changes to `major` and Added
+# to `minor`, and leaves the rest at `patch`.
 kinds:
   - label: Breaking changes
+    auto: minor
   - label: Upgrade
     changeFormat: '1. {{.Body}}'
+    auto: patch
   - label: Added
+    auto: patch
   - label: Changed
+    auto: patch
   - label: Deprecated
+    auto: patch
   - label: Removed
+    auto: patch
   - label: Fixed
+    auto: patch
   - label: Security
+    auto: patch
 newlines:
   beforeChangelogVersion: 1
   beforeHeaderTemplate: 1
   beforeKind: 1
   afterKind: 1
   endOfVersion: 1
+# Every place that names the release version. `changie merge` moves them all.
+# `scripts/release.py check` looks for stale versions and pins on its own, so a
+# place missing here fails the release's preparation.
+replacements:
+  - path: Cargo.toml
+    find: '^version = "[0-9.]+"$'
+    replace: 'version = "{{.VersionNoPrefix}}"'
+  - path: Cargo.toml
+    find: '(path = "crates/[a-z-]+", version = )"[0-9.]+"'
+    replace: '${1}"{{.VersionNoPrefix}}"'
+  - path: README.md
+    find: '(git = "https://github.com/nathaniel-may/ganzir", tag = )"v[0-9.]+"'
+    replace: '${1}"{{.Version}}"'
+  - path: crates/ganzir-requests/src/lib.rs
+    find: '(git = "https://github.com/nathaniel-may/ganzir", tag = )"v[0-9.]+"'
+    replace: '${1}"{{.Version}}"'
+  - path: crates/ganzir-test/src/lib.rs
+    find: '(git = "https://github.com/nathaniel-may/ganzir", tag = )"v[0-9.]+"'
+    replace: '${1}"{{.Version}}"'

@@ -1,0 +1,81 @@
+# Publishes a merged release pull request: an annotated tag on its merge
+# commit and a GitHub Release with that commit's notes. Only this button
+# publishes; a push or a merge never does. AGENTS.md has the whole process.
+#
+# Safe to run again: it creates whichever of the tag and the Release is
+# missing, and never moves a tag or changes a Release.
+name: Publish release
+
+on:
+  workflow_dispatch:
+    inputs:
+      pull_request:
+        description: Number of the merged release pull request
+        required: true
+        type: number
+
+permissions:
+  contents: read
+
+# One publication at a time.
+concurrency:
+  group: release
+
+jobs:
+  # Resolves the merge commit once; the later jobs use that commit even when
+  # main moves on. Runs main's script and none of the candidate's code.
+  select:
+    name: Select the release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    outputs:
+      sha: ${{ steps.select.outputs.sha }}
+    steps:
+      - name: Refuse unless on main
+        if: ${{ github.ref != 'refs/heads/main' }}
+        run: |
+          echo "::error::Run Publish release on main, not $GITHUB_REF."
+          exit 1
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL: ${{ inputs.pull_request }}
+        run: python3 -I scripts/release.py select --pull "$PULL"
+
+  # Runs the candidate's code, so it gets a read-only token and keeps none on
+  # disk. CI's run on the same commit, which `select` found, covers the rest.
+  rehearse:
+    name: Consumer rehearsal
+    needs: select
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.select.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: python3 -I scripts/release.py check
+      - run: python3 -I scripts/rehearse-release.py
+
+  # The only job that can write. Runs main's script, not the candidate's.
+  publish:
+    name: Publish
+    needs: [select, rehearse]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.select.outputs.sha }}
+        run: python3 -I scripts/release.py publish --sha "$SHA"

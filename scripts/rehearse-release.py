@@ -3,8 +3,9 @@
 
 By default it rehearses a tagged Git release: the README's first plugin pins
 its Ganzir dependencies to one tag of the repository, and both consumers build
-against a checkout of the candidate commit before the tag exists. `--crates-io`
-rehearses publication to crates.io, adding the registry, packaging and archive steps.
+against a checkout of the candidate commit before the tag exists. CI's run on that
+commit is the evidence for everything else. `--crates-io` rehearses publication to
+crates.io, adding CI's commands and the registry, packaging and archive steps.
 """
 
 import argparse
@@ -32,7 +33,9 @@ WORKFLOW = ROOT / ".github/workflows/ci.yml"
 EXAMPLE = ROOT / "examples/quickstart"
 FIRST_PLUGIN_HEADING = "Write and test a plugin"
 CONSUMER_DEPENDENCY_SECTIONS = ("dependencies", "dev-dependencies")
-VERSION = "0.3.0"
+# The release being rehearsed: the workspace version.
+with (ROOT / "Cargo.toml").open("rb") as manifest:
+    VERSION = tomllib.load(manifest)["workspace"]["package"]["version"]
 REPOSITORY = "https://github.com/nathaniel-may/ganzir"
 TAG = f"v{VERSION}"
 # The declared MSRV: `rust-version` in the root Cargo.toml. The pinned toolchain
@@ -74,6 +77,8 @@ CI_COMMANDS = {
     "quality-gate": (
         INSTALL_RUST,
         "python3 -I scripts/check-design-basis.py",
+        "python3 -I -m unittest discover -s scripts -p 'test_*.py'",
+        "python3 -I scripts/release.py check",
         "cargo fmt --all --check",
         "cargo clippy --workspace --all-targets -- -D warnings",
         "cargo test --workspace",
@@ -114,17 +119,11 @@ CI_COMMANDS = {
         'test -z "$(git status --porcelain -- public-api)"'
         " || { git status --short -- public-api; git diff -- public-api; exit 1; }",
     ),
-    # Semver checks need a published baseline: until ganzir is on crates.io the
-    # command reports that and passes, and from the first release on it runs
-    # `cargo semver-checks` against crates.io. Step 2 runs it, so it gates releases.
+    # CI installs cargo-semver-checks and changie with Actions, so running
+    # these commands needs both on PATH.
     "semver": (
         INSTALL_RUST,
-        "cargo install --locked cargo-semver-checks --version 0.52.0",
-        "status=$(curl -s -o /dev/null -w '%{http_code}' https://index.crates.io/ga/nz/ganzir);"
-        ' if [ "$status" = 404 ]; then echo "ganzir is not on crates.io yet, so there is no semver baseline.'
-        ' The check starts with the first release.";'
-        ' elif [ "$status" = 200 ]; then cargo semver-checks --workspace;'
-        ' else echo "crates.io index returned HTTP $status"; exit 1; fi',
+        'python3 -I scripts/release.py semver --base "${BASE_SHA:-HEAD^1}"',
     ),
 }
 STEPS = (
@@ -143,8 +142,9 @@ STEPS = (
     "Final working tree",
     "Release report",
 )
-# Steps that only a crates.io release needs; a Git release skips them.
-CRATES_IO_ONLY = frozenset(("Registry names", "Package file lists", "Publication dry runs", "Package archives"))
+# Steps that only a crates.io release needs. A Git release skips them: it makes no
+# package, and Publish release requires a successful CI run on the same commit.
+CRATES_IO_ONLY = frozenset(("CI checks", "Coverage", "Registry names", "Package file lists", "Publication dry runs", "Package archives"))
 
 
 class CheckFailed(Exception):
@@ -615,6 +615,9 @@ class Rehearsal:
         self.record("Archive licenses and normalized dependency tables checked. The packaged kernel builds with `verus`.")
 
     def private_names(self):
+        if not self.patterns and not self.crates_io:
+            self.record("Skipped: no private-name patterns given; a Git release's scan is an optional local step.")
+            return
         require(self.patterns, "no private-name patterns given")
         if self.crates_io:
             trees = {
@@ -847,10 +850,14 @@ class Rehearsal:
         steps = [
             "Copy the snapshot, keeping or dereferencing the license symlinks.",
             "Record the source commit.",
-            "Run this script on the public commit with the private-name patterns"
-            + (" and `--crates-io`." if self.crates_io else "."),
+            "Run this script on the public commit with the private-name patterns and `--crates-io`.",
             f"Tag the public commit `{TAG}`.",
-            "Publish in the recorded order." if self.crates_io else f"Push the tag `{TAG}`.",
+            "Publish in the recorded order.",
+        ] if self.crates_io else [
+            "Optionally, run this script locally on the candidate with private-name patterns"
+            " (`--private-pattern` or `GANZIR_PRIVATE_PATTERNS`).",
+            "Merge the release pull request, then run Publish release on `main` with its number:"
+            f" it tags the merge commit `{TAG}` and publishes the GitHub Release.",
         ]
         self.record("### For the human\n\n" + "\n".join(f"{i}. {step}" for i, step in enumerate(steps, 1)))
 
@@ -902,7 +909,8 @@ def main():
         help=f"rehearse publication to crates.io instead of the Git tag {TAG}",
     )
     args = parser.parse_args()
-    patterns = args.private_pattern + os.environ.get("GANZIR_PRIVATE_PATTERNS", "").splitlines()
+    # Removed from the environment, so no build script or test of the candidate inherits the patterns.
+    patterns = args.private_pattern + os.environ.pop("GANZIR_PRIVATE_PATTERNS", "").splitlines()
     try:
         compiled = [re.compile(pattern) for pattern in patterns if pattern.strip()]
     except re.error as error:

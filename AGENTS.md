@@ -12,13 +12,43 @@ Before a design decision or a docs change, read and use the [design basis](docs/
 
 ## README versions
 
-Dependency snippets pin the latest release tag. In-repo examples, including the Quickstart's clone, track the default branch. A release's preparation moves every pin to the new tag.
+Dependency snippets pin the release the workspace version names. In-repo examples, including the Quickstart's clone, track the default branch. `.changie.yaml`'s `replacements` move the workspace version, the path dependency versions and every pin at a release. A new pin needs an entry there.
 
 ## Changelog
 
-Add a Changie fragment for each pull request unless it touches only `docs/design-basis/`. Write for someone upgrading Ganzir. Run `changie new` or create a uniquely named `.yaml` file under `.changes/unreleased/` with `kind` (a label from `.changie.yaml`), `body` (the entry text), and `time` (an RFC 3339 timestamp).
+Add a Changie fragment for each pull request unless it touches only `docs/design-basis/`. Write for someone upgrading Ganzir. Run `changie new` or create a uniquely named `.yaml` file under `.changes/unreleased/` with `kind` (a label from `.changie.yaml`), `body` (the entry text), and `time` (an RFC 3339 timestamp). End the file with one newline. Don't edit `CHANGELOG.md` or the `.changes/v*.md` files by hand outside a release pull request.
 
-For a release, run `changie batch v<version>`. If the batched version file has an `Upgrade` section, rename it to `Upgrade from v<previous>` and number its steps in order. Run `changie merge` and commit the changelog and changes under `.changes/`.
+### Releasing
+
+1. **Prepare** on a clean branch at the tip of `main`. This needs [changie](https://changie.dev) 1.27.0 and no release credentials.
+
+   ```sh
+   git fetch origin main --tags && git switch -c release-0.5.0 origin/main
+   python3 -I scripts/release.py prepare 0.5.0
+   ```
+
+   It edits the working tree and commits nothing. Each refusal says what to do. Review the diff and `.changes/v0.5.0.md`.
+2. **Review.** Commit, push and open an ordinary pull request. Once its checks pass, merge it with a merge commit: Publish release requires the selected commit to raise the version of its first parent on `main`. If `main` moved, update the branch first so the checks run on what will merge. If that brings in a fragment, Semver fails: prepare again from the new tip.
+3. **Publish.** Once CI passes on the merge commit, run the **Publish release** workflow on `main` with the pull request's number. It selects that commit, rehearses a consumer against it, tags it and creates the GitHub Release.
+
+Between the merge and the publication, `main`'s version and dependency snippets name a tag that doesn't exist yet. Ordinary pull requests can keep merging. Publish before preparing the next release.
+
+If publication fails, do what the message says and run it again with the same number. It creates only what is missing. It stops on a draft Release, or on a tag that points at another commit. Never move or delete a release tag. If the merged release can't be published and its tag doesn't exist yet, revert its pull request and prepare again. Never revert a tagged release: finish publishing it, or prepare a higher version. Semver fails when `main`'s version is below the newest tag.
+
+If Publish keeps failing for a tagged release that has no GitHub Release, create the Release by hand from the tag's own notes:
+
+```sh
+TAG=v0.5.0
+git fetch https://github.com/nathaniel-may/ganzir "refs/tags/$TAG" &&
+  git show "FETCH_HEAD:.changes/$TAG.md" > "/tmp/$TAG.md" &&
+  gh release create "$TAG" --repo github.com/nathaniel-may/ganzir --verify-tag --title "$TAG" --notes-file "/tmp/$TAG.md"
+```
+
+Repository settings: `main` requires the Quality gate, Verus, MSRV, Public API and Semver checks, and any rule on `v*` tags must let GitHub Actions create them. A release needs no secret, App or environment. To scan a candidate for private names, run `scripts/rehearse-release.py` locally with `--private-pattern` or `GANZIR_PRIVATE_PATTERNS` (one regular expression per line).
+
+### What CI enforces
+
+`scripts/release.py check` finds versions, pins, notes or a changelog that disagree. The Semver job compares each change with the previous release. A pull request that raises the version is checked against its own bump, and any other against the bump its unreleased fragments ask for (`changie next auto`). So compatibility is enforced per release: CI misses a breaking change without a fragment when an earlier unreleased fragment already asks for as large a bump, or while a release with as large a bump awaits publication. Write the fragment, and look for a missing one in review.
 
 ## Rust
 
@@ -41,6 +71,8 @@ To refresh the snapshots, install the Public API job's pinned nightly and `cargo
 Run before opening a PR, from the repository root:
 
 - `python3 -I scripts/check-design-basis.py`
+- `python3 -I -m unittest discover -s scripts -p 'test_*.py'` (the release scripts' tests; needs [changie](https://changie.dev) 1.27.0)
+- `python3 -I scripts/release.py check` (versions, pins and the changelog agree)
 - `cargo fmt --all --check`
 - `cargo clippy --workspace --all-targets -- -D warnings`
 - `cargo test --workspace`
