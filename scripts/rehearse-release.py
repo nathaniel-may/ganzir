@@ -45,16 +45,8 @@ LICENSES = ("LICENSE-MIT", "LICENSE-APACHE")
 # Adding a crate to the release requires a deliberate edit here.
 SHIPPED = (
     "ganzir",
-    "ganzir-config",
-    "ganzir-config-live",
-    "ganzir-config-live-sim",
-    "ganzir-config-live-tokio",
-    "ganzir-configurable",
     "ganzir-ecosystem-sim",
     "ganzir-ecosystem-tokio",
-    "ganzir-log",
-    "ganzir-log-sim",
-    "ganzir-log-tokio",
     "ganzir-macros",
     "ganzir-requests",
     "ganzir-run",
@@ -87,12 +79,10 @@ CI_COMMANDS = {
         'RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps',
         "cargo build --target thumbv7em-none-eabi -p ganzir -p ganzir-macros -p ganzir-requests"
         " -p ganzir-run -p ganzir-ecosystem-sim -p ganzir-sim -p ganzir-time -p ganzir-signal"
-        " -p ganzir-time-sim -p ganzir-signal-sim"
-        " -p ganzir-configurable -p ganzir-config-live",
+        " -p ganzir-time-sim -p ganzir-signal-sim",
         "cargo build --target thumbv7em-none-eabi -p ganzir --features serde",
         "cargo test -p ganzir --features serde",
-        "cargo build --target thumbv7em-none-eabi -p ganzir-time -p ganzir-signal"
-        " -p ganzir-configurable -p ganzir-config-live --features serde",
+        "cargo build --target thumbv7em-none-eabi -p ganzir-time -p ganzir-signal --features serde",
         "cargo test -p ganzir-time -p ganzir-signal --features serde",
     ),
     "verus": (

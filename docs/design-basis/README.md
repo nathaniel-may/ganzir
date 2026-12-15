@@ -96,7 +96,7 @@ A crate can cite or link to its own nodes and to top-level nodes. A family of cr
 
 ```toml
 [package.metadata.design-basis]
-uses = ["ganzir-config"]
+uses = ["ganzir-time"]
 ```
 
 `uses` lists other workspace crates by package name. Each listed crate must have a subtree and can cite its own nodes without a declaration. Citations, links and qualified `parents` or `related` references to those nodes are allowed within the declaring crate's directory. Use repository-relative links to crate nodes. A crate node's `related` link to a top-level node or another crate's node can be one-way. Related links within a crate require a reverse link.

@@ -174,21 +174,15 @@ Each crate serves one task, and an application may use, replace or ignore any cr
 | Running simulation | [`ganzir-ecosystem-sim`](crates/ganzir-ecosystem-sim/Cargo.toml) | Simulation Ecosystem, clock, and Adapter context |
 | Running simulation | [`ganzir-time-sim`](crates/ganzir-time-sim/Cargo.toml) | Simulation Adapter for the time plugin |
 | Running simulation | [`ganzir-signal-sim`](crates/ganzir-signal-sim/Cargo.toml) | Simulation Adapter that delivers a signal at a chosen time |
-| Running simulation | [`ganzir-config-live-sim`](crates/ganzir-config-live-sim/Cargo.toml) | Simulation Adapter for scripted config file revisions |
-| Running simulation | [`ganzir-log-sim`](crates/ganzir-log-sim/Cargo.toml) | In-memory log capture for simulations |
 | Deploying on Tokio | [`ganzir-tokio`](crates/ganzir-tokio/Cargo.toml) | Tokio runtime |
 | Deploying on Tokio | [`ganzir-ecosystem-tokio`](crates/ganzir-ecosystem-tokio/Cargo.toml) | Tokio Ecosystem and Adapter context |
 | Deploying on Tokio | [`ganzir-time-tokio`](crates/ganzir-time-tokio/Cargo.toml) | Tokio Adapter for the time plugin |
 | Deploying on Tokio | [`ganzir-signal-tokio`](crates/ganzir-signal-tokio/Cargo.toml) | Tokio Adapter for Ctrl+C and Unix SIGTERM |
-| Deploying on Tokio | [`ganzir-config-live-tokio`](crates/ganzir-config-live-tokio/Cargo.toml) | Tokio Adapter for watching and reloading config files |
-| Deploying on Tokio | [`ganzir-log-tokio`](crates/ganzir-log-tokio/Cargo.toml) | Tokio logging adapter and tracing sink |
 | Any runtime | [`ganzir-run`](crates/ganzir-run/Cargo.toml) | Instance IDs, runtime defaults, and run metadata for Witnesses |
 | Any runtime | [`ganzir-time`](crates/ganzir-time/Cargo.toml) | Time plugin for clock readings and timers |
 | Any runtime | [`ganzir-signal`](crates/ganzir-signal/Cargo.toml) | Signal plugin that requests shutdown |
-| Any runtime | [`ganzir-configurable`](crates/ganzir-configurable/Cargo.toml) | Typed startup and live config schemas |
-| Any runtime | [`ganzir-config`](crates/ganzir-config/Cargo.toml) | TOML bootstrap config loader and startup command resolution |
-| Any runtime | [`ganzir-config-live`](crates/ganzir-config-live/Cargo.toml) | Config plugin that reports file revisions as Facts |
-| Any runtime | [`ganzir-log`](crates/ganzir-log/Cargo.toml) | Log Witness, renderer, and live level plugin |
+
+Config, logging, and other plugins are available in [ganzir-plugins](https://github.com/nathaniel-may/ganzir-plugins).
 
 ## Guarantees and limits
 
@@ -254,10 +248,6 @@ Pass secret _references_ in config and Messages. Resolve each reference inside t
 | `ganzir-run` | `random` | `InstanceId::random` using the operating system's generator |
 | `ganzir-time` | `serde` | `Serialize` derives for the time plugin's Messages and `ganzir/serde` |
 | `ganzir-signal` | `serde` | `Serialize` derives for the signal plugin's Messages and `ganzir/serde` |
-| `ganzir-configurable` | `serde` | `Serialize` support for `TimeLimit` |
-| `ganzir-config-live` | `serde` | `Serialize` support for live config Messages, plus the `ganzir/serde` and `ganzir-configurable/serde` features |
-
-The log family uses Serde in its regular dependencies. `ganzir-log` enables `ganzir/serde` and `ganzir-config-live/serde` when used.
 
 **License.** Licensed under either of
 

@@ -1,0 +1,11 @@
+kind: Breaking changes
+body: >-
+  Ganzir no longer ships `ganzir-config`, `ganzir-config-live`,
+  `ganzir-config-live-sim`, `ganzir-config-live-tokio`, `ganzir-configurable`,
+  `ganzir-log`, `ganzir-log-sim`, or `ganzir-log-tokio`. They are available under
+  the same names from [ganzir-plugins](https://github.com/nathaniel-may/ganzir-plugins).
+  Use one version of Ganzir throughout your application and choose a
+  ganzir-plugins release built for that version. ganzir-plugins v0.5.0 is built
+  for Ganzir v0.4.0. If you use these crates, stay on Ganzir v0.4.0 until
+  ganzir-plugins releases support for Ganzir v0.5.0.
+time: 2026-12-15T16:50:41Z
