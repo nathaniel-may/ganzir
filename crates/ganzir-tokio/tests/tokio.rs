@@ -18,7 +18,7 @@ use ganzir_signal::SignalOutcome;
 use ganzir_signal_tokio::TokioSignal;
 use ganzir_time::{TimeIs, TimeOutcome, TimerFired, TimerRequested, When};
 use ganzir_time_tokio::TokioTime;
-use ganzir_tokio::{TokioConfig, TokioRun, run};
+use ganzir_tokio::{MultiThread, TokioConfig, TokioRun, run};
 
 ganzir_macros::messages! {
     pub enum Msg {
@@ -67,6 +67,7 @@ where
 
 fn run_it<P: Plugins<Tokio, Msg>>(app: AppBuilder<Tokio, Msg, P>, cfg: TokioConfig) -> TokioRun {
     let rt = tokio::runtime::Runtime::new().expect("build the tokio runtime");
+    let rt = MultiThread::try_from(rt).expect("multi-thread runtime");
     run(
         rt,
         app.build().expect("preflight"),
@@ -164,6 +165,7 @@ impl<M> Witness<M> for StartLog {
 #[test]
 fn a_witness_gets_the_roster_once_then_what_the_run_started_with() {
     let rt = tokio::runtime::Runtime::new().expect("build the tokio runtime");
+    let rt = MultiThread::try_from(rt).expect("multi-thread runtime");
     let app = application(Timers {
         n: 1,
         ms: 0,
@@ -197,6 +199,7 @@ fn a_non_default_deadline_and_the_config_value_are_recorded() {
     let config = "nightly";
 
     let rt = tokio::runtime::Runtime::new().expect("build the tokio runtime");
+    let rt = MultiThread::try_from(rt).expect("multi-thread runtime");
     let app = application(Timers {
         n: 1,
         ms: 0,
@@ -538,6 +541,7 @@ fn a_timer_counts_from_its_command_not_from_when_its_task_first_runs() {
         .enable_all()
         .build()
         .expect("build the tokio runtime");
+    let rt = MultiThread::try_from(rt).expect("multi-thread runtime");
     let app = App::builder()
         .add_plugin(ganzir_time::plugin(TokioTime::default()))
         .add_plugin((Saturate, Hog))

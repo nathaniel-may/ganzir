@@ -15,13 +15,14 @@
 //! use ganzir_run::{InstanceId, NoWitness};
 //! use ganzir_signal::SignalOutcome;
 //! use ganzir_signal_tokio::TokioSignal;
-//! use ganzir_tokio::TokioConfig;
+//! use ganzir_tokio::{MultiThread, TokioConfig};
 //!
 //! ganzir_macros::messages! { enum Msg { SignalOutcome(SignalOutcome) } }
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! let app = App::<_, Msg>::builder().add_plugin(ganzir_signal::plugin(TokioSignal)).build()?;
 //! let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
+//! let runtime = MultiThread::try_from(runtime)?;
 //! let run = ganzir_tokio::run(
 //!     runtime, app, TokioConfig::default(), &(), InstanceId::random()?, &mut NoWitness,
 //! );

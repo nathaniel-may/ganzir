@@ -82,10 +82,11 @@
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! #     use ganzir_run::InstanceId;
-//! #     use ganzir_tokio::TokioConfig;
+//! #     use ganzir_tokio::{MultiThread, TokioConfig};
 //! #     for delay in [None, Some(Duration::from_millis(5))] {
 //! #         let app = App::builder().add_plugin((Work(delay), TokioWork)).build()?;
 //! #         let rt = tokio::runtime::Builder::new_multi_thread().enable_time().build()?;
+//! #         let rt = MultiThread::try_from(rt)?;
 //! #         let run = ganzir_tokio::run(
 //! #             rt, app, TokioConfig::default(), &(), InstanceId::from_seed(0), &mut NoWitness,
 //! #         );

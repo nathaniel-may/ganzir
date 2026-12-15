@@ -17,7 +17,7 @@
 //! use ganzir_run::{InstanceId, NoWitness};
 //! use ganzir_time::{TimeIs, TimeOutcome, TimerFired, TimerRequested, When};
 //! use ganzir_time_tokio::TokioTime;
-//! use ganzir_tokio::TokioConfig;
+//! use ganzir_tokio::{MultiThread, TokioConfig};
 //!
 //! ganzir_macros::messages! {
 //!     enum Msg {
@@ -63,6 +63,7 @@
 //!     .add_plugin(Alarm)
 //!     .build()?;
 //! let runtime = tokio::runtime::Builder::new_multi_thread().enable_time().build()?;
+//! let runtime = MultiThread::try_from(runtime)?;
 //! let run = ganzir_tokio::run(
 //!     runtime, app, TokioConfig::default(), &(), InstanceId::random()?, &mut NoWitness,
 //! );
@@ -346,10 +347,22 @@ mod tests {
         }
 
         let mut outcomes = Outcomes::default();
-        let rt = tokio::runtime::Builder::new_current_thread()
+        // Keep timer tasks queued so only Settle can report the due timers.
+        let (release_worker, worker_start) = std::sync::mpsc::channel::<()>();
+        let worker_start = std::sync::Mutex::new(worker_start);
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .on_thread_start(move || {
+                // Bound the wait so a panic in the run cannot hang shutdown.
+                let _ = worker_start
+                    .lock()
+                    .expect("worker start lock")
+                    .recv_timeout(Duration::from_secs(10));
+            })
             .enable_time()
             .build()
             .expect("runtime");
+        let rt = ganzir_tokio::MultiThread::try_from(rt).expect("multi-thread runtime");
         let app = App::builder()
             .add_plugin(ganzir_time::plugin(TokioTime::default()))
             .add_plugin(Alarms)
@@ -363,6 +376,7 @@ mod tests {
             InstanceId::from_seed(0),
             &mut outcomes,
         );
+        drop(release_worker);
         assert_eq!(run.exit, ExitReason::Clean);
         let [
             TimeOutcome::ClockRead { .. },

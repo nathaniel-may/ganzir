@@ -10,7 +10,7 @@ use ganzir_ecosystem_tokio::{Tokio, TokioCx};
 use ganzir_log::{Format, Level, Log, LogConfig, LogWitness, format_from_args};
 use ganzir_log_tokio::{InstallError, Logging, install};
 use ganzir_run::InstanceId;
-use ganzir_tokio::{TokioConfig, run};
+use ganzir_tokio::{MultiThread, TokioConfig, run};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -86,6 +86,7 @@ fn run_one(logging: &Logging, config: &LogConfig, seed: u64) {
         .enable_all()
         .build()
         .expect("runtime");
+    let runtime = MultiThread::try_from(runtime).expect("multi-thread runtime");
     let exit = run(
         runtime,
         app,

@@ -9,7 +9,7 @@ use ganzir_ecosystem_tokio::{Tokio, TokioCx};
 use ganzir_run::{InstanceId, NoWitness};
 use ganzir_signal::SignalOutcome;
 use ganzir_signal_tokio::TokioSignal;
-use ganzir_tokio::{TokioConfig, run};
+use ganzir_tokio::{MultiThread, TokioConfig, run};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sent;
@@ -63,6 +63,7 @@ fn sigterm_stops_the_application_cleanly() {
         .build()
         .expect("preflight");
     let rt = tokio::runtime::Runtime::new().expect("build the tokio runtime");
+    let rt = MultiThread::try_from(rt).expect("multi-thread runtime");
     let result = run(
         rt,
         app,

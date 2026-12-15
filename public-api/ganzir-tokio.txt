@@ -1,4 +1,16 @@
 pub mod ganzir_tokio
+pub struct ganzir_tokio::MultiThread(_)
+impl core::convert::TryFrom<tokio::runtime::runtime::Runtime> for ganzir_tokio::MultiThread
+pub type ganzir_tokio::MultiThread::Error = ganzir_tokio::NotMultiThread
+pub fn ganzir_tokio::MultiThread::try_from(tokio::runtime::runtime::Runtime) -> core::result::Result<Self, Self::Error>
+pub struct ganzir_tokio::NotMultiThread(_)
+impl ganzir_tokio::NotMultiThread
+pub fn ganzir_tokio::NotMultiThread::into_runtime(self) -> tokio::runtime::runtime::Runtime
+impl core::error::Error for ganzir_tokio::NotMultiThread
+impl core::fmt::Debug for ganzir_tokio::NotMultiThread
+pub fn ganzir_tokio::NotMultiThread::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for ganzir_tokio::NotMultiThread
+pub fn ganzir_tokio::NotMultiThread::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct ganzir_tokio::TokioConfig
 pub ganzir_tokio::TokioConfig::driver: ganzir::driver::DriverSettings<ganzir_ecosystem_tokio::Tokio>
 impl core::default::Default for ganzir_tokio::TokioConfig
@@ -8,4 +20,4 @@ pub ganzir_tokio::TokioRun::deadline: core::option::Option<core::time::Duration>
 pub ganzir_tokio::TokioRun::exit: ganzir::lifecycle::ExitReason
 impl core::fmt::Display for ganzir_tokio::TokioRun
 pub fn ganzir_tokio::TokioRun::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-pub fn ganzir_tokio::run<M, P, W, C>(tokio::runtime::runtime::Runtime, ganzir::app::App<ganzir_ecosystem_tokio::Tokio, M, P>, ganzir_tokio::TokioConfig, &C, ganzir_run::InstanceId, &mut W) -> ganzir_tokio::TokioRun where M: ganzir::message::Messages + core::marker::Send + 'static, P: ganzir::app::Plugins<ganzir_ecosystem_tokio::Tokio, M>, W: ganzir_run::RunWitness<M>, C: core::fmt::Debug + ?core::marker::Sized
+pub fn ganzir_tokio::run<M, P, W, C>(ganzir_tokio::MultiThread, ganzir::app::App<ganzir_ecosystem_tokio::Tokio, M, P>, ganzir_tokio::TokioConfig, &C, ganzir_run::InstanceId, &mut W) -> ganzir_tokio::TokioRun where M: ganzir::message::Messages + core::marker::Send + 'static, P: ganzir::app::Plugins<ganzir_ecosystem_tokio::Tokio, M>, W: ganzir_run::RunWitness<M>, C: core::fmt::Debug + ?core::marker::Sized
