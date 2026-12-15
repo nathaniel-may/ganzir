@@ -64,6 +64,11 @@ pub struct SimConfig {
     /// `Driver::request_shutdown`, so a test can stop an application that would
     /// otherwise run forever. Signals are the signal plugin's job,
     /// not this. `None`: never.
+    ///
+    /// The clock moves only when the application is idle, so a plugin that
+    /// stays busy can put off a later time forever. Once the time has come,
+    /// staying busy does not put the request off: see [`run`] for what goes
+    /// before it.
     // design-basis:holds-gate-phases
     pub shutdown_at: Option<VirtualTime>,
     /// The most driver steps a run may take before it ends with
@@ -906,6 +911,16 @@ impl Scheduler for Replay {
 /// instant as either wins: the driver checks the deadline before it takes
 /// anything in.
 ///
+/// A shutdown that is due is also requested while Messages are still being
+/// delivered, so a plugin that stays busy cannot hold it off. Everything
+/// waiting when it came due goes first, and so does the next Message after
+/// that, such as the `Started` that follows the Outcome setup waited on. If
+/// Messages are still waiting in Starting when it is requested, the
+/// instance skips Running: once setup finishes it goes to Stopping, and if
+/// it reaches the deadline that applies first it exits without Stopping. The
+/// request does not make a plugin stop sending: one that keeps on after it
+/// can still use up [`SimConfig::max_steps`].
+///
 /// Starting can't fail, since an [`App`] is already checked. Check
 /// [`SimRun::exit`] for how the run ended.
 ///
@@ -1126,6 +1141,30 @@ where
     )
 }
 
+/// The Messages that go before a due shutdown: those waiting when it came
+/// due.
+struct Ahead {
+    /// One past the last one's [`seq`](Envelope::seq).
+    end: u64,
+    /// How many are not delivered yet.
+    left: u64,
+}
+
+impl Ahead {
+    /// Notes the delivery of `seq`. Returns whether the shutdown's turn has
+    /// come: all of these went before, and `seq` is a later Message.
+    ///
+    /// The later one matters on a tie. When the last of these lets the phase
+    /// change, the driver delivers `Started` next, before the shutdown.
+    fn delivered(&mut self, seq: u64) -> bool {
+        if seq < self.end {
+            self.left = self.left.saturating_sub(1);
+            return false;
+        }
+        self.left == 0
+    }
+}
+
 struct Run<'a, C: ?Sized, S> {
     cfg: SimConfig,
     config: &'a C,
@@ -1158,6 +1197,10 @@ where
     let mut driver = start_run(app, cfg.driver, instance, &cfg, config, witness);
     let mut hub = SimHub::new(cfg.start);
     let mut shutdown_at = cfg.shutdown_at;
+    let mut ahead: Option<Ahead> = None;
+    // One past the highest `seq` delivered. While the queue is empty, the
+    // next Message queued gets it.
+    let mut next_seq: u64 = 0;
 
     let mut passed = None;
     let mut steps = 0;
@@ -1171,11 +1214,31 @@ where
             // `now` is the virtual clock; `arrived` is every Outcome due at
             // or before it, in the order scheduled. The driver takes them all
             // in before it delivers, so a busy queue cannot starve the Hub.
-            match driver.step(hub.now(), hub.take_due(), witness, scheduler) {
-                Progress::Delivered { .. } => {
+            let arrived = hub.take_due();
+            if ahead.is_none() && shutdown_at.is_some_and(|s| s <= hub.now()) {
+                // The shutdown just came due. The clock moves only when the
+                // queue is empty, so all that can be waiting is `arrived`
+                // and, on the first step, `Starting`.
+                let left = u64::try_from(arrived.len())
+                    .unwrap_or(u64::MAX)
+                    .saturating_add(u64::from(step == 0));
+                ahead = Some(Ahead {
+                    end: next_seq.saturating_add(left),
+                    left,
+                });
+            }
+            match driver.step(hub.now(), arrived, witness, scheduler) {
+                Progress::Delivered { seq } => {
+                    next_seq = next_seq.max(seq.saturating_add(1));
                     driver.execute(&mut hub, witness, scheduler);
                     if matches!(driver.exit_reason(), Some(ExitReason::Halted)) {
                         break 'run halted(scheduler, step);
+                    }
+                    // A busy queue never goes idle, so a due shutdown is
+                    // requested here too.
+                    if shutdown_at.is_some() && ahead.as_mut().is_some_and(|a| a.delivered(seq)) {
+                        shutdown_at = None;
+                        driver.request_shutdown();
                     }
                 }
                 Progress::Exited(ExitReason::Halted) => break 'run halted(scheduler, step),
