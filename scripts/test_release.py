@@ -261,6 +261,10 @@ class Semver(Repository):
         baseline, kind = release.semver_plan(self.root, base)
         return release.show(baseline), kind
 
+    def command(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return release.semver_command(self.root, "HEAD")[1]
+
     def test_ordinary_changes_follow_the_fragments(self):
         self.assertEqual(self.plan(), ("0.4.0", "minor"))
         self.fragment("Fixed")
@@ -310,11 +314,39 @@ class Semver(Repository):
         self.edit("crates/ganzir/Cargo.toml", 'name = "ganzir"', "name='ganzir'")
         self.commit()
         self.git("tag", "--force", "v0.4.0")
-        self.assertEqual(release.new_crates(self.root, "v0.4.0"), [])
+        self.assertNotIn("--exclude", self.command())
         self.write("crates/ganzir-new/Cargo.toml", member("ganzir-new", "version.workspace = true"))
         self.write("crates/ganzir-new/src/lib.rs", "")
         release.run(["cargo", "update", "--workspace"], cwd=self.root)
-        self.assertEqual(release.new_crates(self.root, "v0.4.0"), ["ganzir-new"])
+        self.assertEqual(self.command()[-2:], ["--exclude", "ganzir-new"])
+
+    def remove(self, path):
+        shutil.rmtree(self.root / path)
+        release.run(["cargo", "update", "--workspace"], cwd=self.root)
+
+    def test_removing_a_published_crate_needs_a_breaking_bump(self):
+        self.remove("crates/ganzir-test")
+        self.fragment("Removed")
+        with self.assertRaisesRegex(Refused, "^published in v0.4.0 but not any more: ganzir-test.*add a Breaking changes fragment, or prepare"):
+            self.command()
+        self.fragment("Breaking changes", "two")
+        self.assertEqual(self.command()[-2:], ["--release-type", "major"])
+
+    def test_unpublishing_a_crate_needs_a_breaking_bump(self):
+        self.edit("crates/ganzir-test/Cargo.toml", "version.workspace = true", "version.workspace = true\npublish = false")
+        with self.assertRaisesRegex(Refused, "^published in v0.4.0 but not any more: ganzir-test"):
+            self.command()
+
+    def test_removing_an_unpublished_example_needs_no_bump(self):
+        # One that says so itself, and one that inherits it.
+        self.edit("Cargo.toml", "[workspace.package]\n", "[workspace.package]\npublish = false\n")
+        self.write("examples/second/Cargo.toml", member("second", 'version = "0.0.0"', "publish.workspace = true"))
+        self.write("examples/second/src/lib.rs", "")
+        self.commit()
+        self.git("tag", "--force", "v0.4.0")
+        self.edit("Cargo.toml", ', "examples/*"', "")
+        self.remove("examples")
+        self.assertEqual(self.command()[-2:], ["--release-type", "minor"])
 
     def test_release_types_from_one_point_zero_on(self):
         types = [release.release_type((1, 2, 3), target) for target in ((1, 2, 4), (1, 3, 0), (2, 0, 0))]

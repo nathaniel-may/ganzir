@@ -226,22 +226,42 @@ def semver_plan(root, base):
     return earlier[-1], release_type(earlier[-1], target)
 
 
-def new_crates(root, tag):
-    """The published crates that `tag` does not have. cargo-semver-checks fails on one, with nothing to compare."""
+def baseline_crates(root, tag):
+    """Every package that `tag` has, by name, and whether it was published."""
     files = git(root, "ls-tree", "-r", "--name-only", tag).splitlines()
     manifests = [tomllib.loads(git(root, "show", f"{tag}:{file}")) for file in files if Path(file).name == "Cargo.toml"]
-    earlier = {manifest.get("package", {}).get("name") for manifest in manifests}
-    return [package["name"] for package in cargo_metadata(root)["packages"]
-            if package["publish"] != [] and package["name"] not in earlier]
+    inherited = next(manifest["workspace"] for manifest in manifests if "workspace" in manifest)["package"].get("publish", True)
+    crates = {}
+    for package in (manifest["package"] for manifest in manifests if "package" in manifest):
+        publish = package.get("publish", True)
+        crates[package["name"]] = (inherited if publish == {"workspace": True} else publish) not in (False, [])
+    return crates
 
 
-def semver(root, base):
+def semver_command(root, base):
+    """The baseline tag and the cargo-semver-checks command for the checkout, whose changes started at `base`.
+
+    The command compares only the crates published now. It fails on one that the
+    baseline doesn't have, so that is excluded. It passes over one that is no
+    longer published, so that is refused here unless the bump is a breaking one.
+    """
     baseline, kind = semver_plan(root, base)
     tag = f"v{show(baseline)}"
     command = ["cargo", "semver-checks", "--workspace", "--baseline-rev", tag, "--release-type", kind]
-    for name in new_crates(root, tag):
+    earlier = baseline_crates(root, tag)
+    published = {package["name"] for package in cargo_metadata(root)["packages"] if package["publish"] != []}
+    removed = sorted(name for name in earlier if earlier[name] and name not in published)
+    if removed and kind != "major":
+        raise Refused(f"published in {tag} but not any more: {', '.join(removed)}. Removing a published crate is a breaking "
+                      "change: add a Breaking changes fragment, or prepare the release with a higher version")
+    for name in sorted(published - earlier.keys()):
         print(f"{name} is new since {tag}, so there is nothing to compare it with")
         command += ["--exclude", name]
+    return tag, command
+
+
+def semver(root, base):
+    tag, command = semver_command(root, base)
     print(" ".join(command), flush=True)
     if subprocess.run(command, cwd=root).returncode:
         raise Refused(f"cargo-semver-checks failed against {tag}. If it found an incompatible change, add a Breaking "
