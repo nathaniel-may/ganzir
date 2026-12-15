@@ -8,7 +8,7 @@ Tiers are ordered from least to most tolerance for missing coverage.
 
 - parents — [actionable-failures](goals.md#actionable-failures)
 
-Avoid accidental persistence of resolved secrets through supported interfaces. A missing mitigation for a first-party path in this scope blocks. No first-party Ganzir crate loads or resolves a secret. A Message is a plain recorded value and must never hold one ([plugins-are-trusted](#plugins-are-trusted)).
+Avoid accidental persistence of resolved secrets through supported interfaces. A missing mitigation for a first-party path in this scope blocks. `ganzir-config` is the first-party crate that resolves secret references, as described in “Config holds command references” in its [design basis](../../crates/ganzir-config/docs/design-basis/product/). A Message is a plain recorded value and must never hold one ([plugins-are-trusted](#plugins-are-trusted)).
 
 **Scope** covers accidental disclosure from ordinary loading, reporting, logging and recording. It depends on the [trusted-plugin assumption](#plugins-are-trusted).
 
