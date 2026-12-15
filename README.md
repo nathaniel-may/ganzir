@@ -21,12 +21,12 @@ Create a library with `cargo new --lib first-plugin`. Replace the empty `[depend
 
 ```toml
 [dependencies]
-ganzir = { git = "https://github.com/nathaniel-may/ganzir", tag = "v0.4.0" }
-ganzir-macros = { git = "https://github.com/nathaniel-may/ganzir", tag = "v0.4.0" }
+ganzir = { git = "https://github.com/nathaniel-may/ganzir", tag = "v0.5.0" }
+ganzir-macros = { git = "https://github.com/nathaniel-may/ganzir", tag = "v0.5.0" }
 
 [dev-dependencies]
-ganzir-test = { git = "https://github.com/nathaniel-may/ganzir", tag = "v0.4.0" }
-ganzir-sim = { git = "https://github.com/nathaniel-may/ganzir", tag = "v0.4.0" }
+ganzir-test = { git = "https://github.com/nathaniel-may/ganzir", tag = "v0.5.0" }
+ganzir-sim = { git = "https://github.com/nathaniel-may/ganzir", tag = "v0.5.0" }
 ```
 
 Put the plugin and its tests in `src/lib.rs`:
