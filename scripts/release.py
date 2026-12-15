@@ -340,7 +340,7 @@ def start_over(tag, tagged):
                 "If its GitHub Release is missing and Publish release keeps refusing, create it by hand with "
                 f"`git fetch https://github.com/{REPOSITORY} refs/tags/{tag} && "
                 f"git show FETCH_HEAD:.changes/{tag}.md > /tmp/{tag}.md && "
-                f"gh release create {tag} --repo {REPOSITORY} --verify-tag --title {tag} --notes-file /tmp/{tag}.md`")
+                f"gh release create {tag} --repo github.com/{REPOSITORY} --verify-tag --title {tag} --notes-file /tmp/{tag}.md`")
     return f"{tag} has no tag yet, so revert its pull request and prepare the release again from the tip of main"
 
 

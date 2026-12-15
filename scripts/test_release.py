@@ -431,7 +431,7 @@ class Publish(Repository):
         self.tag(self.sha)
         self.refuses("rebase-merged with several commits: v0.5.0 is already tagged, so don't revert.*"
                      f"`git fetch https://github.com/{REPO} refs/tags/v0.5.0 && git show FETCH_HEAD:.changes/v0.5.0.md "
-                     f"> /tmp/v0.5.0.md && gh release create v0.5.0 --repo {REPO} ")
+                     f"> /tmp/v0.5.0.md && gh release create v0.5.0 --repo github.com/{REPO} ")
 
     def test_refuses_an_ordinary_pull_request_merged_before_publication(self):
         # One from before the release, whose merge commit has the release's version, and one from after it.
