@@ -31,8 +31,10 @@ use crate::plugin::LogicDefinition;
 /// #     type Hub<M> = VecDeque<(PluginId, M)>;
 /// #     type Instant = u64; type Duration = u64;
 /// #     fn after(at: u64, d: u64) -> u64 { at.saturating_add(d) }
-/// #     fn execute<A, M>(hub: &mut Self::Hub<M>, owner: PluginId, adapter: &mut A, cmd: A::Command)
-/// #     where A: Adapter<Ecosystem = Self>, M: Contains<A::Outcome> + Send + 'static {
+/// # }
+/// # impl<M: 'static> ganzir::Executes<M> for Immediate {
+/// #     fn execute<A>(hub: &mut Self::Hub<M>, owner: PluginId, adapter: &mut A, cmd: A::Command)
+/// #     where A: Adapter<Ecosystem = Self>, M: Contains<A::Outcome> {
 /// #         let mut cx = Vec::new();
 /// #         adapter.execute(cmd, &mut cx);
 /// #         hub.extend(cx.into_iter().map(|o| (owner, M::inject(o))));
@@ -90,7 +92,7 @@ pub trait Adapter {
 ///
 /// ```
 /// use std::collections::VecDeque;
-/// use ganzir::{Adapter, Contains, Ecosystem, PluginId};
+/// use ganzir::{Adapter, Contains, Ecosystem, Executes, PluginId};
 ///
 /// pub enum Immediate {}
 /// impl Ecosystem for Immediate {
@@ -101,10 +103,12 @@ pub trait Adapter {
 ///     fn after(at: u64, d: u64) -> u64 {
 ///         at.saturating_add(d)
 ///     }
-///     fn execute<A, M>(hub: &mut Self::Hub<M>, owner: PluginId, adapter: &mut A, cmd: A::Command)
+/// }
+/// impl<M: 'static> Executes<M> for Immediate {
+///     fn execute<A>(hub: &mut Self::Hub<M>, owner: PluginId, adapter: &mut A, cmd: A::Command)
 ///     where
 ///         A: Adapter<Ecosystem = Self>,
-///         M: Contains<A::Outcome> + Send + 'static,
+///         M: Contains<A::Outcome>,
 ///     {
 ///         let mut cx = Vec::new();
 ///         adapter.execute(cmd, &mut cx);
@@ -129,16 +133,22 @@ pub trait Ecosystem: 'static {
     /// The instant `d` after `at`. Total: an implementation saturates at its
     /// latest instant rather than overflowing.
     fn after(at: Self::Instant, d: Self::Duration) -> Self::Instant;
-    /// Runs `cmd` on `adapter`, the adapter of plugin `owner`, so that its
-    /// Outcomes reach `hub` tagged with `owner`.
+}
+
+/// Runs adapter Commands for application Message enum `M`.
+///
+/// Implement this alongside [`Ecosystem`], with any bounds that the
+/// Ecosystem needs on `M`. For an example, see [`Ecosystem`].
+pub trait Executes<M>: Ecosystem {
+    /// Runs the Command and reports Outcomes to `hub` tagged with `owner`.
     ///
     /// The runtime later hands each back in the `arrived` of a
     /// [`Driver::step`](crate::Driver::step).
     // design-basis:outcomes-re-enter, design-basis:flows-served-in-turn
-    fn execute<A, M>(hub: &mut Self::Hub<M>, owner: PluginId, adapter: &mut A, cmd: A::Command)
+    fn execute<A>(hub: &mut Self::Hub<M>, owner: PluginId, adapter: &mut A, cmd: A::Command)
     where
         A: Adapter<Ecosystem = Self>,
-        M: Contains<A::Outcome> + Send + 'static;
+        M: Contains<A::Outcome>;
 }
 
 /// An adapter that fits logic `L`: one whose Command and Outcome are the
@@ -160,7 +170,9 @@ pub trait Ecosystem: 'static {
 /// #     type Hub<M> = ();
 /// #     type Instant = u64; type Duration = u64;
 /// #     fn after(at: u64, d: u64) -> u64 { at.saturating_add(d) }
-/// #     fn execute<A: Adapter<Ecosystem = Self>, M: Contains<A::Outcome> + Send + 'static>(_: &mut (), _: PluginId, _: &mut A, _: A::Command) {}
+/// # }
+/// # impl<M: 'static> ganzir::Executes<M> for Here {
+/// #     fn execute<A: Adapter<Ecosystem = Self>>(_: &mut (), _: PluginId, _: &mut A, _: A::Command) where M: Contains<A::Outcome> {}
 /// # }
 /// # #[derive(Debug, Clone, PartialEq, Eq)]
 /// # pub struct TimeOutcome;
@@ -203,7 +215,9 @@ pub trait Ecosystem: 'static {
 /// #     type Hub<M> = ();
 /// #     type Instant = u64; type Duration = u64;
 /// #     fn after(at: u64, d: u64) -> u64 { at.saturating_add(d) }
-/// #     fn execute<A: Adapter<Ecosystem = Self>, M: Contains<A::Outcome> + Send + 'static>(_: &mut (), _: PluginId, _: &mut A, _: A::Command) {}
+/// # }
+/// # impl<M: 'static> ganzir::Executes<M> for Here {
+/// #     fn execute<A: Adapter<Ecosystem = Self>>(_: &mut (), _: PluginId, _: &mut A, _: A::Command) where M: Contains<A::Outcome> {}
 /// # }
 /// # #[derive(Debug, Clone, PartialEq, Eq)]
 /// # pub struct TimeOutcome;
@@ -247,7 +261,9 @@ pub trait Ecosystem: 'static {
 /// #     type Hub<M> = ();
 /// #     type Instant = u64; type Duration = u64;
 /// #     fn after(at: u64, d: u64) -> u64 { at.saturating_add(d) }
-/// #     fn execute<A: Adapter<Ecosystem = Self>, M: Contains<A::Outcome> + Send + 'static>(_: &mut (), _: PluginId, _: &mut A, _: A::Command) {}
+/// # }
+/// # impl<M: 'static> ganzir::Executes<M> for Here {
+/// #     fn execute<A: Adapter<Ecosystem = Self>>(_: &mut (), _: PluginId, _: &mut A, _: A::Command) where M: Contains<A::Outcome> {}
 /// # }
 /// # #[derive(Debug, Clone, PartialEq, Eq)]
 /// # pub struct TimeOutcome;

@@ -309,8 +309,10 @@ enum CancelState {
 /// #     type Hub<M> = VecDeque<(PluginId, M)>;
 /// #     type Instant = u64; type Duration = u64;
 /// #     fn after(at: u64, d: u64) -> u64 { at.saturating_add(d) }
-/// #     fn execute<A, M>(hub: &mut Self::Hub<M>, owner: PluginId, adapter: &mut A, cmd: A::Command)
-/// #     where A: Adapter<Ecosystem = Self>, M: Contains<A::Outcome> + Send + 'static {
+/// # }
+/// # impl<M: 'static> ganzir::Executes<M> for Immediate {
+/// #     fn execute<A>(hub: &mut Self::Hub<M>, owner: PluginId, adapter: &mut A, cmd: A::Command)
+/// #     where A: Adapter<Ecosystem = Self>, M: Contains<A::Outcome> {
 /// #         let mut cx = Vec::new();
 /// #         adapter.execute(cmd, &mut cx);
 /// #         hub.extend(cx.into_iter().map(|o| (owner, M::inject(o))));
@@ -668,8 +670,9 @@ impl<E: Ecosystem, M: Messages, P: Plugins<E, M>> Driver<E, M, P> {
     ///    empty, advances the phase when nothing holds it.
     ///
     /// `arrived` is each Outcome with the plugin that owns it, as
-    /// [`Ecosystem::execute`] tagged it: everything that had arrived in the
-    /// runtime's Hub when the step began. It must be finite, so a runtime
+    /// [`Executes::execute`](crate::Executes::execute) tagged it. Include every
+    /// Outcome that had arrived in the runtime's Hub when the step began.
+    /// The input must be finite, so a runtime
     /// whose adapters report from other threads takes only what was there
     /// at the start, not until the Hub is empty, which under a flood it never
     /// is. It is not taken while Building or after exit.

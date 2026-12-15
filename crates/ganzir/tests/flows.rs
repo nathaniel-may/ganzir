@@ -30,10 +30,13 @@ impl Ecosystem for Here {
     fn after(at: u64, d: u64) -> u64 {
         at.saturating_add(d)
     }
-    fn execute<A, M>(hub: &mut Self::Hub<M>, owner: PluginId, adapter: &mut A, cmd: A::Command)
+}
+
+impl<M: 'static> ganzir::Executes<M> for Here {
+    fn execute<A>(hub: &mut Self::Hub<M>, owner: PluginId, adapter: &mut A, cmd: A::Command)
     where
         A: Adapter<Ecosystem = Self>,
-        M: Contains<A::Outcome> + Send + 'static,
+        M: Contains<A::Outcome>,
     {
         let mut cx = Vec::new();
         adapter.execute(cmd, &mut cx);

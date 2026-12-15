@@ -15,6 +15,10 @@ evidence:
     tier: test
     at: crates/ganzir-tokio/tests/tokio.rs::a_witness_gets_the_roster_once_then_what_the_run_started_with
     asserts: "The roster precedes RunStart and the resolved config precedes delivery."
+  - claim: send-message-enum
+    tier: compiler
+    at: crates/ganzir-tokio/src/lib.rs
+    asserts: "The compile-fail doctest rejects a Tokio application whose Message enum includes an Rc-backed Fact."
 ---
 
 # A Tokio runtime can be replaced without its adapters
@@ -29,7 +33,7 @@ A Tokio adapter is written for the Tokio Ecosystem and its own Outcome type, and
 
 Logic receives one Message at a time on the runtime's calling thread, while adapter work runs on Tokio's worker threads, so work an adapter spawns is `Send + 'static`. Each step takes only the Outcomes that had arrived when it began, so an adapter that never stops reporting cannot starve delivery or a deadline. A Witness receives the roster, then the run's start record with the resolved settings, before the first delivery.
 
-Misuse is a compile error: adding an adapter for another Ecosystem to a Tokio application, or spawning work that is not `Send + 'static`.
+The compiler rejects an application Message enum that lacks `Send` at `App::builder()` and an adapter written for another Ecosystem when the adapter is added. Work spawned by a Tokio adapter must implement `Send + 'static` to compile.
 
 ## Not promised
 
@@ -58,3 +62,4 @@ Can a standalone runtime drain the Hub and use unchanged adapters without the ad
 - **Public hub** (compiler). TokioHub is public and its report queue is parameterized by the application enum on the runtime side. [Source](../../../crates/ganzir-ecosystem-tokio/src/lib.rs)
 - **Bounded intake** (test). A busy adapter still allows delivery and the shutdown deadline to end the run. [Source](../../../crates/ganzir-tokio/tests/tokio.rs)
 - **Tokio roster** (test). The roster precedes RunStart and the resolved config precedes delivery. [Source](../../../crates/ganzir-tokio/tests/tokio.rs)
+- **Send Message enum** (compiler). The compile-fail doctest rejects a Tokio application whose Message enum includes an Rc-backed Fact. [Source](../../../crates/ganzir-tokio/src/lib.rs)

@@ -97,7 +97,7 @@ use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 use core::num::NonZeroU32;
 
-use ganzir::{Adapter, Contains, Ecosystem, PluginId};
+use ganzir::{Adapter, Contains, Ecosystem, Executes, PluginId};
 use ganzir_run::DriverDefaults;
 
 /// The Ecosystem of adapters written for deterministic simulation.
@@ -113,11 +113,13 @@ impl Ecosystem for Sim {
     fn after(at: VirtualTime, d: VirtualDuration) -> VirtualTime {
         VirtualTime(at.0.saturating_add(d.0))
     }
+}
 
-    fn execute<A, M>(hub: &mut SimHub<M>, owner: PluginId, adapter: &mut A, cmd: A::Command)
+impl<M: 'static> Executes<M> for Sim {
+    fn execute<A>(hub: &mut SimHub<M>, owner: PluginId, adapter: &mut A, cmd: A::Command)
     where
         A: Adapter<Ecosystem = Self>,
-        M: Contains<A::Outcome> + Send + 'static,
+        M: Contains<A::Outcome>,
     {
         let mut cx = SimCx {
             now: hub.now,

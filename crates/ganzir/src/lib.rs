@@ -33,7 +33,9 @@
 //! #     type Hub<M> = ();
 //! #     type Instant = u64; type Duration = u64;
 //! #     fn after(at: u64, d: u64) -> u64 { at.saturating_add(d) }
-//! #     fn execute<A: Adapter<Ecosystem = Self>, M: Contains<A::Outcome> + Send + 'static>(_: &mut (), _: PluginId, _: &mut A, _: A::Command) {}
+//! # }
+//! # impl<M: 'static> ganzir::Executes<M> for AnyEco {
+//! #     fn execute<A: Adapter<Ecosystem = Self>>(_: &mut (), _: PluginId, _: &mut A, _: A::Command) where M: Contains<A::Outcome> {}
 //! # }
 //!
 //! #[derive(Debug, Clone, PartialEq, Eq)]
@@ -128,7 +130,7 @@ mod preflight;
 mod roster;
 mod schedule;
 
-pub use adapter::{Adapter, AdapterFor, Ecosystem};
+pub use adapter::{Adapter, AdapterFor, Ecosystem, Executes};
 pub use app::{Adapted, App, AppBuilder, Cons, Nil, Plugin, Plugins};
 pub use cancel::{Answer, Cancel, Canceled, Cancellation};
 pub use driver::{Driver, DriverSettings, Progress, Witness};

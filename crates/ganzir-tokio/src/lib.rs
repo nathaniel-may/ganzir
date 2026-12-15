@@ -84,6 +84,29 @@
 //! }
 //! ```
 //!
+//! The application Message enum must be `Send`. Reporters can send any
+//! Outcome wrapped in that enum from a worker thread. A Fact containing
+//! `Rc<str>` causes a compile error at `App::builder()`.
+//!
+//! ```compile_fail,E0277
+//! use std::rc::Rc;
+//! use ganzir::App;
+//! use ganzir_ecosystem_tokio::Tokio;
+//! use ganzir_signal::SignalOutcome;
+//!
+//! #[derive(Debug, Clone, PartialEq, Eq)]
+//! struct LocalFact(Rc<str>);
+//! ganzir_macros::fact!(LocalFact);
+//! ganzir_macros::messages! {
+//!     enum LocalMsg {
+//!         LocalFact(LocalFact),
+//!         SignalOutcome(SignalOutcome),
+//!     }
+//! }
+//!
+//! let _ = App::<Tokio, LocalMsg>::builder();
+//! ```
+//!
 //! # Copying this runtime
 //!
 //! This runtime is deliberately a thin shell over

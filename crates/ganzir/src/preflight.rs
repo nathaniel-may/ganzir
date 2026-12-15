@@ -46,7 +46,9 @@ use crate::roster::PluginLabel;
 /// #     type Hub<M> = ();
 /// #     type Instant = u64; type Duration = u64;
 /// #     fn after(at: u64, d: u64) -> u64 { at.saturating_add(d) }
-/// #     fn execute<A: Adapter<Ecosystem = Self>, M: Contains<A::Outcome> + Send + 'static>(_: &mut (), _: PluginId, _: &mut A, _: A::Command) {}
+/// # }
+/// # impl<M: 'static> ganzir::Executes<M> for AnyEco {
+/// #     fn execute<A: Adapter<Ecosystem = Self>>(_: &mut (), _: PluginId, _: &mut A, _: A::Command) where M: Contains<A::Outcome> {}
 /// # }
 /// #[derive(Debug, Clone, PartialEq, Eq)]
 /// pub struct Tick;
@@ -240,7 +242,9 @@ pub struct PreflightReport {
 /// #     type Hub<M> = ();
 /// #     type Instant = u64; type Duration = u64;
 /// #     fn after(at: u64, d: u64) -> u64 { at.saturating_add(d) }
-/// #     fn execute<A: Adapter<Ecosystem = Self>, M: Contains<A::Outcome> + Send + 'static>(_: &mut (), _: PluginId, _: &mut A, _: A::Command) {}
+/// # }
+/// # impl<M: 'static> ganzir::Executes<M> for AnyEco {
+/// #     fn execute<A: Adapter<Ecosystem = Self>>(_: &mut (), _: PluginId, _: &mut A, _: A::Command) where M: Contains<A::Outcome> {}
 /// # }
 ///
 /// #[derive(Debug, Clone, PartialEq, Eq)]

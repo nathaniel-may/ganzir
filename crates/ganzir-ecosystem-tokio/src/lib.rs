@@ -9,6 +9,9 @@
 //! The clock is Tokio's monotonic [`Instant`](tokio::time::Instant), and the driver's
 //! default settings are [`Tokio`]'s [`DriverDefaults`].
 //!
+//! The application Message enum must be `Send` so reporters can send wrapped
+//! Outcomes from worker threads to the runtime.
+//!
 //! Work an adapter spawns is `Send + 'static`, because it may run on any of
 //! the runtime's worker threads.
 //!
@@ -111,7 +114,7 @@ use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::Duration;
 
-use ganzir::{Adapter, Contains, Ecosystem, PluginId};
+use ganzir::{Adapter, Contains, Ecosystem, Executes, PluginId};
 use ganzir_run::DriverDefaults;
 use tokio::runtime::Handle;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -146,11 +149,13 @@ impl Ecosystem for Tokio {
         }
         at.checked_add(fits).unwrap_or(at)
     }
+}
 
-    fn execute<A, M>(hub: &mut TokioHub<M>, owner: PluginId, adapter: &mut A, cmd: A::Command)
+impl<M: Send + 'static> Executes<M> for Tokio {
+    fn execute<A>(hub: &mut TokioHub<M>, owner: PluginId, adapter: &mut A, cmd: A::Command)
     where
         A: Adapter<Ecosystem = Self>,
-        M: Contains<A::Outcome> + Send + 'static,
+        M: Contains<A::Outcome>,
     {
         let tx = hub.tx.clone();
         let mut cx = TokioCx {

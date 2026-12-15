@@ -12,11 +12,13 @@ impl Ecosystem for Here {
     fn after(at: u64, duration: u64) -> u64 {
         at.saturating_add(duration)
     }
+}
 
-    fn execute<A, M>((): &mut (), _: PluginId, _: &mut A, _: A::Command)
+impl<M: 'static> crate::Executes<M> for Here {
+    fn execute<A>((): &mut (), _: PluginId, _: &mut A, _: A::Command)
     where
         A: Adapter<Ecosystem = Self>,
-        M: Contains<A::Outcome> + Send + 'static,
+        M: Contains<A::Outcome>,
     {
     }
 }

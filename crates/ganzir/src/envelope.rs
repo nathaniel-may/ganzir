@@ -10,7 +10,7 @@ use core::marker::PhantomData;
 ///
 /// Instance-local: it names a plugin to Witnesses, in [`Route`], and as the
 /// owner an Outcome travels with from
-/// [`Ecosystem::execute`](crate::Ecosystem::execute) to
+/// [`Executes::execute`](crate::Executes::execute) to
 /// [`Driver::step`](crate::Driver::step), and names the plugin's flow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize), serde(transparent))]
