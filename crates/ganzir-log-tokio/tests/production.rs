@@ -86,9 +86,7 @@ fn run_one(logging: &Logging, config: &LogConfig, seed: u64) {
         .enable_all()
         .build()
         .expect("runtime");
-    let Ok(runtime) = MultiThread::try_from(runtime) else {
-        panic!("expected a multi-thread Tokio runtime");
-    };
+    let runtime = MultiThread::try_from(runtime).expect("multi-thread runtime");
     let exit = run(
         runtime,
         app,

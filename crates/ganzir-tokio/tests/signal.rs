@@ -63,9 +63,7 @@ fn sigterm_stops_the_application_cleanly() {
         .build()
         .expect("preflight");
     let rt = tokio::runtime::Runtime::new().expect("build the tokio runtime");
-    let Ok(rt) = MultiThread::try_from(rt) else {
-        panic!("expected a multi-thread Tokio runtime");
-    };
+    let rt = MultiThread::try_from(rt).expect("multi-thread runtime");
     let result = run(
         rt,
         app,

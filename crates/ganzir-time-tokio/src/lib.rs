@@ -362,9 +362,7 @@ mod tests {
             .enable_time()
             .build()
             .expect("runtime");
-        let Ok(rt) = ganzir_tokio::MultiThread::try_from(rt) else {
-            panic!("expected a multi-thread Tokio runtime");
-        };
+        let rt = ganzir_tokio::MultiThread::try_from(rt).expect("multi-thread runtime");
         let app = App::builder()
             .add_plugin(ganzir_time::plugin(TokioTime::default()))
             .add_plugin(Alarms)

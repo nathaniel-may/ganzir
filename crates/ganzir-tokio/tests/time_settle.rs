@@ -127,9 +127,7 @@ impl Witness<Msg> for Answers {
 #[test]
 fn stopping_answers_each_open_timer_once() {
     let rt = tokio::runtime::Runtime::new().expect("build the tokio runtime");
-    let Ok(rt) = MultiThread::try_from(rt) else {
-        panic!("expected a multi-thread Tokio runtime");
-    };
+    let rt = MultiThread::try_from(rt).expect("multi-thread runtime");
     let app = App::builder()
         .add_plugin(ganzir_time::plugin(TokioTime::default()))
         .add_plugin(Settles::default())

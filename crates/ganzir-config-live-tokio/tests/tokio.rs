@@ -221,9 +221,7 @@ fn edits_to_the_file_become_facts() {
         })
     };
     let rt = tokio::runtime::Runtime::new().expect("runtime");
-    let Ok(rt) = MultiThread::try_from(rt) else {
-        panic!("expected a multi-thread Tokio runtime");
-    };
+    let rt = MultiThread::try_from(rt).expect("multi-thread runtime");
     let mut seen = Seen {
         facts: Vec::new(),
         steps,
