@@ -24,7 +24,7 @@ use ganzir_signal::SignalOutcome;
 use ganzir_signal_sim::SimSignal;
 use ganzir_signal_tokio::TokioSignal;
 use ganzir_sim::{Recorder, SimConfig, SimRun};
-use ganzir_tokio::{TokioConfig, TokioRun};
+use ganzir_tokio::{MultiThread, TokioConfig, TokioRun};
 
 /// Publish a numbered item after a delay.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -328,7 +328,7 @@ pub fn run_tokio(
         .add_plugin((ReportProgress, PrintProgress))
         .add_plugin(ganzir_signal::plugin(TokioSignal))
         .build()?;
-    let runtime = tokio::runtime::Runtime::new()?;
+    let runtime = MultiThread::try_from(tokio::runtime::Runtime::new()?)?;
     Ok(ganzir_tokio::run(
         runtime,
         app,

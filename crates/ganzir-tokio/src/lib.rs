@@ -26,7 +26,7 @@
 //!     Started, Wiring,
 //! };
 //! use ganzir_run::{InstanceId, NoWitness};
-//! use ganzir_tokio::{TokioConfig, run};
+//! use ganzir_tokio::{MultiThread, TokioConfig, run};
 //! use ganzir_signal::SignalOutcome;
 //! use ganzir_signal_tokio::TokioSignal;
 //! use ganzir_time::{TimeIs, TimeOutcome, TimerFired, TimerRequested, When};
@@ -76,7 +76,7 @@
 //!     // `main` makes the id once, and would pass it to any plugin that
 //!     // wants it too.
 //!     let instance = InstanceId::random()?;
-//!     let rt = tokio::runtime::Runtime::new()?;
+//!     let rt = MultiThread::try_from(tokio::runtime::Runtime::new()?)?;
 //!     // No config loaded (`&()`), and no Witness.
 //!     let result = run(rt, app, TokioConfig::default(), &(), instance, &mut NoWitness);
 //!     assert_eq!(result.exit, ExitReason::Clean, "{result}");
@@ -146,7 +146,7 @@ use std::time::Duration;
 use ganzir::{App, DriverSettings, ExitReason, Messages, PluginOrder, Plugins, Progress};
 use ganzir_ecosystem_tokio::{Tokio, TokioHub};
 use ganzir_run::{DriverDefaults, InstanceId, RunWitness, passed_deadline, start_run};
-use tokio::runtime::Runtime;
+use tokio::runtime::{Runtime, RuntimeFlavor};
 use tokio::time::Instant;
 
 /// Bootstrap config for a tokio instance: the driver's settings.
@@ -219,13 +219,71 @@ impl fmt::Display for TokioRun {
     }
 }
 
+/// A Tokio runtime whose workers can run adapter tasks during Message delivery.
+///
+/// On a current-thread runtime, adapter tasks run only while the driver waits.
+/// A long run of deliveries can delay timers and reports until the driver waits
+/// again.
+///
+/// # Examples
+///
+/// ```
+/// use ganzir_tokio::MultiThread;
+/// use tokio::runtime::Builder;
+///
+/// let runtime = Builder::new_multi_thread().enable_all().build()?;
+/// let runtime = MultiThread::try_from(runtime)?;
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[derive(Debug)]
+pub struct MultiThread(Runtime);
+
+impl TryFrom<Runtime> for MultiThread {
+    type Error = NotMultiThread;
+
+    /// Checks that `runtime` uses Tokio's multi-thread runtime.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`NotMultiThread`] for any other runtime flavor. Recover the
+    /// runtime with [`NotMultiThread::into_runtime`].
+    fn try_from(runtime: Runtime) -> Result<Self, Self::Error> {
+        match runtime.handle().runtime_flavor() {
+            RuntimeFlavor::MultiThread => Ok(Self(runtime)),
+            _ => Err(NotMultiThread(runtime)),
+        }
+    }
+}
+
+/// A Tokio runtime rejected by [`MultiThread::try_from`] because of its flavor.
+pub struct NotMultiThread(Runtime);
+
+impl NotMultiThread {
+    /// Returns the Tokio runtime supplied to the conversion.
+    pub fn into_runtime(self) -> Runtime {
+        self.0
+    }
+}
+
+impl fmt::Display for NotMultiThread {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("build the Tokio runtime with Builder::new_multi_thread()")
+    }
+}
+
+impl fmt::Debug for NotMultiThread {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // A main returning Result prints the error using Debug.
+        fmt::Display::fmt(self, f)
+    }
+}
+
+impl std::error::Error for NotMultiThread {}
+
 /// Runs `app` on `rt` until it exits, blocking the calling thread.
 ///
-/// The caller builds `rt`, choosing its worker threads and anything else
-/// tokio lets it configure. It must be a multi-thread runtime: on a
-/// current-thread one, adapters' work runs only while the driver waits,
-/// so a long run of deliveries stalls every timer and report until it
-/// ends. It needs tokio's time driver
+/// The caller configures a Tokio runtime and converts it to [`MultiThread`].
+/// The runtime needs tokio's time driver
 /// ([`enable_time`](tokio::runtime::Builder::enable_time)), and the signal
 /// adapter needs its IO driver too, so `enable_all` is simplest. The driver
 /// runs on the calling thread and delivers one Message at a time; each
@@ -264,7 +322,7 @@ impl fmt::Display for TokioRun {
 /// [`spawn_blocking`](tokio::task::spawn_blocking).
 // design-basis:flows-served-in-turn
 pub fn run<M, P, W, C>(
-    rt: Runtime,
+    rt: MultiThread,
     app: App<Tokio, M, P>,
     cfg: TokioConfig,
     config: &C,
@@ -277,6 +335,7 @@ where
     W: RunWitness<M>,
     C: fmt::Debug + ?Sized,
 {
+    let MultiThread(rt) = rt;
     let span = tracing::trace_span!(target: "ganzir::runtime", "instance", instance = %instance);
     let _entered = span.enter();
     let mut driver = start_run(app, cfg.driver, instance, &cfg, config, witness);
@@ -337,7 +396,32 @@ mod tests {
 
     use ganzir::ExitReason;
 
-    use super::TokioRun;
+    use tokio::runtime::{Builder, RuntimeFlavor};
+
+    use super::{MultiThread, TokioRun};
+
+    #[test]
+    fn current_thread_runtime_is_rejected_and_recoverable() {
+        let runtime = Builder::new_current_thread().build().expect("runtime");
+        let task = runtime.spawn(async { 42 });
+
+        let error = MultiThread::try_from(runtime).expect_err("reject current-thread runtime");
+        let guidance = "build the Tokio runtime with Builder::new_multi_thread()";
+        assert_eq!(error.to_string(), guidance);
+        assert_eq!(format!("{error:?}"), guidance);
+
+        let runtime = error.into_runtime();
+        assert_eq!(
+            runtime.handle().runtime_flavor(),
+            RuntimeFlavor::CurrentThread
+        );
+        assert_eq!(
+            runtime
+                .block_on(task)
+                .expect("task on the returned runtime"),
+            42
+        );
+    }
 
     #[test]
     fn a_deadline_exit_names_the_deadline() {

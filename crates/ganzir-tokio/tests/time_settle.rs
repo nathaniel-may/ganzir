@@ -17,7 +17,7 @@ use ganzir_ecosystem_tokio::Tokio;
 use ganzir_run::{DriverDefaults, InstanceId, RunStart, RunWitness};
 use ganzir_time::{TimeIs, TimeOutcome, TimerFired, TimerRequested, When};
 use ganzir_time_tokio::TokioTime;
-use ganzir_tokio::{TokioConfig, run};
+use ganzir_tokio::{MultiThread, TokioConfig, run};
 
 /// Fact: how one of [`Settles`]' timers was answered.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -127,6 +127,9 @@ impl Witness<Msg> for Answers {
 #[test]
 fn stopping_answers_each_open_timer_once() {
     let rt = tokio::runtime::Runtime::new().expect("build the tokio runtime");
+    let Ok(rt) = MultiThread::try_from(rt) else {
+        panic!("expected a multi-thread Tokio runtime");
+    };
     let app = App::builder()
         .add_plugin(ganzir_time::plugin(TokioTime::default()))
         .add_plugin(Settles::default())

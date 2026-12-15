@@ -112,6 +112,9 @@ fn tokio_answers_work_open_at_stopping() {
     };
     let instance = InstanceId::random().expect("operating system provides entropy");
     let runtime = tokio::runtime::Runtime::new().expect("Tokio runtime");
+    let Ok(runtime) = ganzir_tokio::MultiThread::try_from(runtime) else {
+        panic!("expected a multi-thread Tokio runtime");
+    };
     let run = ganzir_tokio::run(
         runtime,
         app,

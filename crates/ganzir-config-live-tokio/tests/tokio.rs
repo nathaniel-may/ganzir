@@ -23,7 +23,7 @@ use ganzir_ecosystem_tokio::Tokio;
 use ganzir_run::{InstanceId, RunStart, RunWitness};
 use ganzir_time::{TimeIs, TimeOutcome, TimerFired, TimerRequested, When};
 use ganzir_time_tokio::TokioTime;
-use ganzir_tokio::{TokioConfig, run};
+use ganzir_tokio::{MultiThread, TokioConfig, run};
 use tracing::field::{Field, Visit};
 use tracing::{Event, Level, Subscriber};
 use tracing_subscriber::layer::{Context, Layer, SubscriberExt};
@@ -221,6 +221,9 @@ fn edits_to_the_file_become_facts() {
         })
     };
     let rt = tokio::runtime::Runtime::new().expect("runtime");
+    let Ok(rt) = MultiThread::try_from(rt) else {
+        panic!("expected a multi-thread Tokio runtime");
+    };
     let mut seen = Seen {
         facts: Vec::new(),
         steps,
