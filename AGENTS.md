@@ -28,12 +28,12 @@ Add a Changie fragment for each pull request unless it touches only `docs/design
    ```
 
    It edits the working tree and commits nothing. Each refusal says what to do. Review the diff and `.changes/v0.5.0.md`.
-2. **Review.** Commit, push and open an ordinary pull request. Merge it by any method once its checks pass. If `main` moved, update the branch first so the checks run on what will merge. If that brings in a fragment, Semver fails: prepare again from the new tip.
+2. **Review.** Commit, push and open an ordinary pull request. Once its checks pass, merge it with a merge commit: Publish release requires the selected commit to raise the version of its first parent on `main`. If `main` moved, update the branch first so the checks run on what will merge. If that brings in a fragment, Semver fails: prepare again from the new tip.
 3. **Publish.** Once CI passes on the merge commit, run the **Publish release** workflow on `main` with the pull request's number. It selects that commit, rehearses a consumer against it, tags it and creates the GitHub Release.
 
 Between the merge and the publication, `main`'s version and dependency snippets name a tag that doesn't exist yet. Ordinary pull requests can keep merging. Publish before preparing the next release.
 
-If publication fails, do what the message says and run it again with the same number. It creates only what is missing. It stops on a draft Release, or on a tag that points at another commit. Never move or delete a release tag. If the merged release can't be published, revert its pull request and prepare again.
+If publication fails, do what the message says and run it again with the same number. It creates only what is missing. It stops on a draft Release, or on a tag that points at another commit. Never move or delete a release tag. If the merged release can't be published and its tag doesn't exist yet, revert its pull request and prepare again. Never revert a tagged release: finish publishing it, or prepare a higher version. If Publish keeps refusing a tagged release that has no GitHub Release, its message has the command that creates the Release by hand. Semver fails when `main`'s version is below the newest tag.
 
 Repository settings: `main` requires the Quality gate, Verus, MSRV, Public API and Semver checks, and any rule on `v*` tags must let GitHub Actions create them. A release needs no secret, App or environment. To scan a candidate for private names, run `scripts/rehearse-release.py` locally with `--private-pattern` or `GANZIR_PRIVATE_PATTERNS` (one regular expression per line).
 

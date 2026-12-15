@@ -93,6 +93,15 @@ def releases(root, *, remote=False):
     return sorted(parse_version(tag[1:]) for tag in tags if tag[0] == "v" and VERSION.fullmatch(tag[1:]))
 
 
+def require_not_behind(version, newest):
+    if version < newest:
+        raise Refused(
+            f"the workspace version {show(version)} is below the newest release tag v{show(newest)}, and a tagged release "
+            f"can't be taken back; undo the change that lowered it, then finish publishing v{show(newest)} or prepare a "
+            "higher version"
+        )
+
+
 def has_fragments(root):
     return any((root / UNRELEASED).glob("*.yaml"))
 
@@ -207,7 +216,10 @@ def semver_plan(root, base):
             f"this releases v{show(version)} but {UNRELEASED}/ has fragments, so main gained changes after the release "
             "was prepared; prepare it again from the tip of main"
         )
-    earlier = [release for release in releases(root) if release < version or (release == version and not candidate)]
+    released = releases(root)
+    if released:
+        require_not_behind(version, released[-1])
+    earlier = [release for release in released if release < version or not candidate]
     if not earlier:
         raise Refused("there is no earlier v* release tag to compare with; run `git fetch --tags`")
     target = suggested_version(root) if has_fragments(root) else version
@@ -267,6 +279,7 @@ def prepare(root, requested):
         raise Refused("origin has no v* release tag to release after; push the previous release's tag first")
     previous = released[-1]
     current = manifest_version((root / "Cargo.toml").read_text())
+    require_not_behind(current, previous)
     if current != previous:
         raise Refused(
             f"main is at v{show(current)} but the newest tag is v{show(previous)}; finish v{show(current)} first by "
@@ -319,6 +332,18 @@ def require_tag_free(tag, tagged, sha):
                       "Never move a release tag: prepare a higher version instead")
 
 
+def start_over(tag, tagged):
+    """What to do about a merged release that can't be published as it is."""
+    if tagged:
+        # Names the repository for both tools, so a fork, a local tag or a missing one can't change what is published.
+        return (f"{tag} is already tagged, so don't revert its pull request: finish publishing it, or prepare a higher version. "
+                "If its GitHub Release is missing and Publish release keeps refusing, create it by hand with "
+                f"`git fetch https://github.com/{REPOSITORY} refs/tags/{tag} && "
+                f"git show FETCH_HEAD:.changes/{tag}.md > /tmp/{tag}.md && "
+                f"gh release create {tag} --repo {REPOSITORY} --verify-tag --title {tag} --notes-file /tmp/{tag}.md`")
+    return f"{tag} has no tag yet, so revert its pull request and prepare the release again from the tip of main"
+
+
 def require_on_main(root, sha):
     git(root, "fetch", "--quiet", "origin", f"+refs/heads/main:refs/remotes/{MAIN}")
     if git(root, "merge-base", sha, MAIN) != sha:
@@ -346,43 +371,35 @@ def select(root, repo, number):
     require_on_main(root, sha)
     version = version_at(root, sha)
     tag = f"v{show(version)}"
-
-    # What the pull request itself changed, however it was merged: a later pull
-    # request's merge commit has the release's version too, but its own head
-    # and the commit it forked from agree.
-    git(root, "fetch", "--quiet", "origin", f"refs/pull/{number}/head")
-    head = pull["head"]["sha"]
-    fork = git(root, "merge-base", head, f"{sha}^1")
-    if not version_at(root, fork) < version_at(root, head) == version:
-        raise Refused(f"#{number} does not raise the version, so it is not a release pull request; "
-                      f"give the number of the one that prepared {tag}")
-
     tagged = remote_tag(root, tag)
+    if not version > version_at(root, f"{sha}^1"):
+        raise Refused(f"#{number}'s merge commit {sha} does not raise main's version. Either #{number} is not the release's "
+                      f"pull request: give the number of the one that prepared {tag}. Or it is, and was rebase-merged with "
+                      f"several commits: {start_over(tag, tagged)}. Always merge a release with a merge commit")
     require_tag_free(tag, tagged, sha)
     if tagged is None:
         require_current(root, version, sha)
     files = git(root, "ls-tree", "--name-only", sha, f".changes/{tag}.md", f"{UNRELEASED}/").splitlines()
     if f".changes/{tag}.md" not in files:
-        raise Refused(f"{sha} has no release notes .changes/{tag}.md; revert #{number} and prepare the release again")
+        raise Refused(f"{sha} has no release notes .changes/{tag}.md; {start_over(tag, tagged)}")
     if any(file.endswith(".yaml") for file in files):
-        raise Refused(f"{sha} has unreleased fragments, so {tag}'s notes are incomplete; revert #{number} and prepare "
-                      "the release again from the tip of main")
-    require_ci(repo, sha)
+        raise Refused(f"{sha} has unreleased fragments, so {tag}'s notes are incomplete; {start_over(tag, tagged)}")
+    require_ci(repo, sha, start_over(tag, tagged))
     print(f"#{number} releases {tag} at {sha}")
     return sha
 
 
-def require_ci(repo, sha):
+def require_ci(repo, sha, otherwise):
     """The one evidence for the full gate, Semver and Verus: CI's run of the push that merged `sha`."""
     runs = api(f"repos/{repo}/actions/workflows/ci.yml/runs?head_sha={sha}&event=push&branch=main&per_page=1")["workflow_runs"]
     if not runs:
         raise Refused(f"CI has no run for the push of {sha}; if it merged a moment ago, run Publish release again shortly. "
-                      "If its CI was skipped, revert the pull request and prepare the release again")
+                      f"If its CI was skipped: {otherwise}")
     if runs[0]["status"] != "completed":
         raise Refused(f"CI is still running on {sha}: {runs[0]['html_url']}; run Publish release again once it passes")
     if runs[0]["conclusion"] != "success":
         raise Refused(f"CI ended with {runs[0]['conclusion']} on {sha}: {runs[0]['html_url']}; re-run its failed jobs if the "
-                      "failure was transient, otherwise revert the pull request and prepare the release again")
+                      f"failure was transient. Otherwise, {otherwise}")
 
 
 def publish(root, repo, sha):

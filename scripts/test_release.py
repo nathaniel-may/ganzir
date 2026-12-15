@@ -188,6 +188,10 @@ class Prepare(Repository):
         self.git("tag", "v0.5.0")  # A tag that was never pushed published nothing.
         self.refuses("0.6.0", "finish v0.5.0 first")
 
+    def test_refuses_when_main_is_below_a_published_tag(self):
+        self.git("push", "--quiet", "origin", "v0.4.0:refs/tags/v0.5.0")
+        self.refuses("0.6.0", "0.4.0 is below the newest release tag v0.5.0")
+
 
 class Check(Repository):
     def fails(self, message):
@@ -307,6 +311,12 @@ class Semver(Repository):
         self.assertEqual(types, ["patch", "minor", "major"])
         self.assertEqual(release.release_type((0, 9, 0), (1, 0, 0)), "major")
 
+    def test_a_version_below_the_newest_tag_is_refused(self):
+        # As after reverting a release that was already tagged.
+        self.git("tag", "v0.5.0")
+        with self.assertRaisesRegex(Refused, "0.4.0 is below the newest release tag v0.5.0.*finish publishing v0.5.0 or prepare a higher"):
+            self.plan()
+
 
 class Publish(Repository):
     """Publish release against a stubbed GitHub, with release pull request 1 merged as `self.sha`."""
@@ -340,16 +350,11 @@ class Publish(Repository):
     def release_changes(self):
         release.prepare(self.root, "0.5.0")
         self.commit("Release v0.5.0")
-        # A second commit, such as one a review asked for.
-        self.write("notes.txt", "reviewed\n")
-        self.commit("Review")
 
     def merge(self, number, change, method="merge", start="main"):
         """Make `change` on a branch from `start`, merge it into main as GitHub would, and pass its CI."""
         self.git("switch", "--quiet", "--create", f"pull-{number}", start)
         change()
-        head = self.git("rev-parse", "HEAD")
-        self.git("push", "--quiet", "origin", f"HEAD:refs/pull/{number}/head")
         if method == "rebase":
             # GitHub always changes the committer, so the original commits stay off main.
             self.git("-c", "user.name=GitHub", "rebase", "--quiet", "--force-rebase", "main")
@@ -363,7 +368,7 @@ class Publish(Repository):
             self.git("merge", "--quiet", "--no-ff", "--message", f"Merge #{number}", f"pull-{number}")
         self.git("push", "--quiet", "origin", "main")
         sha = self.git("rev-parse", "HEAD")
-        self.pulls[number] = {"merged": True, "base": {"ref": "main"}, "head": {"sha": head}, "merge_commit_sha": sha}
+        self.pulls[number] = {"merged": True, "base": {"ref": "main"}, "merge_commit_sha": sha}
         self.ci[sha] = {"status": "completed", "conclusion": "success", "html_url": f"run-{sha}"}
         return sha
 
@@ -402,22 +407,44 @@ class Publish(Repository):
         self.assertEqual(release.check(self.root), (0, 5, 0))
         self.assertEqual(release.semver_plan(self.root, "HEAD^1"), ((0, 5, 0), "minor"))
 
-    def test_selects_a_release_merged_by_squash_or_rebase(self):
-        for method in ("squash", "rebase"):
+    def merge_again(self, change, method):
+        """Replace pull request 1 with `change`, merged by `method`."""
+        self.git("reset", "--quiet", "--hard", f"{self.sha}^1")
+        self.git("push", "--quiet", "--force", "origin", "main")
+        self.git("branch", "--delete", "--force", "pull-1")
+        self.sha = self.merge(1, change, method)
+
+    def two_commits(self):
+        self.release_changes()
+        self.write("notes.txt", "reviewed\n")
+        self.commit("Review")
+
+    def test_selects_a_release_whose_merge_is_one_commit(self):
+        for method, change in (("merge", self.two_commits), ("squash", self.two_commits), ("rebase", self.release_changes)):
             with self.subTest(method):
-                self.git("reset", "--quiet", "--hard", f"{self.sha}^1")
-                self.git("push", "--quiet", "--force", "origin", "main")
-                self.git("branch", "--delete", "--force", "pull-1")
-                self.git("push", "--quiet", "origin", ":refs/pull/1/head")
-                self.assertEqual(self.merge(1, self.release_changes, method), self.select())
-                self.git("reset", "--quiet", "--hard", self.sha)
+                self.merge_again(change, method)
+                self.assertEqual(self.select(), self.sha)
+
+    def test_refuses_a_release_rebased_as_several_commits(self):
+        self.merge_again(self.two_commits, "rebase")
+        self.refuses("rebase-merged with several commits: v0.5.0 has no tag yet, so revert .* with a merge commit")
+        self.tag(self.sha)
+        self.refuses("rebase-merged with several commits: v0.5.0 is already tagged, so don't revert.*"
+                     f"`git fetch https://github.com/{REPO} refs/tags/v0.5.0 && git show FETCH_HEAD:.changes/v0.5.0.md "
+                     f"> /tmp/v0.5.0.md && gh release create v0.5.0 --repo {REPO} ")
 
     def test_refuses_an_ordinary_pull_request_merged_before_publication(self):
         # One from before the release, whose merge commit has the release's version, and one from after it.
         self.merge(2, self.ordinary_change, start=f"{self.sha}^1")
-        self.refuses("#2 does not raise the version", 2)
+        self.refuses("#2 is not the release's pull request: give the number of the one that prepared v0.5.0", 2)
         self.merge(3, lambda: self.write("new.txt", "x") or self.commit())
-        self.refuses("#3 does not raise the version", 3)
+        self.refuses("#3 is not the release's pull request", 3)
+
+    def test_refuses_a_follow_up_branched_from_a_squashed_release(self):
+        self.merge_again(self.two_commits, "squash")
+        self.merge(2, lambda: self.write("new.txt", "x") or self.commit(), "squash", start="pull-1")
+        self.refuses("#2 is not the release's pull request", 2)
+        self.assertEqual(self.select(), self.sha)
 
     def test_refuses_a_target_that_is_not_merged_into_main(self):
         self.pulls[1]["merged"] = False
@@ -462,11 +489,13 @@ class Publish(Repository):
     def test_needs_successful_ci_on_the_exact_commit(self):
         run = self.ci[self.sha]
         run["conclusion"] = "failure"
-        self.refuses("CI ended with failure")
+        self.refuses("CI ended with failure.* v0.5.0 has no tag yet, so revert")
         run.update(status="in_progress", conclusion=None)
         self.refuses("CI is still running")
         del self.ci[self.sha]
         self.refuses("CI has no run")
+        self.tag(self.sha)
+        self.refuses("CI has no run.* v0.5.0 is already tagged, so don't revert its pull request: finish publishing it, or prepare")
 
     def test_a_retry_after_the_tag_creates_only_the_release(self):
         self.failing = True
