@@ -33,8 +33,8 @@ MAIN = "origin/main"
 VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 # A Git dependency pin on a release tag, as an extended regular expression for
 # `git grep`. It knows nothing of `.changie.yaml`, so it also finds a pin that
-# no replacement covers.
-PIN = r"""(tag["']?[[:space:]]*=[[:space:]]*["']+|--tag[[:space:]=]+["']?)v[0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z.+-]*["']?"""
+# no replacement covers. Another key that ends in "tag" is not a pin.
+PIN = r"""((^|[^[:alnum:]_-])tag["']?[[:space:]]*=[[:space:]]*["']+|--tag[[:space:]=]+["']?)v[0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z.+-]*["']?"""
 TAGGER = ("github-actions[bot]", "41898282+github-actions[bot]@users.noreply.github.com")
 
 

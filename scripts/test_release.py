@@ -206,9 +206,16 @@ class Check(Repository):
         self.edit("README.md", pin("0.4.0", "ganzir-test"), pin("0.3.0", "ganzir-test"))
         self.write("docs/guide.md", "\n" + pin("0.2.0"))
         spellings = (pin("0.1.1").replace(" = ", "\t=\t"), pin("0.1.2").replace("tag", '"tag"'), "cargo add --tag" + "  v0.1.3\n")
+        spellings += (pin("0.1.4").replace(", tag", ",tag"), "x = {tag" + ' = "v0.1.5"}\n', "tag" + ' = "v0.1.6"\n')
         self.write("docs/other.md", "".join(spellings))
         self.fails(r"README\.md:2:.*v0\.3\.0.*\n- docs/guide\.md:2:.*v0\.2\.0.*"
-                   r"\n- docs/other\.md:1:.*v0\.1\.1.*\n- docs/other\.md:2:.*v0\.1\.2.*\n- docs/other\.md:3:.*v0\.1\.3")
+                   + "".join(rf"\n- docs/other\.md:{line}:.*v0\.1\.{line}.*" for line in range(1, 7)))
+
+    def test_a_version_under_another_key_is_not_a_pin(self):
+        for key in ("image_tag", "image-tag", '"image_tag"', "2tag"):
+            with self.subTest(key):
+                self.write("docs/other.md", key + ' = "v1.2.3"\n')
+                release.check(self.root)
 
     def test_a_path_dependency_at_another_version_fails(self):
         self.edit("Cargo.toml", 'ganzir", version = "0.4.0"', 'ganzir", version = "0.4"')
