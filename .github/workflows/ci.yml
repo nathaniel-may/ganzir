@@ -16,7 +16,7 @@ jobs:
     name: Quality gate
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
 
       # Installs exactly the toolchain pinned in rust-toolchain.toml, never `stable`.
       - name: Install the pinned toolchain
@@ -52,7 +52,7 @@ jobs:
     name: Verus
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
 
       - name: Install the pinned toolchain
         run: |
@@ -60,7 +60,7 @@ jobs:
           rustc --version
 
       - name: Cache the pinned Verus release
-        uses: actions/cache@v4
+        uses: actions/cache@v6.1.0
         with:
           path: ~/.cache/verus
           key: verus-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('verification/verus-version') }}
@@ -97,7 +97,7 @@ jobs:
     name: MSRV
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
 
       - run: rustup toolchain install 1.89.0 --profile minimal
       - run: cargo +1.89.0 check --locked --lib --all-features -p ganzir -p ganzir-ecosystem-sim -p ganzir-ecosystem-tokio -p ganzir-macros -p ganzir-requests -p ganzir-run -p ganzir-signal -p ganzir-signal-sim -p ganzir-signal-tokio -p ganzir-sim -p ganzir-test -p ganzir-time -p ganzir-time-sim -p ganzir-time-tokio -p ganzir-tokio
@@ -114,7 +114,7 @@ jobs:
     name: Public API
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
 
       - name: Install the pinned toolchain
         run: |
@@ -142,7 +142,7 @@ jobs:
       BASE_SHA: ${{ github.event_name == 'push' && github.event.before || '' }}
     steps:
       # Full history and tags, for the base and the baseline tag.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
 
