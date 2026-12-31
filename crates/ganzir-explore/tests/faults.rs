@@ -520,11 +520,151 @@ fn a_late_outcome_may_make_a_program_miss_its_starting_deadline() {
     for faults in [1, 2] {
         let (ends, result) = ends(&Settings::default().faults(faults), application);
         let covered = result.unwrap_or_else(|f| panic!("{f}"));
-        assert_eq!(covered.largest_clock_moves(), 1, "{covered}");
+        // The late Outcome never arrived, so no count was tried.
+        assert_eq!(covered.largest_clock_moves(), 0, "{covered}");
         // A fresh instance started after the deadline, with nothing off.
         let late = |at| at > 0 && at < TEN_YEARS.0;
         assert!(ends.iter().flatten().any(|(_, at)| late(*at)), "{ends:?}");
     }
+}
+
+#[test]
+fn a_late_outcome_that_never_arrived_is_told_so() {
+    // Each plugin releases its Hold once its Outcome is there. A late one is
+    // still waiting when Starting's deadline ends the instance.
+    let application = |w| {
+        let holding = Script {
+            hold: true,
+            ..write_and_stop()
+        };
+        let other = Script {
+            hold: true,
+            ..idle()
+        };
+        two(holding, other, w)
+    };
+    let covered = explore("covered", &only_late(), |trial| {
+        trial.run(vec![], application);
+    })
+    .unwrap_or_else(|f| panic!("{f}"));
+    let text = covered.to_string();
+    assert!(
+        text.contains("late Outcome: 3 times, until nothing else was left to do or not arrived"),
+        "{text}"
+    );
+    assert!(!text.contains("clock move"), "{text}");
+
+    let failure = explore("reported", &only_late(), |trial| {
+        let end = trial.run(vec![], application);
+        assert_eq!(end.len(), 3, "an instance started again");
+    })
+    .expect_err("the first instance misses its deadline")
+    .to_string();
+    assert!(
+        failure.contains("was late, and it had not arrived when that instance ended."),
+        "{failure}"
+    );
+    assert!(!failure.contains("clock move"), "{failure}");
+}
+
+#[test]
+fn a_restart_with_fewer_steps_left_is_not_skipped() {
+    #[derive(Debug, Clone)]
+    enum Do {
+        /// Empties the journal, and answers how much was in it.
+        Open,
+        /// Leaves so much in the journal.
+        Journal(u32),
+        /// Answers with this number.
+        Step(u32),
+    }
+    /// The world is how much the journal holds.
+    struct Journal(Shared<u32>);
+    impl Adapter for Journal {
+        type Ecosystem = Sim;
+        type Command = Do;
+        type Outcome = Wrote;
+        fn execute(&mut self, command: Do, cx: &mut SimCx<Wrote>) {
+            let answer = self.0.change(cx, |journal| match command {
+                Do::Open => core::mem::take(journal),
+                Do::Journal(entries) => {
+                    *journal = entries;
+                    0
+                }
+                Do::Step(left) => left,
+            });
+            cx.submit_now(Wrote(answer));
+        }
+    }
+    /// Replays what the journal holds, one step for each entry, and is then
+    /// never ready. With an empty journal it starts and does its work.
+    struct Recovers {
+        held: Option<HoldKey>,
+        replays: bool,
+        /// What is still to do, the last one first.
+        work: Vec<Do>,
+    }
+    impl LogicDefinition for Recovers {
+        type Command = Do;
+        type Outcome = Wrote;
+        fn name() -> Cow<'static, str> {
+            "recovers".into()
+        }
+    }
+    impl Logic<Msg> for Recovers {
+        fn wire(w: &mut Wiring<Self, Msg>) {
+            w.on(|this: &mut Self, _: &Starting, out: &mut Out<Msg, Self>| {
+                this.held = out.hold("open the journal");
+                out.command(Do::Open);
+            })
+            .on(|_: &mut Self, _: &Started, out: &mut Out<Msg, Self>| {
+                out.command(Do::Journal(10));
+            })
+            .on(|this: &mut Self, wrote: &Wrote, out: &mut Out<Msg, Self>| {
+                if let Some(left) = wrote.0.checked_sub(1) {
+                    this.replays = this.held.is_some();
+                    out.command(Do::Step(left));
+                } else if this.replays {
+                    // It waits until Starting's deadline.
+                } else if let Some(key) = this.held.take() {
+                    out.release(key);
+                } else if let Some(next) = this.work.pop() {
+                    out.command(next);
+                } else {
+                    out.send(ShutdownRequested);
+                }
+            });
+        }
+    }
+    // The power goes while the journal holds 10 entries, and in a later run
+    // while it holds 60. The second instance replays them and misses its
+    // deadline, so the third one starts on the same world at the same time in
+    // both. Only after 10 are there enough steps left for it.
+    let explored = |settings: &Settings| {
+        explore("journal", settings, |trial| {
+            trial.run(0, |w| {
+                let recovers = Recovers {
+                    held: None,
+                    replays: false,
+                    work: vec![Do::Step(150), Do::Journal(0), Do::Journal(60)],
+                };
+                App::<Sim, Msg>::builder().add_plugin((recovers, Journal(w)))
+            });
+        })
+    };
+    let settings = only_power().max_steps(200);
+    let [skipping, thorough] = [settings.clone(), settings.thorough()]
+        .map(|settings| explored(&settings).expect_err("too few steps are left"));
+    for failure in [&skipping, &thorough] {
+        assert_eq!(failure.kind(), FailureKind::Instance, "{failure}");
+        let text = failure.to_string();
+        assert!(
+            text.contains("kept missing a phase deadline, for 200 steps in all"),
+            "{text}"
+        );
+        assert!(text.contains("carried out `Journal(60)`"), "{text}");
+    }
+    assert_eq!(skipping.plan(), thorough.plan());
 }
 
 #[test]

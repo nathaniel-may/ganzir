@@ -32,6 +32,12 @@ use crate::settings::{OverLimit, Settings};
 /// failed from an exploration that could not be done, such as one with more
 /// runs than [`Settings::max_runs`] allows.
 ///
+/// # Panics
+///
+/// Panics if dropping `body` does, as when a value that it captured panics in
+/// its `Drop`. That panic comes out in place of the [`Coverage`] or the
+/// [`Failure`].
+///
 /// # Abort
 ///
 /// The process aborts, and the [`Failure`] is lost, if a `Drop` in the

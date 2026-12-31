@@ -18,6 +18,12 @@ use syn::{Error, Expr, FnArg, ItemFn, ReturnType, Token, parenthesized, parse_ma
 /// Runs a test's body again under every fault.
 ///
 /// See `ganzir-explore`, which re-exports it, for the settings and an example.
+///
+/// # Abort
+///
+/// The process aborts, and the report is lost, if a `Drop` in the application
+/// or in the test's body panics while a panic unwinds, as anywhere in Rust. A
+/// test built with `panic = "abort"` aborts at its first panic.
 #[proc_macro_attribute]
 pub fn test(settings: TokenStream, item: TokenStream) -> TokenStream {
     let settings = parse_macro_input!(settings as Settings);

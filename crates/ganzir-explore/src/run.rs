@@ -386,7 +386,8 @@ impl What {
     }
 }
 
-/// Everything that a fresh instance can see.
+/// Everything that a fresh instance can see, and what else decides how the run
+/// goes on.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Restart {
     /// It fixes the instance id, and the instance's order with it.
@@ -396,15 +397,19 @@ pub(crate) struct Restart {
     /// The world's `Debug` text. Two worlds that differ may give a `Hasher`
     /// the same bytes, so a restart is only the same if this is too.
     pub(crate) text: Rc<str>,
+    /// The steps that instances before it used up of the limit it shares with
+    /// them.
+    pub(crate) spent: u64,
 }
 
 impl Restart {
-    fn new(instance: u32, at: VirtualTime, world: &Snapshot) -> Self {
+    fn new(instance: u32, at: VirtualTime, world: &Snapshot, spent: u64) -> Self {
         Self {
             instance,
             at,
             world: Rc::clone(&world.bytes),
             text: Rc::clone(&world.text),
+            spent,
         }
     }
 }
@@ -475,6 +480,19 @@ pub(crate) struct Hit {
     /// words what the instance had done before it.
     pub(crate) by: Rc<str>,
     pub(crate) what: Rc<str>,
+    /// Whether a late Outcome came through. No other fault changes it.
+    pub(crate) arrival: Arrival,
+}
+
+/// Whether a late Outcome came through before its instance ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Arrival {
+    NotYet,
+    /// After all the clock moves it had to wait for.
+    Counted,
+    /// Before that, because nothing else was left to do or to keep the wait
+    /// from going on without end.
+    Anyway,
 }
 
 /// One run while it goes on, and what it left behind.
@@ -500,8 +518,6 @@ pub(crate) struct Session {
     pub(crate) hits: Vec<Hit>,
     pub(crate) stalled: bool,
     pub(crate) clock_moves: u64,
-    /// The most clock moves that a late Outcome waited for.
-    pub(crate) waited: u64,
     /// The most Commands after which a second instance lost its power.
     pub(crate) cut_after: u64,
     /// Whether a late Outcome came through early, to keep a wait from going on
@@ -603,7 +619,7 @@ impl Session {
             }
             spent = streak;
             if self.settled {
-                let restart = Restart::new(self.started, at, &world.snapshot());
+                let restart = Restart::new(self.started, at, &world.snapshot(), spent);
                 if self
                     .seen
                     .covers(&self.settings, self.order, &restart, self.left)
@@ -718,6 +734,16 @@ impl Session {
         Ok(Some(fault))
     }
 
+    /// Notes how the late Outcomes of these faults came through. Every fault
+    /// that happened has one hit, in the order of the plan.
+    fn arrive(&mut self, through: &[(usize, Arrival)]) {
+        for &(fault, arrival) in through {
+            if let Some(hit) = self.hits.get_mut(fault) {
+                hit.arrival = arrival;
+            }
+        }
+    }
+
     fn step(&mut self) -> u64 {
         self.next_step = self.next_step.saturating_add(1);
         self.next_step
@@ -780,7 +806,7 @@ impl Session {
 
         let mut carried: Vec<(Rc<str>, Rc<str>)> = Vec::new();
         let mut held = Held::default();
-        let mut ready: Vec<(PluginId, M)> = Vec::new();
+        let mut ready = Let::default();
         let mut moves: u64 = 0;
         // The points where a late Outcome came through, each with the clock's
         // count then.
@@ -807,7 +833,10 @@ impl Session {
             steps = steps.saturating_add(1);
             let step = self.step();
 
-            let mut arrived = core::mem::take(&mut ready);
+            let Let {
+                outcomes: mut arrived,
+                mut through,
+            } = core::mem::take(&mut ready);
             // Everything that is due is compared before a fault can hit any
             // of it.
             let mut due_now = Vec::new();
@@ -837,6 +866,7 @@ impl Session {
                             instance,
                             by,
                             what,
+                            arrival: Arrival::NotYet,
                         });
                         Some(Until {
                             since: moves,
@@ -868,8 +898,12 @@ impl Session {
                     || steps.saturating_sub(first.since.max(moved_at)) > STEPS_AT_ONCE
             }) {
                 self.hurried = true;
-                arrived.extend(self.let_go(&mut held, moves, step, true, &mut let_go)?);
+                let more = self.let_go(&mut held, moves, step, true, &mut let_go)?;
+                arrived.extend(more.outcomes);
+                through.extend(more.through);
             }
+            // Before the step, because a handler can panic on one.
+            self.arrive(&through);
 
             match driver.step(hub.now(), arrived, &mut log, &mut scheduler) {
                 Progress::Delivered { .. } => {
@@ -901,6 +935,7 @@ impl Session {
                                 instance,
                                 by: Rc::clone(&by),
                                 what: Rc::clone(&what),
+                                arrival: Arrival::NotYet,
                             });
                             let now = self.second(world, application, hub.now(), commands)?;
                             snapshot = world.snapshot();
@@ -949,7 +984,8 @@ impl Session {
                             })?;
                             let what = match role {
                                 Role::Main => What::Carried {
-                                    restart: Restart::new(self.started, hub.now(), &snapshot),
+                                    // A power loss begins the count of steps anew.
+                                    restart: Restart::new(self.started, hub.now(), &snapshot, 0),
                                 },
                                 Role::Second { fault, .. } => What::SecondCarried {
                                     fault,
@@ -975,6 +1011,7 @@ impl Session {
                                 instance,
                                 by,
                                 what,
+                                arrival: Arrival::NotYet,
                             });
                             break How::PowerLost(off);
                         }
@@ -997,6 +1034,7 @@ impl Session {
                                 instance,
                                 by: "".into(),
                                 what: before_stop(&log.message, &carried, earlier).into(),
+                                arrival: Arrival::NotYet,
                             });
                             driver.request_shutdown();
                             log.stopping = true;
@@ -1008,7 +1046,14 @@ impl Session {
                 Progress::Exited(
                     exit @ (ExitReason::StartupDeadlineExceeded { .. }
                     | ExitReason::ShutdownDeadlineExceeded { .. }),
-                ) => break How::Deadline(exit.to_string()),
+                ) => {
+                    // The driver takes in nothing once a deadline has passed.
+                    for (_, arrival) in &mut through {
+                        *arrival = Arrival::NotYet;
+                    }
+                    self.arrive(&through);
+                    break How::Deadline(exit.to_string());
+                }
                 Progress::Exited(exit) => {
                     return Err(self.failed(format!(
                         "instance {instance} ended at {} ms: {exit}",
@@ -1025,7 +1070,7 @@ impl Session {
                     // What was due at this moment is done, so one that has
                     // waited its full count comes through.
                     ready = self.let_go(&mut held, moves, step, next.is_none(), &mut let_go)?;
-                    if !ready.is_empty() {
+                    if !ready.outcomes.is_empty() {
                         continue;
                     }
                     let Some(next) = next else {
@@ -1048,7 +1093,6 @@ impl Session {
                 *likely = moves.saturating_sub(then).max(1);
             }
         }
-        self.waited = self.waited.max(held.most(moves));
         Ok(End {
             how,
             now: hub.now(),
@@ -1068,7 +1112,7 @@ impl Session {
         step: u64,
         one_anyway: bool,
         points: &mut Vec<(usize, u64)>,
-    ) -> Result<Vec<(PluginId, M)>, Cut> {
+    ) -> Result<Let<M>, Cut> {
         let freed = held.release(moves, one_anyway);
         // The Outcomes that come through at one moment are decided on in the
         // order of their faults, so every combination of them has one run.
@@ -1101,7 +1145,10 @@ impl Session {
                 points.push((index, moves));
             }
         }
-        Ok(freed.outcomes)
+        Ok(Let {
+            outcomes: freed.outcomes,
+            through: freed.through,
+        })
     }
 
     /// Runs a second instance from `at`, and returns when it ended.
@@ -1188,8 +1235,6 @@ const STEPS_AT_ONCE: u64 = 1_000;
 /// The Outcomes that wait although they are due.
 struct Held<M> {
     waiting: VecDeque<Waiting<M>>,
-    /// The most clock moves that one of those let go had waited for.
-    most: u64,
 }
 
 struct Waiting<M> {
@@ -1223,6 +1268,25 @@ struct Freed<M> {
     outcomes: Vec<(PluginId, M)>,
     /// Those of them whose count was reached.
     counted: Vec<Reached>,
+    /// As in [`Let::through`].
+    through: Vec<(usize, Arrival)>,
+}
+
+/// The Outcomes that the instance gets in its next step after a wait.
+struct Let<M> {
+    outcomes: Vec<(PluginId, M)>,
+    /// The number of each fault whose late Outcome is among them, and how it
+    /// came through.
+    through: Vec<(usize, Arrival)>,
+}
+
+impl<M> Default for Let<M> {
+    fn default() -> Self {
+        Self {
+            outcomes: Vec::new(),
+            through: Vec::new(),
+        }
+    }
 }
 
 /// A late Outcome whose count was reached.
@@ -1251,7 +1315,6 @@ impl<M> Default for Held<M> {
     fn default() -> Self {
         Self {
             waiting: VecDeque::new(),
-            most: 0,
         }
     }
 }
@@ -1283,16 +1346,6 @@ impl<M> Held<M> {
             .filter_map(|w| w.until)
             .any(|u| u.fault < fault)
     }
-    /// The most clock moves that an Outcome was made to wait for, also if the
-    /// instance ended before it arrived.
-    fn most(&self, moves: u64) -> u64 {
-        self.waiting
-            .iter()
-            .filter_map(|w| w.until)
-            .filter(|u| u.reached(moves))
-            .map(|u| u.moves)
-            .fold(self.most, u64::max)
-    }
     /// Lets go of every Outcome that has waited long enough and has none of
     /// its adapter's before it. With `one_anyway`, the one that waited first has
     /// waited long enough if none has.
@@ -1305,16 +1358,19 @@ impl<M> Held<M> {
                 .iter()
                 .any(|w| fronts.insert(w.owner) && due(w))
         };
+        let mut through = Vec::new();
         if one_anyway
             && none_due
             && let Some(first) = self.waiting.front_mut()
+            && let Some(until) = first.until.take()
         {
-            first.until = None;
+            through.push((until.fault, Arrival::Anyway));
         }
         let mut blocked = BTreeSet::new();
         let mut freed = Freed {
             outcomes: Vec::new(),
             counted: Vec::new(),
+            through,
         };
         for waiting in core::mem::take(&mut self.waiting) {
             if blocked.contains(&waiting.owner) || !due(&waiting) {
@@ -1331,7 +1387,7 @@ impl<M> Held<M> {
                         fault: until.fault,
                         moves: moves.saturating_sub(until.since),
                     });
-                    self.most = self.most.max(until.moves);
+                    freed.through.push((until.fault, Arrival::Counted));
                 }
                 freed.outcomes.push((waiting.owner, waiting.outcome));
             }

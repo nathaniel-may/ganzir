@@ -12,7 +12,7 @@ use core::fmt;
 use ganzir_ecosystem_sim::VirtualDuration;
 
 use crate::fault::{DAY_MS, Fault, Kind, Plan, TEN_YEARS};
-use crate::run::{Hit, Session};
+use crate::run::{Arrival, Hit, Session};
 use crate::settings::Settings;
 
 /// What a passing exploration covered.
@@ -35,6 +35,10 @@ pub struct Coverage {
     pub(crate) stopped_at: Option<u64>,
     kinds: BTreeMap<Kind, u64>,
     clock_moves: u64,
+    /// Whether a late Outcome came through before its count was reached.
+    anyway: bool,
+    /// Whether an instance ended before its late Outcome arrived.
+    never_arrived: bool,
     /// Whether a late Outcome came through although it had to wait for longer.
     hurried: bool,
     commands: u64,
@@ -65,6 +69,8 @@ impl Coverage {
             stopped_at: None,
             kinds: BTreeMap::new(),
             clock_moves: 0,
+            anyway: false,
+            never_arrived: false,
             hurried: false,
             commands: 0,
             to_end: false,
@@ -77,11 +83,18 @@ impl Coverage {
         for hit in &run.hits {
             let runs = self.kinds.entry(hit.fault.kind()).or_default();
             *runs = runs.saturating_add(1);
-            if let Fault::PowerLoss { off } = hit.fault {
-                self.off.insert(off);
+            match (hit.fault, hit.arrival) {
+                (Fault::PowerLoss { off }, _) => {
+                    self.off.insert(off);
+                }
+                (Fault::LateOutcome { clock_moves }, Arrival::Counted) => {
+                    self.clock_moves = self.clock_moves.max(clock_moves);
+                }
+                (Fault::LateOutcome { .. }, Arrival::Anyway) => self.anyway = true,
+                (Fault::LateOutcome { .. }, Arrival::NotYet) => self.never_arrived = true,
+                _ => {}
             }
         }
-        self.clock_moves = self.clock_moves.max(run.waited);
         self.hurried |= run.hurried;
         self.commands = self.commands.max(run.cut_after);
         self.to_end |= run.to_end;
@@ -111,6 +124,8 @@ impl Coverage {
         self.sampled.map(|s| (s.runs, s.about))
     }
     /// The largest number of clock moves that an Outcome was late by.
+    ///
+    /// One that had not arrived when its instance ended doesn't count.
     #[must_use]
     pub fn largest_clock_moves(&self) -> u64 {
         self.clock_moves
@@ -224,13 +239,21 @@ impl fmt::Display for Coverage {
         if s.outcomes_on_time {
             ruled_out(f, "late Outcome", "OutcomesOnTime")?;
         } else {
-            let how = match self.clock_moves {
-                0 if self.hurried => {
-                    ", until nothing else was left to do, or it came through early".to_owned()
+            let mut how = Vec::new();
+            match self.clock_moves {
+                0 if self.anyway && self.hurried => {
+                    how.push(
+                        "until nothing else was left to do, or it came through early".to_owned(),
+                    );
                 }
-                0 => ", until nothing else was left to do".to_owned(),
-                n => format!(", by up to {}", count(n, "clock move")),
-            };
+                0 if self.anyway => how.push("until nothing else was left to do".to_owned()),
+                0 => {}
+                n => how.push(format!("by up to {}", count(n, "clock move"))),
+            }
+            if self.never_arrived {
+                how.push("not arrived when its instance ended".to_owned());
+            }
+            let how = format!(", {}", how.join(" or "));
             line(f, "late Outcome", Kind::Late, how)?;
         }
         if s.never_stopped {
@@ -419,6 +442,10 @@ fn words(hit: &Hit) -> String {
                  `{what}` and before its Outcome arrived. The power came back {back}, and a fresh instance started."
             )
         }
+        Fault::LateOutcome { .. } if hit.arrival == Arrival::NotYet => format!(
+            "At {at} ms an Outcome of `{what}` was due for {by} of instance {instance}, but it was \
+             late, and it had not arrived when that instance ended."
+        ),
         Fault::LateOutcome { clock_moves } => format!(
             "At {at} ms an Outcome of `{what}` was due for {by} of instance {instance}, but it \
              arrived late: after {}, or once nothing else was left to do.",
