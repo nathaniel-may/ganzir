@@ -141,7 +141,7 @@
 //! - A run records more than 1 GiB of worlds and Messages, as a program does
 //!   that never ends while its world grows. While an Outcome is as late as it
 //!   can be, the world and the Outcomes that haven't arrived take more than
-//!   that at one time.
+//!   that at one time, or the Messages and Commands of one moment do.
 //! - An adapter catches a panic of the world's `Hash` or `Debug`, so the world
 //!   can't be compared.
 //! - The clock of a run would reach the end of virtual time.

@@ -230,8 +230,9 @@ impl Settings {
     ///
     /// While an Outcome is as late as it can be nothing is recorded. The run
     /// fails there once the world and the Outcomes that haven't arrived take
-    /// more than 1 GiB at one time. What plugins and adapters keep in their own
-    /// state never counts, because Ganzir can't see it.
+    /// more than 1 GiB at one time, or the Messages and Commands of one moment
+    /// do. What a [`Hash`] or `Debug` leaves out doesn't count, and neither does
+    /// what plugins and adapters keep in their own state: Ganzir can't see it.
     #[must_use]
     pub fn max_steps(mut self, steps: u64) -> Self {
         self.max_steps = steps;

@@ -267,8 +267,8 @@ impl<W: Debug + Hash> Opened<W> {
 const WRITES_PER_CALL: usize = 256;
 
 /// The most calls in a row after which the world isn't measured. A world that
-/// starts to grow by 4 MiB with each goes over a limit by 1 GiB at most.
-const MOST_UNMEASURED: usize = 255;
+/// starts to grow by 16 MiB with each goes over a limit by 1 GiB at most.
+const MOST_UNMEASURED: usize = 63;
 
 /// What a Command did to the world, in every time that it opened it.
 pub(crate) struct Change {
@@ -350,6 +350,14 @@ pub(crate) struct Snapshot {
 }
 
 impl Snapshot {
+    /// Stands for a world that nothing looks at. A copy of the real one would
+    /// take many times its memory.
+    pub(crate) fn unread() -> Self {
+        Self {
+            bytes: Rc::new([]),
+            text: "".into(),
+        }
+    }
     /// How many bytes it takes.
     pub(crate) fn size(&self) -> usize {
         self.bytes.len().saturating_add(self.text.len())

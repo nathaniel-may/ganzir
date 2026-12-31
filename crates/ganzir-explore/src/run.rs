@@ -9,7 +9,7 @@ use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 use core::any::Any;
-use core::fmt::Debug;
+use core::fmt::{self, Debug, Write};
 use core::hash::Hash;
 use core::mem::ManuallyDrop;
 use core::panic::AssertUnwindSafe;
@@ -727,7 +727,9 @@ impl Session {
                 }
             }
             spent = streak;
-            if self.settled {
+            // In a wait that isn't recorded a restart is always explored: to
+            // compare it would take a copy of a world of any size.
+            if self.settled && !self.beyond {
                 let restart = Restart::new(self.started, at, &world.snapshot(), spent);
                 if self
                     .seen
@@ -812,9 +814,10 @@ impl Session {
         }
         Err(self.failed(format!(
             "instance {instance} went on while an Outcome was as late as it can be, until the \
-             world and the Outcomes that hadn't arrived took more than 1 GiB (the recording \
-             limit). If that can't happen, say so: `assume(OutcomesOnTime)`. Otherwise keep less \
-             in the world and in Outcomes, or lower `max_steps`, which makes the wait shorter"
+             world and the Outcomes that hadn't arrived, or the Messages of one moment, took more \
+             than 1 GiB (the recording limit). If that can't happen, say so: \
+             `assume(OutcomesOnTime)`. Otherwise keep less in the world, in Outcomes and in \
+             Messages, or lower `max_steps`, which makes the wait shorter"
         )))
     }
 
@@ -958,7 +961,11 @@ impl Session {
         {
             hub.cut_power_after(commands);
         }
-        let mut snapshot = world.snapshot();
+        let mut snapshot = if self.beyond {
+            Snapshot::unread()
+        } else {
+            world.snapshot()
+        };
         self.event(Event::Started {
             instance,
             at,
@@ -973,6 +980,10 @@ impl Session {
         // How much `Debug` text the Outcomes have that were reported and
         // haven't come through. Late ones are among them.
         let mut pending: usize = 0;
+        // How much text the Messages and Commands have that were delivered or
+        // given since the clock last moved. The queue is empty whenever it
+        // moves, so one that keeps growing shows here.
+        let mut at_once_text: usize = 0;
         // The Outcomes that the instance gets in its next step after a wait,
         // and how the late ones among them came through.
         let mut ready = (Vec::new(), Vec::new());
@@ -1021,19 +1032,17 @@ impl Session {
                     .and_then(|i| carried.get(i))
                     .cloned()
                     .unwrap_or_else(|| ("an adapter".into(), "a Command".into()));
-                let outcome: Rc<str> = format!("{:?}", due.outcome).into();
-                let len = outcome.len();
                 self.event(Event::Due {
                     instance,
                     by: Rc::clone(&by),
                     command: Rc::clone(&what),
                     number: due.command,
-                    outcome,
+                    outcome: format!("{:?}", due.outcome).into(),
                     at: hub.now(),
                 })?;
-                due_now.push((due, by, what, len));
+                due_now.push((due, by, what));
             }
-            for (due, by, what, len) in due_now {
+            for (due, by, what) in due_now {
                 let place = self.place(step, What::Due);
                 let until = match self.planned(place, Kind::Late)? {
                     Some(Fault::LateOutcome { clock_moves }) => {
@@ -1069,7 +1078,6 @@ impl Session {
                         outcomes: vec![(number, due.outcome)],
                     });
                 } else if let Some(outcome) = held.behind(due.owner, due.outcome) {
-                    pending = pending.saturating_sub(len);
                     arrived.push((due.owner, outcome));
                 }
             }
@@ -1090,6 +1098,9 @@ impl Session {
             }
             // Before the step, because a handler can panic on one.
             self.arrive(&through);
+            for (_, outcome) in &arrived {
+                pending = pending.saturating_sub(text_len(outcome));
+            }
 
             match driver.step(hub.now(), arrived, &mut log, &mut scheduler) {
                 Progress::Delivered { .. } => {
@@ -1107,7 +1118,11 @@ impl Session {
                         at: hub.now(),
                     })?;
                     if self.beyond {
-                        self.in_bounds(instance, log.envelope.len())?;
+                        at_once_text = given
+                            .iter()
+                            .fold(at_once_text, |sum, (_, c)| sum.saturating_add(c.len()))
+                            .saturating_add(log.envelope.len());
+                        self.in_bounds(instance, at_once_text)?;
                     }
                     if let Some((plugin, command)) = given.first() {
                         let (by, what) = (log.name(*plugin), Rc::clone(command));
@@ -1308,6 +1323,7 @@ impl Session {
                     hub.advance_to(to);
                     moves = moves.saturating_add(1);
                     moved_at = steps;
+                    at_once_text = 0;
                     self.moved(instance, to)?;
                     if next.is_none() {
                         let last =
@@ -1440,6 +1456,21 @@ impl Session {
 /// `time` after `now`, or `None` if it is past the end of virtual time.
 fn after(now: VirtualTime, time: VirtualDuration) -> Option<VirtualTime> {
     now.0.checked_add(time.0).map(VirtualTime)
+}
+
+/// How long the `Debug` text of `value` is.
+fn text_len(value: &impl Debug) -> usize {
+    struct Len(usize);
+    impl Write for Len {
+        fn write_str(&mut self, more: &str) -> fmt::Result {
+            self.0 = self.0.saturating_add(more.len());
+            Ok(())
+        }
+    }
+    let mut len = Len(0);
+    // An error is the author's own. What was written until then counts.
+    let _ = write!(len, "{value:?}");
+    len.0
 }
 
 /// The Outcomes on their way that Commands from number `from` on reported, by
