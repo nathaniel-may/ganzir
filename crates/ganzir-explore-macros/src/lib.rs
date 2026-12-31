@@ -5,6 +5,7 @@
 //! the test wrote for its parameter, so it works under whatever name
 //! `Cargo.toml` gives `ganzir-explore`.
 #![forbid(unsafe_code)]
+#![deny(dead_code)]
 #![warn(missing_docs)]
 
 use proc_macro::TokenStream;

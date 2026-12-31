@@ -183,6 +183,7 @@
 //! it.
 // design-basis:fault-exploration
 #![forbid(unsafe_code)]
+#![deny(dead_code)]
 #![warn(missing_docs)]
 
 extern crate alloc;

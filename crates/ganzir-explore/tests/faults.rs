@@ -1717,3 +1717,29 @@ fn a_world_that_grows_without_end_fails_the_test() {
     let text = failure.to_string();
     assert!(text.contains("(the recording limit)"), "{text}");
 }
+
+#[test]
+fn a_world_that_differs_only_within_a_command_is_not_repeatable() {
+    /// Writes how many runs there were, and takes it back in the same Command.
+    struct Undoing(Shared<Notes>, Arc<AtomicU32>);
+    impl Adapter for Undoing {
+        type Ecosystem = Sim;
+        type Command = Write;
+        type Outcome = Wrote;
+        fn execute(&mut self, w: Write, cx: &mut SimCx<Wrote>) {
+            let run = self.1.fetch_add(1, Ordering::Relaxed);
+            self.0.change(cx, |notes| notes.push((run, 0)));
+            self.0.change(cx, |notes| notes.pop());
+            cx.submit_now(Wrote(w.number));
+        }
+    }
+    let runs = Arc::new(AtomicU32::new(7));
+    let (_, result) = ends(&Settings::default(), |w| {
+        App::builder().add_plugin((write_and_stop(), Undoing(w, Arc::clone(&runs))))
+    });
+    let failure = result.expect_err("the runs differ");
+    assert_eq!(failure.kind(), FailureKind::NotRepeatable, "{failure}");
+    let text = failure.to_string();
+    assert!(text.contains("the world was [(7, 0)], then []"), "{text}");
+    assert_eq!(text.matches("], then []").count(), 2, "{text}");
+}
