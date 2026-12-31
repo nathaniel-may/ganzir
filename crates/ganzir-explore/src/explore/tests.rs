@@ -363,11 +363,13 @@ fn assert_nothing_is_missed<B: Fn(Trial<'_>)>(settings: &Settings, body: B) {
 
     let mut naive = exploration(&settings, &body);
     naive.bases = explored.bases.clone();
-    let most = explored
-        .bases
-        .first()
-        .map_or(0, |base| base.clock_moves)
-        .saturating_add(2);
+    // Further than any of these programs goes while an Outcome waits, unless
+    // it is told to stop before.
+    let most = settings.clock_moves.unwrap_or(12);
+    assert_eq!(
+        explored.coverage.stopped_at.is_some(),
+        settings.clock_moves.is_some()
+    );
     plainly(&mut naive, &Plan::default(), most);
     let plain: BTreeSet<Vec<String>> = naive.logs.iter().map(text).collect();
     if let Some(missed) = plain.difference(&runs).next() {
@@ -442,6 +444,91 @@ fn no_run_is_missed_with_several_outcomes_on_the_way_in_one_adapter() {
             });
         }
     }
+}
+
+/// Counts to `most`, one each millisecond, until the instance stops.
+struct Ticks {
+    most: u32,
+}
+
+impl LogicDefinition for Ticks {
+    type Command = Do;
+    type Outcome = Left;
+    fn name() -> Cow<'static, str> {
+        "ticks".into()
+    }
+}
+
+impl Logic<Msg> for Ticks {
+    fn wire(w: &mut Wiring<Self, Msg>) {
+        w.on(|_: &mut Self, _: &Started, out: &mut Out<Msg, Self>| out.command(Do::Note))
+            .on(|this: &mut Self, _: &Left, out: &mut Out<Msg, Self>| {
+                if let Some(most) = this.most.checked_sub(1) {
+                    this.most = most;
+                    out.command(Do::Enqueue);
+                }
+            });
+    }
+}
+
+/// Answers every Command after 1 ms, and adds one job for each.
+struct Clock(Shared<u32>);
+
+impl Adapter for Clock {
+    type Ecosystem = Sim;
+    type Command = Do;
+    type Outcome = Left;
+    fn execute(&mut self, _: Do, cx: &mut SimCx<Left>) {
+        let ticks = self.0.change(cx, |ticks| {
+            *ticks = ticks.saturating_add(1);
+            *ticks
+        });
+        let VirtualTime(now) = cx.now();
+        cx.schedule_at(VirtualTime(now.saturating_add(1)), Left(ticks));
+    }
+}
+
+/// A worker that is done at once, beside ticks that go on until then.
+fn stops_ticking(
+    ticks: &Shared<u32>,
+    most: u32,
+) -> AppBuilder<Sim, Msg, impl Plugins<Sim, Msg> + use<>> {
+    let done = Burst {
+        commands: 1,
+        more: 0,
+        stops_after: Some(1),
+    };
+    App::builder()
+        .add_plugin((done, queue(ticks, 0, 0)))
+        .add_plugin((Ticks { most }, Clock(ticks.clone())))
+}
+
+#[test]
+fn no_run_is_missed_when_work_goes_on_only_while_an_outcome_waits() {
+    let settings = Settings::default()
+        .faults(3)
+        .never_stopped()
+        .power_stays_on()
+        .one_instance();
+    // The clock never moves without a fault.
+    assert_nothing_is_missed(&settings, |trial| {
+        trial.run(0, |ticks| stops_ticking(&ticks, 6));
+    });
+    assert_nothing_is_missed(&settings.clone().clock_moves(4), |trial| {
+        trial.run(0, |ticks| stops_ticking(&ticks, u32::MAX));
+    });
+
+    let settings = settings.faults(2);
+    let mut explored = exploration(&settings, |trial| {
+        trial.run(0, |ticks| stops_ticking(&ticks, u32::MAX));
+    });
+    explored.all().unwrap_or_else(|failure| panic!("{failure}"));
+    let text = explored.coverage.to_string();
+    assert!(text.contains("by up to 20 clock moves"), "{text}");
+    assert!(
+        text.contains("not tried: an Outcome late by more than 20 clock moves"),
+        "{text}"
+    );
 }
 
 #[test]

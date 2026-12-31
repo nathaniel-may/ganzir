@@ -10,12 +10,13 @@ use alloc::vec::Vec;
 use core::any::Any;
 use core::fmt::Debug;
 use core::hash::Hash;
+use core::mem::ManuallyDrop;
 use core::panic::AssertUnwindSafe;
 use std::panic::{catch_unwind, resume_unwind};
 
 use ganzir::{
     AppBuilder, ChoicePoint, Contains, Envelope, ExitReason, Messages, PluginId, Plugins, Progress,
-    ShutdownRequested, Start, Witness,
+    Roster, ShutdownRequested, Start, Witness,
 };
 use ganzir_ecosystem_sim::{Sim, SimHub, VirtualDuration, VirtualTime};
 use ganzir_run::{InstanceId, RunStart, RunWitness, start_run};
@@ -104,6 +105,12 @@ impl Trial<'_> {
     /// run. Let the unwind pass. A body that catches it breaks the
     /// exploration: it goes on without a world, and what it finds from there
     /// on is ignored. The test still fails if the run did.
+    ///
+    /// # Abort
+    ///
+    /// The process aborts, and the report is lost, if a `Drop` of yours panics
+    /// while a panic unwinds, as anywhere in Rust: say, an adapter's after its
+    /// own `execute` panicked, or two adapters' one after the other.
     pub fn run<W, M, P>(
         self,
         world: W,
@@ -118,8 +125,9 @@ impl Trial<'_> {
         session.called = true;
         let world = Kept::new(world);
         let ended = catch_unwind(AssertUnwindSafe(|| session.main(&world, &application)));
-        if let Err(payload) = &ended {
-            session.fail(Cause::InstancePanicked(message(payload.as_ref())));
+        let ended = ended.map_err(message);
+        if let Err(text) = &ended {
+            session.fail(Cause::InstancePanicked(text.clone()));
         }
         // The author's `Debug` can panic, so any failure is kept by now.
         session.world = Some(shown(&world));
@@ -131,7 +139,7 @@ impl Trial<'_> {
         } else {
             // A `Drop` that panics during the unwind below would abort the
             // process, and the report with it.
-            let _ = catch_unwind(AssertUnwindSafe(|| drop((world, ended))));
+            let _ = catch_unwind(AssertUnwindSafe(|| drop(world)));
         }
         resume_unwind(Box::new(Cut))
     }
@@ -142,13 +150,17 @@ fn shown<W: Debug + Hash>(world: &Kept<W>) -> String {
     catch_unwind(AssertUnwindSafe(|| world.text())).unwrap_or_else(|payload| {
         format!(
             "It can't be shown, because its `Debug` panicked: {}",
-            message(payload.as_ref())
+            message(payload)
         )
     })
 }
 
 /// The text of a panic's payload.
-pub(crate) fn message(payload: &(dyn Any + Send)) -> String {
+///
+/// The payload is never dropped: one of the author's can panic in its `Drop`,
+/// and that would hide the failure.
+pub(crate) fn message(payload: Box<dyn Any + Send>) -> String {
+    let payload = ManuallyDrop::new(payload);
     payload
         .downcast_ref::<&'static str>()
         .map(|text| (*text).to_owned())
@@ -185,6 +197,9 @@ pub(crate) enum Event {
     Started {
         instance: u32,
         at: VirtualTime,
+        /// Its plugins and the Messages each one handles. An Envelope doesn't
+        /// say who gets a Fact, so this tells.
+        roster: Option<Roster>,
         world: Snapshot,
     },
     Moved {
@@ -205,7 +220,8 @@ pub(crate) enum Event {
     },
     Delivered {
         instance: u32,
-        /// The Envelope's `Debug` text, which also tells who gets the Message.
+        /// The Envelope's `Debug` text. It tells who gets the Message, except
+        /// for a Fact: [`Event::Started`] tells who handles those.
         envelope: Rc<str>,
         /// The Commands that logic gave for it, each after its plugin.
         gave: Vec<(Rc<str>, Rc<str>)>,
@@ -229,9 +245,14 @@ impl Event {
             Self::Started {
                 instance,
                 at,
+                roster,
                 world,
             } => (
-                format!("instance {instance} started at {} ms", at.0),
+                format!(
+                    "instance {instance} started at {} ms with {}",
+                    at.0,
+                    roster.as_ref().map_or_else(String::new, plugins)
+                ),
                 Some(&world.text),
             ),
             Self::Moved { instance, to } => (
@@ -292,6 +313,21 @@ impl Event {
             None => what,
         }
     }
+}
+
+/// Every plugin and the Messages it handles.
+fn plugins(roster: &Roster) -> String {
+    let labels: Vec<_> = roster.labels().collect();
+    list(&labels, "no plugin", |label| {
+        let handled: Vec<_> = roster.inputs(label.id).map(|(name, _)| name).collect();
+        format!(
+            "`#{} {}` ({}) handling {}",
+            label.id.index(),
+            label.name,
+            label.type_path,
+            list(&handled, "nothing", |name| format!("`{name}`"))
+        )
+    })
 }
 
 /// `items` in words, or `none` when there are none.
@@ -468,6 +504,9 @@ pub(crate) struct Session {
     pub(crate) waited: u64,
     /// The most Commands after which a second instance lost its power.
     pub(crate) cut_after: u64,
+    /// Whether a late Outcome came through early, to keep a wait from going on
+    /// without end.
+    pub(crate) hurried: bool,
     /// Whether a second instance worked to its end.
     pub(crate) to_end: bool,
 
@@ -735,6 +774,7 @@ impl Session {
         self.event(Event::Started {
             instance,
             at,
+            roster: log.roster.take(),
             world: snapshot.clone(),
         })?;
 
@@ -748,6 +788,8 @@ impl Session {
         let mut stopped = false;
         let mut steps: u64 = 0;
         let limit = self.settings.max_steps.saturating_sub(spent);
+        // The step in which the clock last moved.
+        let mut moved_at: u64 = 0;
 
         let how = loop {
             if steps >= limit {
@@ -805,10 +847,28 @@ impl Session {
                     _ => None,
                 };
                 if until.is_some() || held.holds(due.owner) {
-                    held.push(due.owner, due.outcome, until);
+                    // Its share of the steps that are left. All late ones
+                    // together leave enough for the instance to finish.
+                    let shares = u64::from(self.settings.faults).saturating_add(2);
+                    let share = limit.saturating_sub(steps) / shares;
+                    held.waiting.push_back(Waiting {
+                        owner: due.owner,
+                        outcome: due.outcome,
+                        until,
+                        since: steps,
+                        latest: steps.saturating_add(share),
+                    });
                 } else {
                     arrived.push((due.owner, due.outcome));
                 }
+            }
+
+            if held.first().is_some_and(|first| {
+                steps > first.latest
+                    || steps.saturating_sub(first.since.max(moved_at)) > STEPS_AT_ONCE
+            }) {
+                self.hurried = true;
+                arrived.extend(self.let_go(&mut held, moves, step, true, &mut let_go)?);
             }
 
             match driver.step(hub.now(), arrived, &mut log, &mut scheduler) {
@@ -847,6 +907,7 @@ impl Session {
                             if now > hub.now() {
                                 hub.advance_to(now);
                                 moves = moves.saturating_add(1);
+                                moved_at = steps;
                                 self.moved(instance, now)?;
                             }
                         }
@@ -961,43 +1022,10 @@ impl Session {
                         (Some(a), Some(b)) => Some(a.min(b)),
                         (a, b) => a.or(b),
                     };
-                    let freed = held.release(moves, next.is_none());
-                    // The Outcomes that come through at one moment are decided
-                    // on in the order of their faults, so every combination of
-                    // them has one run.
-                    let mut decided = None;
-                    if let Last::Wait { fault, beyond } = self.last
-                        && !self.settled
-                        && held.waits(fault, beyond, moves)
-                    {
-                        self.settle()?;
-                        decided = Some(fault);
-                    }
-                    for reached in &freed.counted {
-                        let &Reached {
-                            fault,
-                            moves: count,
-                            ..
-                        } = reached;
-                        // With nothing else to do it would come through now in
-                        // any case, unless another one goes first.
-                        let matters = next.is_some()
-                            || freed.goes_without(reached)
-                            || held.waits_before(fault);
-                        if !matters || decided.is_some_and(|d| fault < d) {
-                            continue;
-                        }
-                        let what = What::Waited {
-                            fault,
-                            moves: count,
-                            likely: 1,
-                        };
-                        if let Some(index) = self.point(self.next_place, step, what) {
-                            let_go.push((index, moves));
-                        }
-                    }
-                    if !freed.outcomes.is_empty() {
-                        ready = freed.outcomes;
+                    // What was due at this moment is done, so one that has
+                    // waited its full count comes through.
+                    ready = self.let_go(&mut held, moves, step, next.is_none(), &mut let_go)?;
+                    if !ready.is_empty() {
                         continue;
                     }
                     let Some(next) = next else {
@@ -1005,6 +1033,7 @@ impl Session {
                     };
                     hub.advance_to(next);
                     moves = moves.saturating_add(1);
+                    moved_at = steps;
                     self.moved(instance, next)?;
                 }
             }
@@ -1026,6 +1055,53 @@ impl Session {
             stopped,
             steps,
         })
+    }
+
+    /// Lets go of the late Outcomes that come through now, and keeps where one
+    /// of them could wait for longer. With `one_anyway` one comes through even
+    /// if none has waited its full count: nothing but them is left to do, or
+    /// the instance works on without end at one moment.
+    fn let_go<M>(
+        &mut self,
+        held: &mut Held<M>,
+        moves: u64,
+        step: u64,
+        one_anyway: bool,
+        points: &mut Vec<(usize, u64)>,
+    ) -> Result<Vec<(PluginId, M)>, Cut> {
+        let freed = held.release(moves, one_anyway);
+        // The Outcomes that come through at one moment are decided on in the
+        // order of their faults, so every combination of them has one run.
+        let mut decided = None;
+        if let Last::Wait { fault, beyond } = self.last
+            && !self.settled
+            && held.waits(fault, beyond, moves)
+        {
+            self.settle()?;
+            decided = Some(fault);
+        }
+        for reached in &freed.counted {
+            let &Reached {
+                fault,
+                moves: count,
+                ..
+            } = reached;
+            // If one comes through anyway it would be this one, unless another
+            // one goes first.
+            let matters = !one_anyway || freed.goes_without(reached) || held.waits_before(fault);
+            if !matters || decided.is_some_and(|d| fault < d) {
+                continue;
+            }
+            let what = What::Waited {
+                fault,
+                moves: count,
+                likely: 1,
+            };
+            if let Some(index) = self.point(self.next_place, step, what) {
+                points.push((index, moves));
+            }
+        }
+        Ok(freed.outcomes)
     }
 
     /// Runs a second instance from `at`, and returns when it ended.
@@ -1100,6 +1176,15 @@ fn in_order(
     }
 }
 
+/// The most steps an instance takes at one virtual time while an Outcome
+/// waits, before the Outcome comes through anyway.
+///
+/// Time passes in the real world, so an Outcome can't be overtaken by work
+/// without end at one moment. Without this, an application that polls for it
+/// in no time would fail at the step limit. It is far more than an ordinary
+/// application does at one time, and few enough to reach in every run.
+const STEPS_AT_ONCE: u64 = 1_000;
+
 /// The Outcomes that wait although they are due.
 struct Held<M> {
     waiting: VecDeque<Waiting<M>>,
@@ -1111,6 +1196,10 @@ struct Waiting<M> {
     owner: PluginId,
     outcome: M,
     until: Option<Until>,
+    /// The instance's step in which it began to wait.
+    since: u64,
+    /// The last step in which it still waits.
+    latest: u64,
 }
 
 #[derive(Clone, Copy)]
@@ -1171,12 +1260,9 @@ impl<M> Held<M> {
     fn holds(&self, owner: PluginId) -> bool {
         self.waiting.iter().any(|w| w.owner == owner)
     }
-    fn push(&mut self, owner: PluginId, outcome: M, until: Option<Until>) {
-        self.waiting.push_back(Waiting {
-            owner,
-            outcome,
-            until,
-        });
+    /// The one that waited first.
+    fn first(&self) -> Option<&Waiting<M>> {
+        self.waiting.front()
     }
     /// Whether the Outcome of `fault` still waits, although a count of
     /// `beyond` would have let it go by now.
@@ -1208,9 +1294,9 @@ impl<M> Held<M> {
             .fold(self.most, u64::max)
     }
     /// Lets go of every Outcome that has waited long enough and has none of
-    /// its adapter's before it. With `nothing_else` left to do, the one that
-    /// waited first has waited long enough.
-    fn release(&mut self, moves: u64, nothing_else: bool) -> Freed<M> {
+    /// its adapter's before it. With `one_anyway`, the one that waited first has
+    /// waited long enough if none has.
+    fn release(&mut self, moves: u64, one_anyway: bool) -> Freed<M> {
         let due = |w: &Waiting<M>| w.until.is_none_or(|u| u.reached(moves));
         let none_due = {
             let mut fronts = BTreeSet::new();
@@ -1219,7 +1305,7 @@ impl<M> Held<M> {
                 .iter()
                 .any(|w| fronts.insert(w.owner) && due(w))
         };
-        if nothing_else
+        if one_anyway
             && none_due
             && let Some(first) = self.waiting.front_mut()
         {
@@ -1256,6 +1342,8 @@ impl<M> Held<M> {
 
 /// The Witness of one instance: what the run loop can't see itself.
 struct Log {
+    /// What each plugin handles, until the instance's first event takes it.
+    roster: Option<Roster>,
     names: Vec<Rc<str>>,
     /// The Commands given since the last batch.
     given: Vec<(PluginId, Rc<str>)>,
@@ -1272,6 +1360,7 @@ struct Log {
 impl Default for Log {
     fn default() -> Self {
         Self {
+            roster: None,
             names: Vec::new(),
             given: Vec::new(),
             chosen: VecDeque::new(),
@@ -1293,6 +1382,7 @@ impl Log {
 
 impl<M: Messages + Debug> Witness<M> for Log {
     fn started(&mut self, start: &Start<'_>) {
+        self.roster = Some(start.roster.clone());
         self.names = start
             .roster
             .iter()

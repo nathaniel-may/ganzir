@@ -30,8 +30,15 @@ pub enum Fault {
         off: VirtualDuration,
     },
     /// An Outcome that is due waits until the virtual clock has moved
-    /// `clock_moves` more times, or until nothing else is left to do. Every
-    /// later Outcome of the same adapter waits behind it.
+    /// `clock_moves` more times and the work of that moment is done, or until
+    /// nothing else is left to do. Every later Outcome of the same adapter
+    /// waits behind it.
+    ///
+    /// So that an instance that works on without end gets it at last, it also
+    /// comes through after the instance took 1,000 steps at one virtual time
+    /// while it waited, or its share of
+    /// [`Settings::max_steps`](crate::Settings::max_steps) in all. The
+    /// [`Coverage`](crate::Coverage) says so.
     LateOutcome {
         /// How many moves of the clock it waits for, from 1.
         clock_moves: u64,

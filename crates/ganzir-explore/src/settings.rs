@@ -42,7 +42,18 @@ pub struct Settings {
     pub(crate) start: VirtualTime,
     pub(crate) driver: DriverSettings<Sim>,
     pub(crate) max_steps: u64,
+    /// The largest count of a late Outcome, if the test sets it.
+    pub(crate) clock_moves: Option<u64>,
 }
+
+/// The least that the largest count of a late Outcome is, unless a test sets
+/// it.
+///
+/// A count is tried only while the application has more to do, so this many is
+/// reached only by work that goes on while it waits. More would find a bug that
+/// needs a longer wait, but each one costs runs in every test that polls, for
+/// each of its Outcomes.
+const CLOCK_MOVES: u64 = 20;
 
 /// What to do when the runs would go over the limit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,6 +83,7 @@ impl Default for Settings {
             start: sim.start,
             driver: Sim::default_settings(),
             max_steps: sim.max_steps,
+            clock_moves: None,
         }
     }
 }
@@ -196,10 +208,33 @@ impl Settings {
     /// Instances that miss a phase deadline one after another, with no new
     /// fault in between, share one limit. So a world on which no instance can
     /// start ends the run.
+    ///
+    /// Leave room for the faults: an application that polls takes steps while
+    /// an Outcome is late, up to a share of this limit.
     #[must_use]
     pub fn max_steps(mut self, steps: u64) -> Self {
         self.max_steps = steps;
         self
+    }
+
+    /// Makes an Outcome late by at most `moves` moves of the clock, at least 1.
+    ///
+    /// Each count is tried as long as the application still has something to
+    /// do. An application that polls until the Outcome arrives always has, so
+    /// there has to be a largest one. By default it is 20, or two more than the
+    /// clock moves in the run without a fault if that is more. The
+    /// [`Coverage`](crate::Coverage) says when the largest one stopped it.
+    #[must_use]
+    pub fn clock_moves(mut self, moves: u64) -> Self {
+        self.clock_moves = Some(moves.max(1));
+        self
+    }
+
+    /// The largest count of a late Outcome, where the clock moves `base` times
+    /// without a fault.
+    pub(crate) fn most_clock_moves(&self, base: u64) -> u64 {
+        self.clock_moves
+            .unwrap_or_else(|| base.saturating_add(2).max(CLOCK_MOVES))
     }
 
     /// The times off to try, shortest first.

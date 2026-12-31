@@ -72,7 +72,11 @@ impl<W> Shared<W> {
     /// # Panics
     ///
     /// Panics if `f` runs another simulation whose adapters open the same
-    /// world.
+    /// world, or if `f` does.
+    ///
+    /// Also panics if the world's [`Hash`] or `Debug` does. Both run after each
+    /// call, once `f` has returned, so what `f` changed stays changed. That is
+    /// so even if `f` only looked at the world.
     ///
     /// # Examples
     ///

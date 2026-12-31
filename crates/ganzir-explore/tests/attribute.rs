@@ -71,6 +71,7 @@ fn it_counts_once_when_nothing_goes_wrong(trial: Trial) {
     starting_deadline = VirtualDuration(50),
     stopping_deadline = None,
     max_steps = 1_000,
+    clock_moves = 3,
 )]
 fn every_setting_is_accepted(trial: Trial<'_>) {
     assert!(trial.run(0, application) >= 1);

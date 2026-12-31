@@ -48,6 +48,7 @@ pub ganzir_explore::PlannedFault::place: u64
 pub struct ganzir_explore::Settings
 impl ganzir_explore::Settings
 pub fn ganzir_explore::Settings::back_within(self, ganzir_ecosystem_sim::VirtualDuration) -> Self
+pub fn ganzir_explore::Settings::clock_moves(self, u64) -> Self
 pub fn ganzir_explore::Settings::faults(self, u32) -> Self
 pub fn ganzir_explore::Settings::max_runs(self, u64) -> Self
 pub fn ganzir_explore::Settings::max_steps(self, u64) -> Self

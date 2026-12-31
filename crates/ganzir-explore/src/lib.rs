@@ -95,7 +95,7 @@
 //! | Fault | Where | Ruled out by |
 //! | --- | --- | --- |
 //! | The power goes after a Command was carried out, before its Outcome arrives. It is back at once, and in another run [ten years](TEN_YEARS) later. | after each Command | `PowerStaysOn`. `BackWithin(longest)` lowers the ten years. |
-//! | An Outcome arrives late: once due, it waits until the virtual clock has moved k more times, or until nothing else is left to do. Later Outcomes of the same adapter wait behind it. | each Outcome, once it is due | `OutcomesOnTime` |
+//! | An Outcome arrives late: once due, it waits until the virtual clock has moved k more times and the work of that moment is done, or until nothing else is left to do. Later Outcomes of the same adapter wait behind it. | each Outcome, once it is due | `OutcomesOnTime` |
 //! | The operator stops the instance. | after each delivery, until a shutdown has begun | `NeverStopped` |
 //! | A second instance works on the same world, to its end or until its power goes after k Commands. | before each batch of Commands | `OneInstance` |
 //!
@@ -107,6 +107,8 @@
 //! The first instance stands still while a second one works. So a program that
 //! polls for a lock with no end to it never sees the lock come free, and fails
 //! at the step limit. Give the lock an end, or say `assume(OneInstance)`.
+//! A late Outcome does come through to a program that polls for it, also in no
+//! virtual time: see [`Fault::LateOutcome`].
 //!
 //! # Settings
 //!
@@ -122,6 +124,7 @@
 //! | `over_limit = sample(1_000, seed = 1)` | | Draws so many runs from the first number of faults that goes over the limit. |
 //! | `assume(..)` | | Rules faults out, with the names in the table above. `TimeDoesNotMatter` also skips a restart that differs from an earlier one only in its time. That hides bugs with leases and deadlines. |
 //! | `thorough` | | Skips nothing. |
+//! | `clock_moves = 50` | 20, or more if the run without a fault is longer | The most moves of the clock that an Outcome is late by, where the application [still has something to do](Settings::clock_moves). |
 //! | `start = VirtualTime(5)` | 0 ms | When the first instance starts. |
 //! | `starting_deadline = ..`, `stopping_deadline = ..` | as in [`ganzir_sim`] | A `VirtualDuration`, or `None`. |
 //! | `max_steps = 1_000` | as in [`ganzir_sim`] | The most driver steps one instance may take. Instances that miss a phase deadline one after another, with no new fault in between, share one limit. |

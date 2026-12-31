@@ -229,6 +229,223 @@ fn a_late_outcome_is_overtaken_by_another_adapters() {
 }
 
 #[test]
+fn a_late_outcome_comes_through_although_the_application_is_busy() {
+    /// Its first Outcome comes after `first` ms. From then on it asks for the
+    /// next one at once, until the instance stops.
+    struct Ticks {
+        first: u64,
+        stopping: bool,
+    }
+    impl LogicDefinition for Ticks {
+        type Command = Write;
+        type Outcome = Wrote;
+        fn name() -> Cow<'static, str> {
+            "ticks".into()
+        }
+    }
+    impl Logic<Msg> for Ticks {
+        fn wire(w: &mut Wiring<Self, Msg>) {
+            w.on(|this: &mut Self, _: &Started, out: &mut Out<Msg, Self>| {
+                out.command(write(2, this.first));
+            })
+            .on(|this: &mut Self, _: &Wrote, out: &mut Out<Msg, Self>| {
+                if !this.stopping {
+                    out.command(write(2, 0));
+                }
+            })
+            .on(
+                |this: &mut Self, _: &ShutdownRequested, _: &mut Out<Msg, Self>| {
+                    this.stopping = true;
+                },
+            );
+        }
+    }
+    for (first, faults) in [(0, 1), (0, 2), (1, 1), (1, 2)] {
+        let application = |w: Shared<Notes>| {
+            let ticks = Ticks {
+                first,
+                stopping: false,
+            };
+            App::<Sim, Msg>::builder()
+                .add_plugin((write_and_stop(), Notebook(w.clone())))
+                .add_plugin((ticks, Notebook(w)))
+        };
+        let settings = only_late().faults(faults).max_steps(200);
+        let (_, result) = ends(&settings, application);
+        result.unwrap_or_else(|f| panic!("{first} ms, {faults} faults: {f}"));
+    }
+}
+
+#[test]
+fn an_outcome_is_late_also_after_many_steps_at_one_time() {
+    /// How many rows are still to be read.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    struct Row(u32);
+    ganzir_macros::fact!(Row);
+    ganzir_macros::messages! { enum Import { Wrote(Wrote), Row(Row) } }
+
+    /// Reads many rows at 0 ms, one step for each, then commits and stops.
+    struct Reader;
+    impl LogicDefinition for Reader {
+        type Command = Write;
+        type Outcome = Wrote;
+        fn name() -> Cow<'static, str> {
+            "reader".into()
+        }
+    }
+    impl Logic<Import> for Reader {
+        fn wire(w: &mut Wiring<Self, Import>) {
+            w.on(|_: &mut Self, _: &Started, out: &mut Out<Import, Self>| out.send(Row(1_200)))
+                .on(
+                    |_: &mut Self, row: &Row, out: &mut Out<Import, Self>| match row.0 {
+                        0 => out.command(write(1, 0)),
+                        n => out.send(Row(n - 1)),
+                    },
+                )
+                .on(|_: &mut Self, _: &Wrote, out: &mut Out<Import, Self>| {
+                    out.send(ShutdownRequested);
+                });
+        }
+    }
+
+    /// Gives up after 1 ms, unless the instance has stopped by then.
+    struct Timeout;
+    impl LogicDefinition for Timeout {
+        type Command = Write;
+        type Outcome = Wrote;
+        fn name() -> Cow<'static, str> {
+            "timeout".into()
+        }
+    }
+    impl Logic<Import> for Timeout {
+        fn wire(w: &mut Wiring<Self, Import>) {
+            w.on(|_: &mut Self, _: &Started, out: &mut Out<Import, Self>| out.command(write(2, 1)))
+                .on(|_: &mut Self, wrote: &Wrote, out: &mut Out<Import, Self>| {
+                    if wrote.0 == 2 {
+                        out.command(write(3, 0));
+                    }
+                });
+        }
+    }
+
+    let gave_up = Mutex::new(false);
+    let covered = explore("import", &only_late(), |trial| {
+        let end = trial.run(vec![], |w: Shared<Notes>| {
+            App::<Sim, Import>::builder()
+                .add_plugin((Reader, Notebook(w.clone())))
+                .add_plugin((Timeout, Notebook(w)))
+        });
+        *gave_up.lock().expect("one thread") |= end.iter().any(|(n, _)| *n == 3);
+    })
+    .unwrap_or_else(|f| panic!("{f}"));
+    assert!(gave_up.into_inner().expect("one thread"), "{covered}");
+    assert!(
+        !covered.to_string().contains("not tried in full"),
+        "{covered}"
+    );
+}
+
+#[test]
+fn a_program_that_polls_for_each_answer_passes_under_any_step_limit() {
+    /// Tells the poller whether to poll.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    struct Poll(bool);
+    ganzir_macros::fact!(Poll);
+    /// How many steps to take before the first question.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    struct Row(u64);
+    ganzir_macros::fact!(Row);
+    ganzir_macros::messages! { enum Polled { Wrote(Wrote), Poll(Poll), Row(Row) } }
+
+    /// Asks once so many rows are read, and again after 5 ms.
+    struct Asker {
+        rows: u64,
+    }
+    impl LogicDefinition for Asker {
+        type Command = Write;
+        type Outcome = Wrote;
+        fn name() -> Cow<'static, str> {
+            "asker".into()
+        }
+    }
+    impl Logic<Polled> for Asker {
+        fn wire(w: &mut Wiring<Self, Polled>) {
+            w.on(
+                |this: &mut Self, _: &Started, out: &mut Out<Polled, Self>| {
+                    out.send(Row(this.rows));
+                },
+            )
+            .on(|_: &mut Self, row: &Row, out: &mut Out<Polled, Self>| {
+                if let Some(rows) = row.0.checked_sub(1) {
+                    out.send(Row(rows));
+                } else {
+                    out.command(write(1, 0));
+                    out.send(Poll(true));
+                }
+            })
+            .on(|_: &mut Self, wrote: &Wrote, out: &mut Out<Polled, Self>| {
+                if wrote.0 == 1 {
+                    out.send(Poll(false));
+                    out.command(write(2, 5));
+                } else {
+                    out.send(ShutdownRequested);
+                }
+            });
+        }
+    }
+
+    /// Polls in no virtual time until each answer is there.
+    struct Poller {
+        on: bool,
+    }
+    impl LogicDefinition for Poller {
+        type Command = Write;
+        type Outcome = Wrote;
+        fn name() -> Cow<'static, str> {
+            "poller".into()
+        }
+    }
+    impl Logic<Polled> for Poller {
+        fn wire(w: &mut Wiring<Self, Polled>) {
+            w.on(
+                |this: &mut Self, poll: &Poll, out: &mut Out<Polled, Self>| {
+                    this.on = poll.0;
+                    out.command(if poll.0 { write(9, 0) } else { write(8, 5) });
+                },
+            )
+            .on(
+                |this: &mut Self, wrote: &Wrote, out: &mut Out<Polled, Self>| {
+                    this.on |= wrote.0 == 8;
+                    if this.on {
+                        out.command(write(9, 0));
+                    }
+                },
+            )
+            .on(
+                |this: &mut Self, _: &ShutdownRequested, _: &mut Out<Polled, Self>| {
+                    this.on = false;
+                },
+            );
+        }
+    }
+    for (max_steps, rows) in [(100, 0), (200, 0), (1_000, 0), (1_000, 850)] {
+        for faults in [0, 1, 2] {
+            let settings = only_late().faults(faults).max_steps(max_steps);
+            let covered = explore("poll", &settings, |trial| {
+                trial.run(vec![], |w: Shared<Notes>| {
+                    App::<Sim, Polled>::builder()
+                        .add_plugin((Asker { rows }, Notebook(w.clone())))
+                        .add_plugin((Poller { on: false }, Notebook(w)))
+                });
+            })
+            .unwrap_or_else(|f| panic!("{max_steps} steps, {rows} rows, {faults} faults: {f}"));
+            let hurried = covered.to_string().contains("not tried in full");
+            assert_eq!(hurried, faults > 0, "{covered}");
+        }
+    }
+}
+
+#[test]
 fn several_late_outcomes_of_one_adapter_repeat() {
     // The first adapter answers both at once, the second one after 1 ms. Once
     // the clock has made its last move, only another adapter's Outcome, or an
@@ -889,6 +1106,65 @@ fn an_answer_to_the_other_of_two_identical_commands_is_not_repeatable() {
         .expect_err("the other Command is answered");
         assert_eq!(failure.kind(), FailureKind::NotRepeatable, "{failure}");
     }
+}
+
+#[test]
+fn another_recipient_of_a_fact_is_not_repeatable() {
+    /// Handles `Started`, or nothing.
+    struct Listens<const STARTED: bool>;
+    impl<const STARTED: bool> LogicDefinition for Listens<STARTED> {
+        type Command = core::convert::Infallible;
+        type Outcome = core::convert::Infallible;
+        fn name() -> Cow<'static, str> {
+            "listens".into()
+        }
+    }
+    impl<const STARTED: bool> Logic<Msg> for Listens<STARTED> {
+        fn wire(w: &mut Wiring<Self, Msg>) {
+            if STARTED {
+                w.on(|_: &mut Self, _: &Started, _: &mut Out<Msg, Self>| {});
+            }
+        }
+    }
+    let runs = AtomicU32::new(0);
+    let failure = explore("listens", &only_second(), |trial| {
+        // The application is of another type, so `run` is called in two places.
+        if runs.fetch_add(1, Ordering::Relaxed) == 0 {
+            trial.run(vec![], |w| {
+                one(write_and_stop(), w).add_plugin(Listens::<false>)
+            });
+        } else {
+            trial.run(vec![], |w| {
+                one(write_and_stop(), w).add_plugin(Listens::<true>)
+            });
+        }
+    })
+    .expect_err("another plugin gets `Started`");
+    assert_eq!(failure.kind(), FailureKind::NotRepeatable, "{failure}");
+    let text = failure.to_string();
+    assert!(text.contains("handling nothing"), "{text}");
+    assert!(text.contains("handling `Started`"), "{text}");
+}
+
+#[test]
+fn a_panic_whose_payload_panics_when_dropped_is_reported() {
+    struct Payload;
+    impl Drop for Payload {
+        fn drop(&mut self) {
+            panic!("the payload's own panic");
+        }
+    }
+    let body = explore("payload", &Settings::default(), |_| {
+        std::panic::panic_any(Payload)
+    });
+    let body = body.expect_err("the body panics");
+    assert_eq!(body.kind(), FailureKind::Body, "{body}");
+
+    let (_, instance) = ends(&Settings::default(), |w| {
+        one(script(|_| std::panic::panic_any(Payload), |_, _| {}), w)
+    });
+    let instance = instance.expect_err("a handler panics");
+    assert_eq!(instance.kind(), FailureKind::Instance, "{instance}");
 }
 
 #[test]

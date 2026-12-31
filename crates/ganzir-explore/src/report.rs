@@ -30,8 +30,13 @@ pub struct Coverage {
     pub(crate) sampled: Option<Sampled>,
     /// Whether a counted fault could have gone on for longer.
     pub(crate) longer: bool,
+    /// The count at which a late Outcome that could have waited on was given
+    /// up, if one was.
+    pub(crate) stopped_at: Option<u64>,
     kinds: BTreeMap<Kind, u64>,
     clock_moves: u64,
+    /// Whether a late Outcome came through although it had to wait for longer.
+    hurried: bool,
     commands: u64,
     /// Whether a second instance worked to its end.
     to_end: bool,
@@ -57,8 +62,10 @@ impl Coverage {
             skipped: 0,
             sampled: None,
             longer: false,
+            stopped_at: None,
             kinds: BTreeMap::new(),
             clock_moves: 0,
+            hurried: false,
             commands: 0,
             to_end: false,
             off: BTreeSet::new(),
@@ -75,6 +82,7 @@ impl Coverage {
             }
         }
         self.clock_moves = self.clock_moves.max(run.waited);
+        self.hurried |= run.hurried;
         self.commands = self.commands.max(run.cut_after);
         self.to_end |= run.to_end;
     }
@@ -217,6 +225,9 @@ impl fmt::Display for Coverage {
             ruled_out(f, "late Outcome", "OutcomesOnTime")?;
         } else {
             let how = match self.clock_moves {
+                0 if self.hurried => {
+                    ", until nothing else was left to do, or it came through early".to_owned()
+                }
                 0 => ", until nothing else was left to do".to_owned(),
                 n => format!(", by up to {}", count(n, "clock move")),
             };
@@ -246,7 +257,22 @@ impl fmt::Display for Coverage {
             writeln!(
                 f,
                 "  not tried: higher counts of a late Outcome or a second instance, which weigh \
-                 two faults or go past the largest count for this test"
+                 two faults"
+            )?;
+        }
+        if self.hurried {
+            writeln!(
+                f,
+                "  not tried in full: a late Outcome that came through early, because the \
+                 application did too many steps while it waited"
+            )?;
+        }
+        if let Some(most) = self.stopped_at {
+            writeln!(
+                f,
+                "  not tried: an Outcome late by more than {}, although the application had more \
+                 to do. `clock_moves = ..` sets how many",
+                count(most, "clock move")
             )?;
         }
         if s.thorough {

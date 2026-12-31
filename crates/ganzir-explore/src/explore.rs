@@ -32,6 +32,12 @@ use crate::settings::{OverLimit, Settings};
 /// failed from an exploration that could not be done, such as one with more
 /// runs than [`Settings::max_runs`] allows.
 ///
+/// # Abort
+///
+/// The process aborts, and the [`Failure`] is lost, if a `Drop` in the
+/// application or in `body` panics while a panic unwinds, as anywhere in Rust.
+/// A test built with `panic = "abort"` aborts at its first panic.
+///
 /// # Examples
 ///
 /// ```
@@ -249,6 +255,7 @@ impl<B: Fn(Trial<'_>)> Exploration<'_, B> {
              - a statement that rules a fault out: `assume(OneInstance)`, `assume(NeverStopped)`, \
              `assume(OutcomesOnTime)`, `assume(PowerStaysOn)`\n  \
              - every run, however many: `over_limit = run_all`\n  \
+             - Outcomes that are late by less, for an application that polls: `clock_moves = ..`\n  \
              - a sample: `over_limit = sample(1_000, seed = 1)`",
         );
         let mut failure = self.failure(FailureKind::OverLimit, text);
@@ -264,11 +271,11 @@ impl<B: Fn(Trial<'_>)> Exploration<'_, B> {
     /// plan weigh `weight`, in the order to try it.
     fn children(&mut self, node: &Node, weight: u32) -> Vec<Child> {
         let settings = self.settings;
-        let most = usize::try_from(node.plan.order)
+        let base = usize::try_from(node.plan.order)
             .ok()
             .and_then(|order| self.bases.get(order))
-            .map_or(0, |base| base.clock_moves)
-            .saturating_add(2);
+            .map_or(0, |base| base.clock_moves);
+        let most = settings.most_clock_moves(base);
         let mut points: Vec<&Point> = node.points.iter().collect();
         points.sort_by_key(|p| (p.step, p.what.fault_kind(), p.place));
         let mut children = Vec::new();
@@ -327,9 +334,10 @@ impl<B: Fn(Trial<'_>)> Exploration<'_, B> {
                     );
                 }
                 // A program that polls while it waits would allow any count.
-                // Beyond this one, everything that the run without a fault
-                // does has long overtaken the Outcome.
-                What::Waited { moves, .. } if *moves >= most => self.coverage.longer = true,
+                What::Waited { moves, .. } if *moves >= most => {
+                    let least = self.coverage.stopped_at.map_or(most, |at| at.min(most));
+                    self.coverage.stopped_at = Some(least);
+                }
                 What::Waited {
                     fault,
                     moves,
@@ -463,7 +471,8 @@ impl<B: Fn(Trial<'_>)> Exploration<'_, B> {
             (self.body)(Trial {
                 session: &mut session,
             });
-        }));
+        }))
+        .map_err(message);
         self.seen = core::mem::take(&mut session.seen);
         #[cfg(test)]
         self.logs.push(session.events.clone());
@@ -475,7 +484,7 @@ impl<B: Fn(Trial<'_>)> Exploration<'_, B> {
                 return Ok(session);
             }
             (Some(Halt::Failed(cause)), _) => cause_text(cause),
-            (None, Err(panic)) => (FailureKind::Body, message(panic.as_ref())),
+            (None, Err(text)) => (FailureKind::Body, text),
             (None, Ok(())) if !session.called => (
                 FailureKind::NeverRan,
                 "The test never called `run`, so there was nothing to explore. Call \

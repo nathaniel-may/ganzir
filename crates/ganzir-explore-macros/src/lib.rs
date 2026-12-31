@@ -43,8 +43,8 @@ impl Parse for Setting {
     fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
         let name: Ident = input.parse()?;
         match name.to_string().as_str() {
-            "faults" | "orders" | "max_runs" | "max_steps" | "start" | "starting_deadline"
-            | "stopping_deadline" => {
+            "faults" | "orders" | "max_runs" | "max_steps" | "clock_moves" | "start"
+            | "starting_deadline" | "stopping_deadline" => {
                 input.parse::<Token![=]>()?;
                 let value: Expr = input.parse()?;
                 Ok(Self(quote!(.#name(#value))))
@@ -64,7 +64,8 @@ impl Parse for Setting {
             _ => Err(Error::new(
                 name.span(),
                 "unknown setting: use `faults`, `orders`, `max_runs`, `over_limit`, `assume(..)`, \
-                 `thorough`, `start`, `starting_deadline`, `stopping_deadline` or `max_steps`",
+                 `thorough`, `clock_moves`, `start`, `starting_deadline`, `stopping_deadline` or \
+                 `max_steps`",
             )),
         }
     }
