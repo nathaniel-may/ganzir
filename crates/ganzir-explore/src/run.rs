@@ -26,7 +26,7 @@ use ganzir_sim::{Seeded, SimConfig};
 use crate::fault::{FAR_END, Fault, Kind, PlannedFault, TEN_YEARS};
 use crate::report::before_stop;
 use crate::settings::Settings;
-use crate::world::{Kept, Shared, Snapshot};
+use crate::world::{Kept, Shared, Snapshot, Way};
 
 /// What an explored test gets, to run its application with.
 ///
@@ -239,24 +239,30 @@ pub(crate) enum Event {
         reported: Vec<(VirtualTime, Rc<str>)>,
         at: VirtualTime,
         /// The worlds that the Command made on the way to `world`, when it
-        /// opened it more than once. No fault can happen at one of them, but a
-        /// later run must repeat them too.
-        passed: Vec<Snapshot>,
+        /// opened it more than once. A later run must repeat them too.
+        way: Way,
         world: Snapshot,
     },
 }
 
 impl Event {
-    /// The worlds it recorded, in order. The last one is the world after it.
-    fn worlds(&self) -> impl Iterator<Item = &Snapshot> {
-        let (passed, world): (&[Snapshot], _) = match self {
-            Self::Started { world, .. } => (&[], Some(world)),
-            Self::Carried { passed, world, .. } => (passed, Some(world)),
-            Self::Moved { .. } | Self::Due { .. } | Self::Delivered { .. } => (&[], None),
-        };
-        passed.iter().chain(world)
+    fn instance(&self) -> u32 {
+        match self {
+            Self::Started { instance, .. }
+            | Self::Moved { instance, .. }
+            | Self::Due { instance, .. }
+            | Self::Delivered { instance, .. }
+            | Self::Carried { instance, .. } => *instance,
+        }
     }
-    /// How many bytes of text it holds, without the world.
+    /// The world after it, if it recorded one.
+    fn world(&self) -> Option<&Snapshot> {
+        match self {
+            Self::Started { world, .. } | Self::Carried { world, .. } => Some(world),
+            Self::Moved { .. } | Self::Due { .. } | Self::Delivered { .. } => None,
+        }
+    }
+    /// How many bytes of text it holds, without the world after it.
     fn text_len(&self) -> usize {
         match self {
             Self::Started { .. } | Self::Moved { .. } => 0,
@@ -267,10 +273,14 @@ impl Event {
                 .iter()
                 .fold(envelope.len(), |sum, (_, c)| sum.saturating_add(c.len())),
             Self::Carried {
-                command, reported, ..
+                command,
+                reported,
+                way,
+                ..
             } => reported
                 .iter()
-                .fold(command.len(), |sum, (_, o)| sum.saturating_add(o.len())),
+                .fold(command.len(), |sum, (_, o)| sum.saturating_add(o.len()))
+                .saturating_add(way.text_len()),
         }
     }
     /// What happened, and the world after it.
@@ -320,7 +330,7 @@ impl Event {
                 command,
                 reported,
                 at,
-                passed: _,
+                way: _,
                 world: _,
             } => format!(
                 "{by} of instance {instance} carried out `{command}` at {} ms, reporting {}",
@@ -330,11 +340,13 @@ impl Event {
                 })
             ),
         };
-        let worlds: Vec<_> = self.worlds().map(|world| &*world.text).collect();
-        if worlds.is_empty() {
-            what
-        } else {
-            format!("{what}, and the world was {}", worlds.join(", then "))
+        let way = match self {
+            Self::Carried { way, .. } => way.describe(),
+            _ => String::new(),
+        };
+        match self.world() {
+            Some(world) => format!("{what}, and the world was {way}{}", world.text),
+            None => what,
         }
     }
 }
@@ -738,14 +750,14 @@ impl Session {
         }
         self.recorded = self.recorded.saturating_add(event.text_len());
         // A world that didn't change is shared, and counts once.
-        for world in event.worlds() {
-            if (self.counted.as_ref()).is_some_and(|last| Rc::ptr_eq(last, &world.bytes)) {
-                continue;
-            }
+        if let Some(world) = event.world()
+            && !(self.counted.as_ref()).is_some_and(|last| Rc::ptr_eq(last, &world.bytes))
+        {
             let size = world.bytes.len().saturating_add(world.text.len());
             self.recorded = self.recorded.saturating_add(size);
             self.counted = Some(Rc::clone(&world.bytes));
         }
+        let instance = event.instance();
         let event = match self.known.get(self.events.len()) {
             Some(known) if **known == event => Rc::clone(known),
             Some(known) => {
@@ -760,11 +772,10 @@ impl Session {
         self.events.push(event);
         if self.recorded > MOST_RECORDED {
             return Err(self.failed(format!(
-                "instance {} hadn't exited when the run had recorded more than 1 GiB of worlds \
-                 and Messages (the recording limit). Each Command records the whole world after \
-                 it, so one that keeps growing adds up. If the application does end, keep less in \
-                 the world and in its Messages",
-                self.started
+                "instance {instance} hadn't exited when the run had recorded more than 1 GiB of \
+                 worlds and Messages (the recording limit). Each Command records the whole world \
+                 after it, so one that keeps growing adds up. If the application does end, keep \
+                 less in the world and in its Messages"
             )));
         }
         Ok(())
@@ -903,6 +914,7 @@ impl Session {
         })?;
 
         let mut carried: Vec<(Rc<str>, Rc<str>)> = Vec::new();
+        let unread: Rc<str> = "".into();
         let mut held = Held::default();
         // The Outcomes that the instance gets in its next step after a wait,
         // and how the late ones among them came through.
@@ -1083,27 +1095,26 @@ impl Session {
                             (0..count).zip(in_order(given, &mut log.chosen))
                         {
                             let number = before.saturating_add(nth);
-                            let mut passed = Vec::new();
-                            let mut changed = false;
-                            while let Some(change) = changes.next_if(|c| c.command == number) {
-                                if change.world == snapshot {
-                                    continue;
-                                }
-                                let before = core::mem::replace(&mut snapshot, change.world);
-                                if changed {
-                                    passed.push(before);
-                                }
-                                changed = true;
+                            let mut way = Way::default();
+                            if let Some(change) = changes.next_if(|c| c.command == number) {
+                                snapshot = change.world;
+                                way = change.way;
                             }
                             let by = log.name(plugin);
-                            carried.push((Rc::clone(&by), Rc::clone(&command)));
+                            // Beyond the largest count nothing reads it, and
+                            // Commands that grow would fill the memory.
+                            carried.push(if self.beyond {
+                                (Rc::clone(&unread), Rc::clone(&unread))
+                            } else {
+                                (Rc::clone(&by), Rc::clone(&command))
+                            });
                             self.event(Event::Carried {
                                 instance,
                                 by,
                                 command,
                                 reported: reports.remove(&number).unwrap_or_default(),
                                 at: hub.now(),
-                                passed,
+                                way,
                                 world: snapshot.clone(),
                             })?;
                             let what = match role {

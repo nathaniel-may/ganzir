@@ -6,6 +6,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt::{self, Debug};
 use core::hash::{Hash, Hasher};
+use std::hash::DefaultHasher;
 
 use ganzir_ecosystem_sim::SimCx;
 use ganzir_run::InstanceId;
@@ -125,11 +126,7 @@ impl<W> Shared<W> {
         let mut opened = self.cell.borrow_mut();
         let result = f(&mut opened.world);
         if opened.recording {
-            let change = Change {
-                command: cx.command(),
-                world: opened.snapshot(),
-            };
-            opened.changes.push(change);
+            opened.record(cx.command());
         }
         result
     }
@@ -164,6 +161,28 @@ struct Opened<W> {
 }
 
 impl<W: Debug + Hash> Opened<W> {
+    /// Keeps the world as `command` has just left it.
+    fn record(&mut self, command: u64) {
+        let before = self.last.clone();
+        let world = self.snapshot();
+        let changed = !before.is_some_and(|before| Rc::ptr_eq(&before.bytes, &world.bytes));
+        match self.changes.last_mut().filter(|c| c.command == command) {
+            Some(_) if !changed => {}
+            Some(change) => {
+                let before = core::mem::replace(&mut change.world, world);
+                // The world that the Command found isn't one that it made.
+                if core::mem::replace(&mut change.changed, true) {
+                    change.way.pass(&before);
+                }
+            }
+            None => self.changes.push(Change {
+                command,
+                changed,
+                way: Way::default(),
+                world,
+            }),
+        }
+    }
     /// The world as it is now. One that hasn't changed shares its text and
     /// bytes with the last one, so it takes no more memory.
     fn snapshot(&mut self) -> Snapshot {
@@ -175,10 +194,60 @@ impl<W: Debug + Hash> Opened<W> {
     }
 }
 
-/// The world as it was after a Command opened it.
+/// What a Command did to the world, in every time that it opened it.
 pub(crate) struct Change {
     pub(crate) command: u64,
+    /// Whether `world` is another one than the Command found.
+    changed: bool,
+    pub(crate) way: Way,
+    /// The world after it.
     pub(crate) world: Snapshot,
+}
+
+/// The worlds that one Command made on the way to its last one.
+///
+/// No instance ever starts from one of them, so they are only compared. A
+/// Command can make thousands, each as large as the world, so only the first
+/// keeps its text. All of them are in the digest.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct Way {
+    /// The first one's `Debug` text.
+    first: Option<Rc<str>>,
+    /// How many came after the first.
+    more: u64,
+    /// Two digests of 64 bits, so that two ways that differ don't pass for one.
+    digest: [u64; 2],
+}
+
+impl Way {
+    fn pass(&mut self, world: &Snapshot) {
+        for (seed, digest) in (0_u8..).zip(&mut self.digest) {
+            // Its keys are fixed, so every run gets the same digest.
+            let mut hasher = DefaultHasher::new();
+            (seed, *digest, &world.bytes, &world.text).hash(&mut hasher);
+            *digest = hasher.finish();
+        }
+        if self.first.is_none() {
+            self.first = Some(Rc::clone(&world.text));
+        } else {
+            self.more = self.more.saturating_add(1);
+        }
+    }
+    /// How many bytes of text it holds.
+    pub(crate) fn text_len(&self) -> usize {
+        self.first.as_ref().map_or(0, |text| text.len())
+    }
+    /// In words, to stand before the world that it led to.
+    pub(crate) fn describe(&self) -> String {
+        let Some(first) = &self.first else {
+            return String::new();
+        };
+        let [a, b] = self.digest;
+        match self.more {
+            0 => format!("{first}, then "),
+            more => format!("{first}, then {more} more (digest {a:016x}{b:016x}), then "),
+        }
+    }
 }
 
 /// What a world was at one moment. Two are equal if they show the same world.

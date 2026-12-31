@@ -1743,3 +1743,67 @@ fn a_world_that_differs_only_within_a_command_is_not_repeatable() {
     assert!(text.contains("the world was [(7, 0)], then []"), "{text}");
     assert_eq!(text.matches("], then []").count(), 2, "{text}");
 }
+
+/// Logs large entries, `rows` of them for each Write, one at a time. It answers
+/// 0 to a Write that found the log empty, and 1 to any other.
+struct Logging {
+    world: Shared<Vec<String>>,
+    rows: usize,
+}
+
+impl Adapter for Logging {
+    type Ecosystem = Sim;
+    type Command = Write;
+    type Outcome = Wrote;
+    fn execute(&mut self, _: Write, cx: &mut SimCx<Wrote>) {
+        let first = self.world.change(cx, |log| log.is_empty());
+        for _ in 0..self.rows {
+            self.world.change(cx, |log| log.push("x".repeat(100_000)));
+        }
+        cx.schedule_at(VirtualTime(cx.now().0 + 1_000), Wrote(u32::from(!first)));
+    }
+}
+
+/// Ends once the log was empty, and writes again otherwise.
+fn until_first(
+    world: Shared<Vec<String>>,
+    rows: usize,
+) -> AppBuilder<Sim, Msg, impl Plugins<Sim, Msg>> {
+    let logic = script(
+        |out| out.command(write(1, 0)),
+        |found, out| match found {
+            0 => out.send(ShutdownRequested),
+            _ => out.command(write(1, 0)),
+        },
+    );
+    App::builder().add_plugin((logic, Logging { world, rows }))
+}
+
+#[test]
+fn the_recording_limit_names_the_instance_that_went_on() {
+    let settings = Settings::default()
+        .power_stays_on()
+        .outcomes_on_time()
+        .never_stopped();
+    let result = explore("the_test", &settings, |trial| {
+        trial.run(vec![], |world| until_first(world, 1));
+    });
+    // The second instance ended. The first one then found its entry.
+    let text = result.expect_err("the recording limit").to_string();
+    assert!(text.contains("instance 1 hadn't exited"), "{text}");
+}
+
+#[test]
+fn a_command_may_open_a_large_world_many_times() {
+    // The worlds on the way take more than the recording limit in all.
+    let settings = Settings::default()
+        .power_stays_on()
+        .outcomes_on_time()
+        .never_stopped()
+        .one_instance();
+    let result = explore("the_test", &settings, |trial| {
+        let end = trial.run(vec![], |world| until_first(world, 110));
+        assert_eq!(end.len(), 110);
+    });
+    result.expect("only the last world is kept");
+}

@@ -97,7 +97,7 @@ The clock never goes back. After a power loss, a stop, or a phase deadline that 
 
 Virtual time has an end. When the clock of any run would reach or pass it, by a time off, a timer, a late Outcome or the start, the test fails and says so, also if the application is right. A `start` or a timer is too far ahead then. A test that fails for a stated limit is better than one that passes without evidence.
 
-A test fails when its body or an instance panics, when an instance reaches the step limit or ends with an error that the application reports, when a run records more than 1 GiB of Worlds and Messages, when it stalls after a Fault although it exits without one, and when a run doesn't repeat what an earlier run did before its new Fault. The last one means that the application or a simulated adapter isn't repeatable, and the report shows the first difference. The plugins and the Messages they handle, deliveries, the Commands that logic gave, the Outcomes that each one reported, virtual times and Worlds are compared, also a World that a Command makes only on the way, Messages and Commands by their `Debug` text. Each is compared before a Fault can happen at that place, so a Fault isn't blamed for what had already differed. A failure without a Fault is reported as an ordinary failing test.
+A test fails when its body or an instance panics, when an instance reaches the step limit or ends with an error that the application reports, when a run records more than 1 GiB of Worlds and Messages, when it stalls after a Fault although it exits without one, and when a run doesn't repeat what an earlier run did before its new Fault. The last one means that the application or a simulated adapter isn't repeatable, and the report shows the first difference. The plugins and the Messages they handle, deliveries, the Commands that logic gave, the Outcomes that each one reported, virtual times and Worlds are compared, Messages and Commands by their `Debug` text. Each is compared before a Fault can happen at that place, so a Fault isn't blamed for what had already differed. A failure without a Fault is reported as an ordinary failing test.
 
 An [Exploration](../glossary.md#testing) always ends. It leaves out a restart only when a fresh instance would see the same World, virtual time and instance id as one already explored, with as many steps left. The World's `Hash` and `Debug` together must show whatever matters in it. A test states its limit of runs, and fails before the bulk of them when an estimate goes over it. A passing test prints what it covered, and says so when it left something out or drew a sample. Under one release a repeatable test gives the same result and the same report on every machine.
 
@@ -129,7 +129,7 @@ A release may add a Fault only if a test asks for it or the release is breaking,
 
 - A World carried by the Ecosystem, `Sim<World>`. An ordinary adapter can't be written for every World (E0207), so each would need a type parameter or a wrapper, and the simulation's public functions would change.
 - Faults that the author lists for each test. A bug hides where the author didn't look.
-- Comparing Worlds by a digest. Two different Worlds could pass for one.
+- Comparing Worlds by a digest. Two different Worlds could pass for one. Only the Worlds that one Command makes on the way to its last one are compared by a digest, of 128 bits: no instance starts from one of them, and one Command can make thousands.
 - Asserts about the steps on the way. A correct retry changes them.
 
 ## Test
