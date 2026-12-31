@@ -79,9 +79,8 @@ impl<W> Shared<W> {
     ///
     /// Also panics if the world's [`Hash`] or `Debug` does. Both run once `f` has
     /// returned or panicked, so what `f` changed stays changed. That is so even
-    /// if `f` only looked at the world. They run after each call, except in the
-    /// later part of a run that nothing repeats. The test fails even if the
-    /// adapter catches such a panic, because the world can't be compared then.
+    /// if `f` only looked at the world. The test fails even if the adapter
+    /// catches such a panic, because the world can't be compared then.
     ///
     /// # Examples
     ///

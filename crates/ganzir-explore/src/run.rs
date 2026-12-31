@@ -1632,7 +1632,8 @@ impl<M: Messages + Debug> Witness<M> for Log {
             .map(|label| {
                 let same = start.roster.labels().filter(|l| l.name == label.name);
                 if same.count() > 1 {
-                    format!("`#{} {}`", label.id.index(), label.name).into()
+                    // Outside the quotes, so no plugin's own name can say this.
+                    format!("`{}` (plugin #{})", label.name, label.id.index()).into()
                 } else {
                     format!("`{}`", label.name).into()
                 }

@@ -196,6 +196,26 @@ fn no_two_runs_have_the_same_steps() {
 }
 
 #[test]
+fn a_plugin_named_like_the_number_of_another_is_told_apart() {
+    let settings = Settings::default()
+        .one_instance()
+        .never_stopped()
+        .outcomes_on_time()
+        .thorough();
+    let all = told(&settings, |w: Shared<u32>| {
+        one(w.clone(), adder(1, 5))
+            .add_plugin((adder(1, 5), Rows(w.clone())))
+            .add_plugin_as("#0 adder", (adder(1, 5), Rows(w)))
+    });
+    let text = all.concat();
+    for by in ["`adder` (plugin #0)", "`adder` (plugin #1)", "`#0 adder`"] {
+        assert!(text.contains(&format!("from {by} is carried")), "{text}");
+    }
+    // Each one carries out a single Command before the power goes.
+    assert!(!text.contains("second `Add"), "{text}");
+}
+
+#[test]
 fn answers_that_arrive_at_one_moment_are_told_so() {
     let all = told(&only_late(), |w: Shared<u32>| {
         App::<Sim, Msg>::builder().add_plugin((Both, Rows(w)))
@@ -338,7 +358,7 @@ fn a_place_is_told_from_an_earlier_one_like_it() {
         "the power goes out before an answer arrives",
         &[
             "Start the application",
-            "Cut the power right after `Add { takes: 0 }` from `#0 adder` is carried out",
+            "Cut the power right after `Add { takes: 0 }` from `adder` (plugin #0) is carried out",
             "Start it again at once on the same World, and let it finish",
         ],
         "If this can't happen, use `assume(PowerStaysOn)`.",
