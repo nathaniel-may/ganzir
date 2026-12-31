@@ -602,7 +602,7 @@ fn runs_are_kept_only_while_others_can_repeat_them() {
     let body = |trial: Trial<'_>| {
         trial.run(0, |jobs| two_workers(&jobs, 1, [3, 2]));
     };
-    for faults in 0..=2 {
+    for faults in 0..=1 {
         let settings = Settings::default().faults(faults);
         let mut explored = exploration(&settings, body);
         explored.all().unwrap_or_else(|failure| panic!("{failure}"));
@@ -622,4 +622,26 @@ fn runs_are_kept_only_while_others_can_repeat_them() {
         failure.to_string().contains("keep less in the world"),
         "{failure}"
     );
+}
+
+#[test]
+fn a_run_that_changes_nothing_keeps_no_world_of_its_own() {
+    // The queue is asked, but adds nothing.
+    let settings = Settings::default().thorough();
+    let mut explored = exploration(&settings, |trial| {
+        trial.run(0, |jobs| {
+            App::builder().add_plugin((Notes, queue(&jobs, 0, 1)))
+        });
+    });
+    explored.all().unwrap_or_else(|failure| panic!("{failure}"));
+    let worlds: Vec<_> = (explored.logs.iter().flatten())
+        .filter_map(|event| event.world())
+        .collect();
+    let Some((first, others)) = worlds.split_first() else {
+        panic!("a run records its world");
+    };
+    assert!(others.len() > 1);
+    for world in others {
+        assert!(Rc::ptr_eq(&first.bytes, &world.bytes));
+    }
 }

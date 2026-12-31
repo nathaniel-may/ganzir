@@ -225,8 +225,8 @@ impl Settings {
     /// through, can still reach the limit: say `assume(OutcomesOnTime)` then.
     ///
     /// A run also fails once it has recorded more than 1 GiB of worlds and
-    /// Messages, whatever this setting. An application that goes on without end
-    /// while its world grows gets there first.
+    /// Messages, whatever this setting. With the default step limit, that is what
+    /// ends an application that goes on without end while its world grows.
     #[must_use]
     pub fn max_steps(mut self, steps: u64) -> Self {
         self.max_steps = steps;

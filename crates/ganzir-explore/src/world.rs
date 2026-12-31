@@ -343,6 +343,14 @@ impl<W: Debug + Hash> Kept<W> {
     pub(crate) fn stop_recording(&self) {
         self.0.borrow_mut().recording = false;
     }
+    /// Takes over `known` as the world it is now, if they are equal, and so
+    /// lets go of a copy.
+    pub(crate) fn share(&self, known: &Snapshot) {
+        let last = &mut self.0.borrow_mut().last;
+        if last.as_ref() == Some(known) {
+            *last = Some(known.clone());
+        }
+    }
     /// Sets how many bytes the changes may take until they are taken.
     pub(crate) fn set_room(&self, room: usize) {
         self.0.borrow_mut().room = room;

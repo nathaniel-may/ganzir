@@ -256,7 +256,7 @@ impl Event {
         }
     }
     /// The world after it, if it recorded one.
-    fn world(&self) -> Option<&Snapshot> {
+    pub(crate) fn world(&self) -> Option<&Snapshot> {
         match self {
             Self::Started { world, .. } | Self::Carried { world, .. } => Some(world),
             Self::Moved { .. } | Self::Due { .. } | Self::Delivered { .. } => None,
@@ -581,8 +581,8 @@ pub(crate) struct Session {
     pub(crate) recorded: usize,
     /// How many of those the run shares with the one that it repeats.
     pub(crate) repeated: usize,
-    /// The bytes of the last world that `recorded` counts.
-    pub(crate) counted: Option<Rc<[u8]>>,
+    /// The last world that `recorded` counts.
+    pub(crate) counted: Option<Snapshot>,
     pub(crate) points: Vec<Point>,
     pub(crate) hits: Vec<Hit>,
     pub(crate) stalled: bool,
@@ -774,10 +774,10 @@ impl Session {
         self.recorded = self.recorded.saturating_add(event.text_len());
         // A world that didn't change is shared, and counts once.
         if let Some(world) = event.world()
-            && !(self.counted.as_ref()).is_some_and(|last| Rc::ptr_eq(last, &world.bytes))
+            && self.counted.as_ref() != Some(world)
         {
             self.recorded = self.recorded.saturating_add(world.size());
-            self.counted = Some(Rc::clone(&world.bytes));
+            self.counted = Some(world.clone());
         }
         let instance = event.instance();
         let event = match self.known.get(self.events.len()) {
@@ -801,6 +801,21 @@ impl Session {
             )));
         }
         Ok(())
+    }
+
+    /// `now`, or the same world as the last event holds it, if there is one.
+    ///
+    /// The part that a run repeats is kept once, by the earlier run. With its
+    /// world taken over too, this run keeps no copy that nothing counts.
+    fn shared<W: Debug + Hash>(&mut self, world: &Kept<W>, now: Snapshot) -> Snapshot {
+        match self.events.last().and_then(|event| event.world()) {
+            Some(known) if *known == now => {
+                world.share(known);
+                self.counted = Some(known.clone());
+                known.clone()
+            }
+            _ => now,
+        }
     }
 
     fn ended_early(&mut self) -> Cut {
@@ -935,6 +950,7 @@ impl Session {
             roster: log.roster.take(),
             world: snapshot.clone(),
         })?;
+        snapshot = self.shared(world, snapshot);
 
         let mut carried: Vec<(Rc<str>, Rc<str>)> = Vec::new();
         let unread: Rc<str> = "".into();
@@ -1141,6 +1157,7 @@ impl Session {
                                 way,
                                 world: snapshot.clone(),
                             })?;
+                            snapshot = self.shared(world, snapshot);
                             let what = match role {
                                 Role::Main => What::Carried {
                                     // A power loss begins the count of steps anew.

@@ -177,7 +177,11 @@ impl<B: Fn(Trial<'_>)> Exploration<'_, B> {
                 for child in self.children(&parent, level) {
                     self.explore(&parent, child, level, estimate, &mut next)?;
                 }
-                self.release(parent);
+                // Before the last level, the runs in `next` still hold what
+                // they repeat of this one, so it stays counted.
+                if level == settings.faults {
+                    self.release(parent);
+                }
             }
             nodes = next;
         }
