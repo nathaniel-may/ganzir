@@ -444,6 +444,8 @@ impl<B: Fn(Trial<'_>)> Exploration<'_, B> {
             let node = Rc::new(self.child(&parent, child)?);
             done = done.saturating_add(1);
             let more = self.children(&node, level);
+            let above = self.children(&node, level.saturating_add(1));
+            self.coverage.longer |= above.iter().any(|child| child.last != Last::New);
             candidates.extend(more.into_iter().map(|child| (Rc::clone(&node), child)));
         }
         self.coverage.sampled = Some(Sampled {

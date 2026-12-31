@@ -186,14 +186,15 @@ fn a_store_that_checks_the_lease_makes_the_same_programs_pass() {
     assert!(!text.contains("not tried"), "{text}");
 
     // Beside the heartbeat, an Outcome waits for the largest count at most.
-    for faults in [1, 2] {
-        let settings = only_late().faults(faults);
+    // A sample says what it left out as well.
+    let sample = only_late().max_runs(2).sample(1_000, 1);
+    for settings in [only_late(), only_late().faults(2), sample] {
         let covered = check(true, true, &settings).unwrap_or_else(|f| panic!("{f}"));
         let text = covered.to_string();
         let gap = "not tried: an answer late by more than 20 clock moves";
         assert!(text.contains(gap), "{text}");
         assert!(
-            text.contains("not tried: more Commands of a second copy"),
+            text.contains("some numbers of clock moves between one and the latest"),
             "{text}"
         );
         assert_eq!(covered.largest_clock_moves(), 20, "{text}");
