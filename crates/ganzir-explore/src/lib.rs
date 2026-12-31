@@ -140,6 +140,8 @@
 //!   application reports.
 //! - A run records more than 1 GiB of worlds and Messages, as a program does
 //!   that never ends while its world grows.
+//! - An adapter catches a panic of the world's `Hash` or `Debug`, so the world
+//!   can't be compared.
 //! - The clock of a run would reach the end of virtual time.
 //! - After a fault, an instance waits with nothing left to do, although it
 //!   exits without one.

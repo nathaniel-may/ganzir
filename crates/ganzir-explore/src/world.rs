@@ -6,7 +6,9 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt::{self, Debug};
 use core::hash::{Hash, Hasher};
+use core::panic::AssertUnwindSafe;
 use std::hash::DefaultHasher;
+use std::panic::{catch_unwind, resume_unwind};
 
 use ganzir_ecosystem_sim::SimCx;
 use ganzir_run::InstanceId;
@@ -73,12 +75,14 @@ impl<W> Shared<W> {
     /// # Panics
     ///
     /// Panics if `f` runs another simulation whose adapters open the same
-    /// world, or if `f` does.
+    /// world, or if `f` does. What `f` changed before it panicked stays changed,
+    /// and an adapter that catches the panic goes on with that world.
     ///
     /// Also panics if the world's [`Hash`] or `Debug` does. Both run once `f` has
-    /// returned, so what `f` changed stays changed. That is so even if `f` only
-    /// looked at the world. They run after each call, except in the later part of
-    /// a run that nothing repeats.
+    /// returned or panicked, so what `f` changed stays changed. That is so even
+    /// if `f` only looked at the world. They run after each call, except in the
+    /// later part of a run that nothing repeats. The test fails even if the
+    /// adapter catches such a panic, because the world can't be compared then.
     ///
     /// # Examples
     ///
@@ -124,11 +128,24 @@ impl<W> Shared<W> {
         W: Debug + Hash,
     {
         let mut opened = self.cell.borrow_mut();
-        let result = f(&mut opened.world);
+        // An adapter may catch the panic and go on, so what `f` changed until
+        // then is recorded like any other change.
+        let result = catch_unwind(AssertUnwindSafe(|| f(&mut opened.world)));
+        let mut recorded = Ok(());
         if opened.recording {
-            opened.record(cx.command());
+            recorded = catch_unwind(AssertUnwindSafe(|| opened.record(cx.command())));
+            opened.missed |= recorded.is_err();
         }
-        result
+        match (result, recorded) {
+            (Ok(result), Ok(())) => result,
+            (Ok(_), Err(payload)) | (Err(payload), Ok(())) => resume_unwind(payload),
+            (Err(payload), Err(later)) => {
+                // The first panic is the cause. Dropping the other's payload
+                // could panic again.
+                core::mem::forget(later);
+                resume_unwind(payload)
+            }
+        }
     }
 }
 
@@ -156,6 +173,9 @@ struct Opened<W> {
     /// Whether `changes` is kept.
     recording: bool,
     changes: Vec<Change>,
+    /// Whether `changes` lacks one, because the world's `Hash` or `Debug`
+    /// panicked.
+    missed: bool,
     /// How many more bytes `changes` may take.
     room: usize,
     /// What the world was when it was last looked at.
@@ -338,6 +358,7 @@ impl<W: Debug + Hash> Kept<W> {
             world,
             recording: true,
             changes: Vec::new(),
+            missed: false,
             room: 0,
             last: None,
         })))
@@ -370,6 +391,10 @@ impl<W: Debug + Hash> Kept<W> {
     /// Sets how many bytes the changes may take until they are taken.
     pub(crate) fn set_room(&self, room: usize) {
         self.0.borrow_mut().room = room;
+    }
+    /// Whether a change couldn't be recorded.
+    pub(crate) fn missed(&self) -> bool {
+        self.0.borrow().missed
     }
     pub(crate) fn take_changes(&self) -> Vec<Change> {
         core::mem::take(&mut self.0.borrow_mut().changes)

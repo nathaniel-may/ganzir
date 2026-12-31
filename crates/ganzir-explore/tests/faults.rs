@@ -1521,6 +1521,81 @@ fn a_world_that_cannot_be_shown_hides_no_failure() {
 }
 
 #[test]
+fn a_caught_panic_of_the_world_itself_fails_the_test() {
+    struct Hides(Shared<Fragile>);
+    impl Adapter for Hides {
+        type Ecosystem = Sim;
+        type Command = Write;
+        type Outcome = Wrote;
+        fn execute(&mut self, w: Write, cx: &mut SimCx<Wrote>) {
+            let caught = catch_unwind(AssertUnwindSafe(|| {
+                self.0.change(cx, |world| world.broken = true);
+            }));
+            assert!(caught.is_err());
+            // Whole again, but nobody knows what it was in between.
+            let _ = catch_unwind(AssertUnwindSafe(|| {
+                self.0.change(cx, |world| world.broken = false);
+            }));
+            cx.submit_now(Wrote(w.number));
+        }
+    }
+    let failure = explore("fragile", &Settings::default(), |trial| {
+        trial.run(Fragile { broken: false }, |w| {
+            App::<Sim, Msg>::builder().add_plugin((write_and_stop(), Hides(w)))
+        });
+    })
+    .expect_err("a world can't be compared");
+    assert_eq!(failure.kind(), FailureKind::Instance, "{failure}");
+    let text = failure.to_string();
+    assert!(text.contains("caught a panic of the world's"), "{text}");
+}
+
+#[test]
+fn a_change_before_a_caught_panic_is_not_skipped() {
+    /// A Write of 0 looks, 1 debits and panics on the way, and 2 credits.
+    struct Bank(Shared<Notes>);
+    impl Adapter for Bank {
+        type Ecosystem = Sim;
+        type Command = Write;
+        type Outcome = Wrote;
+        fn execute(&mut self, w: Write, cx: &mut SimCx<Wrote>) {
+            match w.number {
+                0 => {
+                    let debits = self.0.change(cx, |notes| notes.len());
+                    cx.submit_now(Wrote(u32::from(debits > 0)));
+                }
+                1 => {
+                    let caught = catch_unwind(AssertUnwindSafe(|| {
+                        self.0.change(cx, |notes| {
+                            notes.push((1, 0));
+                            panic!("after the debit");
+                        })
+                    }));
+                    assert!(caught.is_err());
+                }
+                _ => self.0.change(cx, Vec::clear),
+            }
+        }
+    }
+    let (ends, result) = ends(&only_power(), |w| {
+        let logic = script(
+            |out| out.command(write(0, 0)),
+            |debits, out| {
+                // The planted bug: a restart that finds the debit leaves it.
+                if debits == 0 {
+                    out.command(write(1, 0));
+                    out.command(write(2, 0));
+                }
+                out.send(ShutdownRequested);
+            },
+        );
+        App::builder().add_plugin((logic, Bank(w)))
+    });
+    let coverage = result.expect("the body asserts nothing");
+    assert!(ends.contains(&vec![(1, 0)]), "{ends:?}\n{coverage}");
+}
+
+#[test]
 fn an_adapter_that_panics_when_dropped_hides_no_failure() {
     /// Never answers, and checks in its `Drop` that it did.
     struct Mute(Shared<Notes>);

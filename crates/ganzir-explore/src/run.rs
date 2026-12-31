@@ -1128,6 +1128,14 @@ impl Session {
                         log.chosen.clear();
                         world.set_room(MOST_RECORDED.saturating_sub(self.recorded));
                         driver.execute(&mut hub, &mut log, &mut scheduler);
+                        if world.missed() {
+                            return Err(self.failed(format!(
+                                "a simulated adapter of instance {instance} caught a panic of the \
+                                 world's `Hash` or `Debug` at {} ms, so the world after its \
+                                 Command can't be compared",
+                                hub.now().0
+                            )));
+                        }
                         let count = hub.carried_out().saturating_sub(before);
                         let mut reports = reports(&hub, before);
                         let mut changes = world.take_changes().into_iter().peekable();
