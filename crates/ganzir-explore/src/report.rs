@@ -283,7 +283,8 @@ pub enum FailureKind {
     Body,
     /// An instance panicked, or ended in a way it must not.
     Instance,
-    /// A run didn't repeat the part it shares with an earlier one.
+    /// A run didn't repeat the part it shares with an earlier one: it went
+    /// another way, or failed, before its new fault.
     NotRepeatable,
     /// The runs go over [`Settings::max_runs`].
     OverLimit,
@@ -299,8 +300,9 @@ pub enum FailureKind {
 
 /// Why an explored test failed.
 ///
-/// Its [`Display`](fmt::Display) is the report. It is the same on every
-/// machine and every time.
+/// Its [`Display`](fmt::Display) is the report. For a test that is
+/// repeatable, body included, it is the same on every machine and every time.
+/// With [`FailureKind::NotRepeatable`] the details can differ each time.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Failure(Box<Inner>);
 
@@ -463,9 +465,7 @@ impl fmt::Display for Failure {
         };
         if plan.faults.is_empty() {
             writeln!(f, "{test} failed without a fault:\n")?;
-        } else if *kind == FailureKind::NotRepeatable || faults.len() < plan.faults.len() {
-            // It went another way before all of its faults had happened, so
-            // they can't be what made it fail.
+        } else if *kind == FailureKind::NotRepeatable {
             writeln!(
                 f,
                 "{test} passed without a fault, but it isn't repeatable:\n"
@@ -492,9 +492,13 @@ impl fmt::Display for Failure {
         }
         write!(
             f,
-            "Found on run {runs}, under order {} (the seed of Ganzir's own choices). Running the \
-             test again gives the same report.",
-            plan.order
+            "Found on run {runs}, under order {} (the seed of Ganzir's own choices). {}",
+            plan.order,
+            if *kind == FailureKind::NotRepeatable {
+                "The details can differ when the test runs again."
+            } else {
+                "A repeatable test gives the same report when it runs again."
+            }
         )
     }
 }

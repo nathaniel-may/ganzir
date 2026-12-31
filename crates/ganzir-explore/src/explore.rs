@@ -1,7 +1,7 @@
 //! Which runs to do, in which order, and when to stop.
 
 use alloc::borrow::ToOwned;
-use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::collections::BTreeSet;
 use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::String;
@@ -138,7 +138,7 @@ impl<B: Fn(Trial<'_>)> Exploration<'_, B> {
         for level in 1..=settings.faults {
             let estimate = self.estimate(&nodes, level);
             if !self.admit(level, estimate)? {
-                return self.sample(&nodes, level, estimate);
+                return self.sample(nodes, level, estimate);
             }
             let mut next = Vec::new();
             for parent in &nodes {
@@ -399,43 +399,43 @@ impl<B: Fn(Trial<'_>)> Exploration<'_, B> {
     }
 
     /// Draws runs from the next number of faults, without drawing one twice.
-    fn sample(&mut self, nodes: &[Node], level: u32, about: u64) -> Result<(), Failure> {
+    ///
+    /// A higher count joins the runs to draw from once a run has shown that it
+    /// makes a difference, as in [`Self::explore`].
+    fn sample(&mut self, nodes: Vec<Node>, level: u32, about: u64) -> Result<(), Failure> {
         let OverLimit::Sample { runs, seed } = self.settings.over_limit else {
             return Ok(());
         };
-        let mut candidates: Vec<(usize, Child)> = Vec::new();
-        for (index, node) in nodes.iter().enumerate() {
-            for child in self.children(node, level) {
-                candidates.extend(as_drawn(child).map(|child| (index, child)));
-            }
+        let mut candidates: Vec<(Rc<Node>, Child)> = Vec::new();
+        for node in nodes {
+            let node = Rc::new(node);
+            let children = self.children(&node, level).into_iter();
+            candidates.extend(children.map(|child| (Rc::clone(&node), child)));
         }
-        let total = u64::try_from(candidates.len()).unwrap_or(u64::MAX);
-        let mut candidates: Vec<Option<(usize, Child)>> =
-            candidates.into_iter().map(Some).collect();
-
-        let mut draw = Draw::new(seed, total);
+        let mut draw = Draw(seed);
         let mut done: u64 = 0;
         while done < runs
-            && let Some(index) = draw.next()
+            && let Some(index) = draw.below(candidates.len())
         {
-            let drawn = usize::try_from(index)
-                .ok()
-                .and_then(|index| candidates.get_mut(index))
-                .and_then(Option::take);
-            let Some((node, child)) = drawn.and_then(|(i, child)| Some((nodes.get(i)?, child)))
-            else {
-                break;
-            };
+            let (parent, child) = candidates.swap_remove(index);
             if self.known(&child) {
                 self.coverage.skipped = self.coverage.skipped.saturating_add(1);
                 continue;
             }
-            self.child(node, child)?;
+            let node = Rc::new(self.child(&parent, child)?);
             done = done.saturating_add(1);
+            let more = self.children(&node, level).into_iter();
+            candidates.extend(more.map(|child| (Rc::clone(&node), child)));
         }
         self.coverage.sampled = Some(Sampled {
             runs: done,
-            about: about.max(done),
+            // With none left to draw, the number is known.
+            about: if candidates.is_empty() {
+                done
+            } else {
+                let left = u64::try_from(candidates.len()).unwrap_or(u64::MAX);
+                about.max(done.saturating_add(left))
+            },
             faults: level,
         });
         Ok(())
@@ -487,6 +487,13 @@ impl<B: Fn(Trial<'_>)> Exploration<'_, B> {
                 return Ok(session);
             }
         };
+        // Whatever failed before the run's new fault, it had passed there in
+        // the run that this one repeats.
+        let kind = if session.settled {
+            kind
+        } else {
+            FailureKind::NotRepeatable
+        };
         let mut failure = self.failure(kind, text);
         failure.set_run(plan, session.hits, session.world);
         Err(failure)
@@ -537,76 +544,19 @@ impl Node {
     }
 }
 
-/// The runs to draw from that `child` stands for. A sample adds one thing to
-/// a run already done, so it draws the higher counts directly.
-fn as_drawn(child: Child) -> impl Iterator<Item = Child> {
-    let mut more = Vec::new();
-    match (child.last, child.plan.faults.last().map(|f| f.fault)) {
-        (Last::New, Some(Fault::SecondInstance { commands: None })) if child.likely > 1 => {
-            let mut plan = child.plan.clone();
-            if let Some(last) = plan.faults.last_mut() {
-                last.fault = Fault::SecondInstance { commands: Some(1) };
-            }
-            more.push(plan);
-        }
-        (Last::Wait { fault, beyond }, _) => {
-            for higher in 2..=child.likely {
-                let mut plan = child.plan.clone();
-                if let Some(late) = plan.faults.get_mut(fault) {
-                    late.fault = Fault::LateOutcome {
-                        clock_moves: beyond.saturating_add(higher),
-                    };
-                }
-                more.push(plan);
-            }
-        }
-        _ => {}
-    }
-    let (last, after) = (child.last, child.after);
-    core::iter::once(child).chain(more.into_iter().map(move |plan| Child {
-        plan,
-        last,
-        after,
-        restart: None,
-        likely: 1,
-    }))
-}
-
-/// Draws each number below a total once, in an order fixed by a seed.
-struct Draw {
-    state: u64,
-    left: u64,
-    /// The numbers that were moved into the place of one already drawn.
-    moved: BTreeMap<u64, u64>,
-}
+/// Draws numbers in an order fixed by a seed.
+struct Draw(u64);
 
 impl Draw {
-    fn new(seed: u64, total: u64) -> Self {
-        Self {
-            state: seed,
-            left: total,
-            moved: BTreeMap::new(),
-        }
-    }
-}
-
-impl Iterator for Draw {
-    type Item = u64;
-
-    /// One step of a Fisher-Yates shuffle that stores only what it moved.
-    fn next(&mut self) -> Option<u64> {
+    /// The next number below `total`, or `None` if there is none.
+    fn below(&mut self, total: usize) -> Option<usize> {
         // splitmix64. The modulo bias is harmless: any fixed draw will do.
-        self.state = self.state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = self.state;
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
         z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
         z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        let at = (z ^ (z >> 31)).checked_rem(self.left)?;
-        self.left = self.left.saturating_sub(1);
-        let last = self.moved.remove(&self.left).unwrap_or(self.left);
-        if at == self.left {
-            return Some(last);
-        }
-        Some(self.moved.insert(at, last).unwrap_or(at))
+        let at = (z ^ (z >> 31)).checked_rem(u64::try_from(total).ok()?)?;
+        usize::try_from(at).ok()
     }
 }
 

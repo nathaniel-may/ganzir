@@ -72,8 +72,14 @@ impl Trial<'_> {
     /// }
     /// ```
     ///
-    /// A world is compared through its [`Hash`], which a `HashSet` and a
-    /// `HashMap` don't have. Use a `BTreeSet` or a `BTreeMap`:
+    /// A world is compared through its [`Hash`] and its `Debug` text. A restart
+    /// is skipped only when both are those of an earlier one, so between them
+    /// they must show everything that the adapters or the test's asserts look
+    /// at. Derived ones do. Hand-written ones must also show an equal world the
+    /// same way in every run.
+    ///
+    /// A `HashSet` and a `HashMap` have no [`Hash`]. Use a `BTreeSet` or a
+    /// `BTreeMap`:
     ///
     /// ```compile_fail,E0277
     /// # use ganzir::{App, AppBuilder, Plugins};
@@ -102,7 +108,7 @@ impl Trial<'_> {
     ) -> W
     where
         W: Debug + Hash,
-        M: Messages,
+        M: Messages + Debug,
         P: Plugins<Sim, M>,
     {
         let session = self.session;
@@ -175,6 +181,21 @@ pub(crate) enum Event {
         instance: u32,
         to: VirtualTime,
     },
+    /// An Outcome was due, whether or not it is made to wait.
+    Due {
+        instance: u32,
+        by: Rc<str>,
+        command: Rc<str>,
+        /// Its `Debug` text.
+        outcome: Rc<str>,
+        at: VirtualTime,
+    },
+    Delivered {
+        instance: u32,
+        /// The Envelope's `Debug` text, which also tells who gets the Message.
+        envelope: Rc<str>,
+        at: VirtualTime,
+    },
     Carried {
         instance: u32,
         by: Rc<str>,
@@ -198,10 +219,38 @@ impl PartialEq for Event {
                     at: a,
                     world: w,
                 },
-            ) => instance == i && at == a && world.bytes == w.bytes,
+            ) => instance == i && at == a && world.same(w),
             (Self::Moved { instance, to }, Self::Moved { instance: i, to: t }) => {
                 instance == i && to == t
             }
+            (
+                Self::Due {
+                    instance,
+                    by,
+                    command,
+                    outcome,
+                    at,
+                },
+                Self::Due {
+                    instance: i,
+                    by: b,
+                    command: c,
+                    outcome: o,
+                    at: a,
+                },
+            ) => instance == i && by == b && command == c && outcome == o && at == a,
+            (
+                Self::Delivered {
+                    instance,
+                    envelope,
+                    at,
+                },
+                Self::Delivered {
+                    instance: i,
+                    envelope: e,
+                    at: a,
+                },
+            ) => instance == i && envelope == e && at == a,
             (
                 Self::Carried {
                     instance,
@@ -217,7 +266,7 @@ impl PartialEq for Event {
                     at: a,
                     world: w,
                 },
-            ) => instance == i && by == b && command == c && at == a && world.bytes == w.bytes,
+            ) => instance == i && by == b && command == c && at == a && world.same(w),
             _ => false,
         }
     }
@@ -237,6 +286,31 @@ impl Event {
             ),
             Self::Moved { instance, to } => (
                 format!("the clock of instance {instance} moved to {} ms", to.0),
+                None,
+            ),
+            Self::Due {
+                instance,
+                by,
+                command,
+                outcome,
+                at,
+            } => (
+                format!(
+                    "the Outcome `{outcome}` of `{command}` was due for {by} of instance \
+                     {instance} at {} ms",
+                    at.0
+                ),
+                None,
+            ),
+            Self::Delivered {
+                instance,
+                envelope,
+                at,
+            } => (
+                format!(
+                    "instance {instance} was delivered `{envelope}` at {} ms",
+                    at.0
+                ),
                 None,
             ),
             Self::Carried {
@@ -314,6 +388,20 @@ pub(crate) struct Restart {
     pub(crate) instance: u32,
     pub(crate) at: VirtualTime,
     pub(crate) world: Rc<[u8]>,
+    /// The world's `Debug` text. Two worlds that differ may give a `Hasher`
+    /// the same bytes, so a restart is only the same if this is too.
+    pub(crate) text: Rc<str>,
+}
+
+impl Restart {
+    fn new(instance: u32, at: VirtualTime, world: &Snapshot) -> Self {
+        Self {
+            instance,
+            at,
+            world: Rc::clone(&world.bytes),
+            text: Rc::clone(&world.text),
+        }
+    }
 }
 
 /// The restarts already explored, each with the weight of faults that was
@@ -463,7 +551,7 @@ impl Session {
     ) -> Result<(), Halt>
     where
         W: Debug + Hash,
-        M: Messages,
+        M: Messages + Debug,
         P: Plugins<Sim, M>,
     {
         let mut at = self.settings.start;
@@ -500,11 +588,7 @@ impl Session {
             }
             spent = streak;
             if self.settled {
-                let restart = Restart {
-                    instance: self.started,
-                    at,
-                    world: world.snapshot().bytes,
-                };
+                let restart = Restart::new(self.started, at, &world.snapshot());
                 if self
                     .seen
                     .covers(&self.settings, self.order, &restart, self.left)
@@ -639,7 +723,7 @@ impl Session {
     ) -> Result<End, Halt>
     where
         W: Debug + Hash,
-        M: Messages,
+        M: Messages + Debug,
         P: Plugins<Sim, M>,
     {
         // The first instance under order N is the one that `ganzir-sim` runs
@@ -706,14 +790,21 @@ impl Session {
 
             let mut arrived = core::mem::take(&mut ready);
             for due in hub.take_due_outcomes() {
+                let (by, what) = usize::try_from(due.command)
+                    .ok()
+                    .and_then(|i| carried.get(i))
+                    .cloned()
+                    .unwrap_or_else(|| ("an adapter".into(), "a Command".into()));
+                self.event(Event::Due {
+                    instance,
+                    by: Rc::clone(&by),
+                    command: Rc::clone(&what),
+                    outcome: format!("{:?}", due.outcome).into(),
+                    at: hub.now(),
+                })?;
                 let place = self.place(step, What::Due);
                 let until = match self.planned(place, Kind::Late)? {
                     Some(Fault::LateOutcome { clock_moves }) => {
-                        let (by, what) = usize::try_from(due.command)
-                            .ok()
-                            .and_then(|i| carried.get(i))
-                            .cloned()
-                            .unwrap_or_else(|| ("an adapter".into(), "a Command".into()));
                         self.hits.push(Hit {
                             fault: Fault::LateOutcome { clock_moves },
                             at: hub.now(),
@@ -738,6 +829,11 @@ impl Session {
 
             match driver.step(hub.now(), arrived, &mut log, &mut scheduler) {
                 Progress::Delivered { .. } => {
+                    self.event(Event::Delivered {
+                        instance,
+                        envelope: Rc::clone(&log.envelope),
+                        at: hub.now(),
+                    })?;
                     let earlier = carried.len();
                     let given = core::mem::take(&mut log.given);
                     if let Some((plugin, command)) = given.first() {
@@ -800,11 +896,7 @@ impl Session {
                             })?;
                             let what = match role {
                                 Role::Main => What::Carried {
-                                    restart: Restart {
-                                        instance: self.started,
-                                        at: hub.now(),
-                                        world: Rc::clone(&snapshot.bytes),
-                                    },
+                                    restart: Restart::new(self.started, hub.now(), &snapshot),
                                 },
                                 Role::Second { fault, .. } => What::SecondCarried {
                                     fault,
@@ -954,7 +1046,7 @@ impl Session {
     ) -> Result<VirtualTime, Halt>
     where
         W: Debug + Hash,
-        M: Messages,
+        M: Messages + Debug,
         P: Plugins<Sim, M>,
     {
         let fault = self.next_fault.saturating_sub(1);
@@ -1157,7 +1249,6 @@ impl<M> Held<M> {
 }
 
 /// The Witness of one instance: what the run loop can't see itself.
-#[derive(Default)]
 struct Log {
     names: Vec<Rc<str>>,
     /// The Commands given since the last batch.
@@ -1166,8 +1257,23 @@ struct Log {
     chosen: VecDeque<PluginId>,
     /// The type name of the last Message.
     message: &'static str,
+    /// The `Debug` text of the last Envelope.
+    envelope: Rc<str>,
     /// Whether a shutdown has begun.
     stopping: bool,
+}
+
+impl Default for Log {
+    fn default() -> Self {
+        Self {
+            names: Vec::new(),
+            given: Vec::new(),
+            chosen: VecDeque::new(),
+            message: "",
+            envelope: "".into(),
+            stopping: false,
+        }
+    }
 }
 
 impl Log {
@@ -1179,7 +1285,7 @@ impl Log {
     }
 }
 
-impl<M: Messages> Witness<M> for Log {
+impl<M: Messages + Debug> Witness<M> for Log {
     fn started(&mut self, start: &Start<'_>) {
         self.names = start
             .roster
@@ -1189,6 +1295,7 @@ impl<M: Messages> Witness<M> for Log {
             .collect();
     }
     fn delivered(&mut self, env: &Envelope<M>) {
+        self.envelope = format!("{env:?}").into();
         self.message = M::NAMES.get(env.msg.index()).copied().unwrap_or_default();
         self.stopping |= <M as Contains<ShutdownRequested>>::project(&env.msg).is_some();
     }
@@ -1202,6 +1309,6 @@ impl<M: Messages> Witness<M> for Log {
     }
 }
 
-impl<M: Messages> RunWitness<M> for Log {
+impl<M: Messages + Debug> RunWitness<M> for Log {
     fn run_started(&mut self, _: &RunStart<'_>) {}
 }

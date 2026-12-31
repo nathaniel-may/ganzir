@@ -157,6 +157,11 @@
 //!   `HashSet` have another order in each run, and don't implement the
 //!   [`Hash`] that a world needs.
 //!
+//! The same goes for Messages and Commands. Runs are compared by their `Debug`
+//! text, so it must show every field that matters, in the same order in each
+//! run. A derived one does, unless a field is a `HashSet` or a `HashMap`. A
+//! difference that `Debug` doesn't show goes unnoticed.
+//!
 //! An adapter around something real, such as a database server or a
 //! subprocess, isn't a simulated adapter. Test it on the Tokio runtime.
 //!

@@ -76,6 +76,6 @@ pub fn ganzir_explore::Shared<W>::fmt(&self, &mut core::fmt::Formatter<'_>) -> c
 pub struct ganzir_explore::Trial<'a>
 impl ganzir_explore::Trial<'_>
 impl ganzir_explore::Trial<'_>
-pub fn ganzir_explore::Trial<'_>::run<W, M, P>(self, W, impl core::ops::function::Fn(ganzir_explore::Shared<W>) -> ganzir::app::AppBuilder<ganzir_ecosystem_sim::Sim, M, P>) -> W where W: core::fmt::Debug + core::hash::Hash, M: ganzir::message::Messages, P: ganzir::app::Plugins<ganzir_ecosystem_sim::Sim, M>
+pub fn ganzir_explore::Trial<'_>::run<W, M, P>(self, W, impl core::ops::function::Fn(ganzir_explore::Shared<W>) -> ganzir::app::AppBuilder<ganzir_ecosystem_sim::Sim, M, P>) -> W where W: core::fmt::Debug + core::hash::Hash, M: ganzir::message::Messages + core::fmt::Debug, P: ganzir::app::Plugins<ganzir_ecosystem_sim::Sim, M>
 pub const ganzir_explore::TEN_YEARS: ganzir_ecosystem_sim::VirtualDuration
 pub fn ganzir_explore::explore(&str, &ganzir_explore::Settings, impl core::ops::function::Fn(ganzir_explore::Trial<'_>)) -> core::result::Result<ganzir_explore::Coverage, ganzir_explore::Failure>

@@ -6,7 +6,10 @@ extern crate alloc;
 
 use alloc::borrow::Cow;
 use alloc::collections::BTreeSet;
+use alloc::sync::Arc;
+use core::hash::{Hash, Hasher};
 use core::panic::AssertUnwindSafe;
+use core::sync::atomic::{AtomicU32, Ordering};
 use std::collections::HashSet;
 use std::panic::catch_unwind;
 use std::sync::Mutex;
@@ -778,6 +781,164 @@ fn orders_and_a_start_time_reach_each_run() {
 }
 
 #[test]
+fn an_outcome_that_differs_before_a_fault_is_not_repeatable() {
+    /// Answers with another number each time, over all runs.
+    struct Counts(Shared<Notes>, Arc<AtomicU32>);
+    impl Adapter for Counts {
+        type Ecosystem = Sim;
+        type Command = Write;
+        type Outcome = Wrote;
+        fn execute(&mut self, _: Write, cx: &mut SimCx<Wrote>) {
+            self.0.change(cx, |notes| notes.push((1, 0)));
+            cx.submit_now(Wrote(self.1.fetch_add(1, Ordering::Relaxed)));
+        }
+    }
+    let answers = Arc::new(AtomicU32::new(0));
+    let (_, result) = ends(&only_stop().thorough(), |w| {
+        App::builder().add_plugin((write_and_stop(), Counts(w, Arc::clone(&answers))))
+    });
+    let failure = result.expect_err("the Outcome differs");
+    assert_eq!(failure.kind(), FailureKind::NotRepeatable, "{failure}");
+    let text = failure.to_string();
+    assert!(text.contains("the Outcome `Wrote(Wrote(0))` of"), "{text}");
+    assert!(
+        text.contains("The details can differ when the test runs again."),
+        "{text}"
+    );
+}
+
+/// A world whose `Hash` keeps the contract, but tells no two worlds apart.
+#[derive(Debug)]
+struct Last(u32);
+impl Hash for Last {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        state.write_u8(0);
+    }
+}
+
+#[test]
+fn an_outcome_that_goes_to_another_plugin_is_not_repeatable() {
+    /// Carries out every Command, and answers if it may.
+    struct Answers(Shared<Notes>, bool);
+    impl Adapter for Answers {
+        type Ecosystem = Sim;
+        type Command = Write;
+        type Outcome = Wrote;
+        fn execute(&mut self, w: Write, cx: &mut SimCx<Wrote>) {
+            self.0.change(cx, |notes| notes.push((w.number, 0)));
+            if self.1 {
+                cx.submit_now(Wrote(w.number));
+            }
+        }
+    }
+    // Both plugins do the same. In every other run the other one is answered.
+    for settings in [only_late(), only_stop()] {
+        let runs = AtomicU32::new(0);
+        let failure = explore("turns", &settings.thorough(), |trial| {
+            let first = runs.fetch_add(1, Ordering::Relaxed).is_multiple_of(2);
+            trial.run(vec![], |w| {
+                App::<Sim, Msg>::builder()
+                    .add_plugin((write_and_stop(), Answers(w.clone(), first)))
+                    .add_plugin((write_and_stop(), Answers(w, !first)))
+            });
+        })
+        .expect_err("another plugin gets the Outcome");
+        assert_eq!(failure.kind(), FailureKind::NotRepeatable, "{failure}");
+        let text = failure.to_string();
+        assert!(text.contains("was due for `#0 script`"), "{text}");
+        assert!(text.contains("was due for `#1 script`"), "{text}");
+    }
+}
+
+#[test]
+fn a_world_whose_hash_hides_a_change_must_still_repeat() {
+    /// Leaves another number each time, over all runs.
+    struct Counts(Shared<Last>, Arc<AtomicU32>);
+    impl Adapter for Counts {
+        type Ecosystem = Sim;
+        type Command = Write;
+        type Outcome = Wrote;
+        fn execute(&mut self, w: Write, cx: &mut SimCx<Wrote>) {
+            let next = self.1.fetch_add(1, Ordering::Relaxed);
+            self.0.change(cx, |last| last.0 = next);
+            cx.submit_now(Wrote(w.number));
+        }
+    }
+    let count = Arc::new(AtomicU32::new(1));
+    let failure = explore("last", &only_stop(), |trial| {
+        trial.run(Last(0), |w| {
+            App::<Sim, Msg>::builder().add_plugin((write_and_stop(), Counts(w, Arc::clone(&count))))
+        });
+    })
+    .expect_err("the world differs");
+    assert_eq!(failure.kind(), FailureKind::NotRepeatable, "{failure}");
+}
+
+#[test]
+fn a_world_whose_hash_hides_a_change_is_not_skipped() {
+    struct Keeps(Shared<Last>);
+    impl Adapter for Keeps {
+        type Ecosystem = Sim;
+        type Command = Write;
+        type Outcome = Wrote;
+        fn execute(&mut self, w: Write, cx: &mut SimCx<Wrote>) {
+            // A fresh instance finds what the one before it left.
+            self.0.change(cx, |last| {
+                if last.0 == w.number.saturating_sub(1) {
+                    last.0 = w.number;
+                }
+            });
+            cx.submit_now(Wrote(w.number));
+        }
+    }
+    let failure = explore("last", &only_power(), |trial| {
+        let seen = Mutex::new(false);
+        let end = trial.run(Last(0), |w| {
+            // The first instance counts to 3. A fresh one leaves all as it is.
+            let mut seen = seen.lock().expect("one thread");
+            let fresh = core::mem::replace(&mut *seen, true);
+            let count = if fresh {
+                script(|out| out.send(ShutdownRequested), |_, _| {})
+            } else {
+                script(
+                    |out| out.command(write(1, 0)),
+                    |n, out| match n {
+                        3 => out.send(ShutdownRequested),
+                        _ => out.command(write(n + 1, 0)),
+                    },
+                )
+            };
+            App::<Sim, Msg>::builder().add_plugin((count, Keeps(w)))
+        });
+        assert_ne!(end.0, 2, "cut short after 2");
+    })
+    .expect_err("the power can go after 2");
+    assert_eq!(failure.kind(), FailureKind::Body, "{failure}");
+}
+
+#[test]
+fn a_sample_draws_no_count_that_is_never_reached() {
+    // The second instance gives no Command, so its power can't go after one.
+    let covered = |settings: &Settings| {
+        explore("quiet", settings, |trial| {
+            let seen = Mutex::new(false);
+            trial.run(vec![], |w| {
+                let second = core::mem::replace(&mut *seen.lock().expect("one thread"), true);
+                let quiet = script(|out| out.send(ShutdownRequested), |_, _| {});
+                one(if second { quiet } else { write_and_stop() }, w)
+            });
+        })
+        .unwrap_or_else(|f| panic!("{f}"))
+    };
+    let all = covered(&only_second());
+    let sampled = covered(&only_second().max_runs(1).sample(10, 0));
+    assert_eq!(sampled.runs(), all.runs());
+    let drawn = all.runs() - 1;
+    assert_eq!(sampled.sampled(), Some((drawn, drawn)), "{sampled}");
+    assert_eq!(sampled.largest_commands(), 0, "{sampled}");
+}
+
+#[test]
 fn a_failure_before_its_fault_is_not_blamed_on_a_fault() {
     // Its second run fails at the start, whatever is planned for later.
     let runs = Mutex::new(0);
@@ -794,7 +955,9 @@ fn a_failure_before_its_fault_is_not_blamed_on_a_fault() {
             w,
         )
     });
-    let failure = result.expect_err("it panics").to_string();
+    let failure = result.expect_err("it panics");
+    assert_eq!(failure.kind(), FailureKind::NotRepeatable, "{failure}");
+    let failure = failure.to_string();
     assert!(
         failure.starts_with("the_test passed without a fault, but it isn't repeatable:"),
         "{failure}"

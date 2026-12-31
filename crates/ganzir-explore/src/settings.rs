@@ -113,9 +113,9 @@ impl Settings {
     ///
     /// Every smaller number of faults is tried in full first. Then `runs`
     /// different runs are drawn from the next number, each a run that was
-    /// already done with one more fault in it. A number of faults whose
-    /// estimate fitted under the limit is tried in full, even if it turns out
-    /// to need more.
+    /// already done with one more fault or a higher count in it. A number of
+    /// faults whose estimate fitted under the limit is tried in full, even if
+    /// it turns out to need more.
     #[must_use]
     pub fn sample(mut self, runs: u64, seed: u64) -> Self {
         self.over_limit = OverLimit::Sample { runs, seed };

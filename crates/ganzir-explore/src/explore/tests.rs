@@ -13,16 +13,20 @@ use super::*;
 use crate::world::Shared;
 
 #[test]
-fn a_draw_gives_each_number_once() {
-    for total in [0, 1, 2, 50] {
-        let mut drawn: Vec<u64> = Draw::new(7, total).collect();
-        drawn.sort_unstable();
-        assert_eq!(drawn, (0..total).collect::<Vec<_>>());
-    }
-    assert_ne!(
-        Draw::new(1, 50).collect::<Vec<_>>(),
-        Draw::new(2, 50).collect::<Vec<_>>()
+fn a_draw_follows_its_seed_and_stays_below_the_total() {
+    let drawn = |seed| {
+        let mut draw = Draw(seed);
+        core::iter::from_fn(move || draw.below(50))
+            .take(200)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(drawn(1), drawn(1));
+    assert_ne!(drawn(1), drawn(2));
+    assert_eq!(
+        drawn(1).into_iter().collect::<BTreeSet<_>>().last(),
+        Some(&49)
     );
+    assert_eq!(Draw(1).below(0), None);
 }
 
 /// The jobs left, after a [`Do`] was carried out.
