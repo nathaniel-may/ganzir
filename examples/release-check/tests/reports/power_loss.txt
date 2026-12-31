@@ -1,12 +1,15 @@
-releases_the_candidate_once passes without a fault, and fails with 1 fault:
+releases_the_candidate_once fails when the power goes out before an answer arrives.
 
     assertion `left == right` failed
       left: [Revision("b2c4e6f"), Revision("b2c4e6f")]
      right: [Revision("b2c4e6f")]
 
-What went wrong around it:
-  1. At 0 ms the power of instance 1 went, after `#0 release-gate` had carried out `Release(Revision("b2c4e6f"))` and before its Outcome arrived. The power came back at once, and a fresh instance started.
-     If this can't happen, say so: `assume(PowerStaysOn)`.
+To reproduce:
+  1. Start the application.
+  2. Cut the power right after `Release(Revision("b2c4e6f"))` from `release-gate` is carried out.
+  3. Start it again at once on the same World, and let it finish.
+
+If this can't happen, use `assume(PowerStaysOn)`.
 
 The world at the end:
     World {

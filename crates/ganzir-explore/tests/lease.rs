@@ -43,14 +43,9 @@ pub enum Done {
     Refused,
 }
 ganzir_macros::outcome!(Done);
-/// How many more steps to take at this moment.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Work(u32);
-ganzir_macros::fact!(Work);
 ganzir_macros::messages! {
     pub enum Msg {
         Done(Done),
-        Work(Work),
         TimeIs(TimeIs),
         TimerRequested(TimerRequested),
         TimerFired(TimerFired),
@@ -63,18 +58,10 @@ ganzir_macros::messages! {
 struct Counter {
     /// Whether it also asks for a timer every second, until the instance stops.
     beats: bool,
-    /// How many steps of work it does after the tenth beat, if it has read
-    /// nothing by then.
-    work: u32,
-    beaten: u32,
 }
 
 impl Counter {
-    fn beat(&mut self, out: &mut Out<Msg, Self>) {
-        self.beaten += 1;
-        if self.beaten == 10 {
-            out.send(Work(self.work));
-        }
+    fn beat(&self, out: &mut Out<Msg, Self>) {
         if self.beats {
             let when = When::After(1_000);
             let _ = out.request(TimerRequested { when });
@@ -102,11 +89,6 @@ impl Logic<Msg> for Counter {
              _: RequestId<TimerRequested>,
              out: &mut Out<Msg, Self>| this.beat(out),
         )
-        .on(|_: &mut Self, work: &Work, out: &mut Out<Msg, Self>| {
-            if let Some(left) = work.0.checked_sub(1) {
-                out.send(Work(left));
-            }
-        })
         .on(
             |this: &mut Self, _: &ShutdownRequested, _: &mut Out<Msg, Self>| {
                 this.beats = false;
@@ -157,13 +139,8 @@ fn application(
     world: Shared<World>,
     checks: bool,
     beats: bool,
-    work: u32,
 ) -> AppBuilder<Sim, Msg, impl Plugins<Sim, Msg>> {
-    let counter = Counter {
-        beats,
-        work,
-        beaten: 0,
-    };
+    let counter = Counter { beats };
     App::builder()
         .add_plugin(ganzir_time::plugin(SimTime))
         .add_plugin((counter, Store { world, checks }))
@@ -172,18 +149,8 @@ fn application(
 /// Explores the program, with a store that `checks` the lease or not, and with
 /// a heartbeat or without.
 fn check(checks: bool, beats: bool, settings: &Settings) -> Result<Coverage, Failure> {
-    check_with_work(checks, beats, 0, settings)
-}
-
-/// The same, with so many steps of work at one moment.
-fn check_with_work(
-    checks: bool,
-    beats: bool,
-    work: u32,
-    settings: &Settings,
-) -> Result<Coverage, Failure> {
     explore("writes_in_time", settings, |trial| {
-        let end = trial.run(World::default(), |w| application(w, checks, beats, work));
+        let end = trial.run(World::default(), |w| application(w, checks, beats));
         assert!(!end.too_late, "written after the lease had run out");
         assert_eq!(end.value, 1);
     })
@@ -204,8 +171,8 @@ fn a_read_that_takes_longer_than_the_lease_is_found() {
         check(false, true, &only_late()),
     ];
     let told = [
-        "arrived late: ten years after nothing else was left to do.",
-        "ms, in which the instance had taken many steps.",
+        "Let the answer to `TakeLease` from `counter` arrive ten years after nothing else is left to do.",
+        "Let the answer to `TakeLease` from `counter` arrive right after `Sleep",
     ];
     for (result, told) in failures.into_iter().zip(told) {
         let failure = result.expect_err("the lease has run out");
@@ -229,26 +196,21 @@ fn a_store_that_checks_the_lease_makes_the_same_programs_pass() {
 
     let covered = check(true, true, &only_late()).unwrap_or_else(|f| panic!("{f}"));
     let text = covered.to_string();
-    let far = "ms while the application took many steps";
+    let far = "ms while the application worked on";
     assert!(text.contains(far), "{text}");
-    assert!(text.contains("not tried: higher counts"), "{text}");
+    assert!(
+        text.contains("not tried: more Commands of a second copy"),
+        "{text}"
+    );
     assert!(!text.contains("not tried in full"), "{text}");
 
     // With a second fault the counts go up to the largest one.
-    let settings = only_late().faults(2).clock_moves(3);
+    let settings = only_late().faults(2);
     let covered = check(true, true, &settings).unwrap_or_else(|f| panic!("{f}"));
     let text = covered.to_string();
-    let gap = "not tried: an Outcome late by more than 3 clock moves";
+    let gap = "not tried: an answer late by more than 20 clock moves";
     assert!(text.contains(gap), "{text}");
-    assert_eq!(covered.largest_clock_moves(), 3, "{text}");
-}
-
-#[test]
-fn a_far_end_cut_short_by_work_at_one_moment_is_told_so() {
-    let settings = only_late();
-    let covered = check_with_work(true, true, 1_100, &settings).unwrap_or_else(|f| panic!("{f}"));
-    let text = covered.to_string();
-    assert!(text.contains("not tried in full: a late Outcome"), "{text}");
+    assert_eq!(covered.largest_clock_moves(), 20, "{text}");
 }
 
 #[test]

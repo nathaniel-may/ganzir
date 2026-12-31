@@ -1,12 +1,16 @@
-releases_the_candidate_once passes without a fault, and fails with 1 fault:
+releases_the_candidate_once fails when a second copy of the application is at work.
 
     assertion `left == right` failed
       left: [Revision("b2c4e6f"), Revision("b2c4e6f")]
      right: [Revision("b2c4e6f")]
 
-What went wrong around it:
-  1. At 0 ms, before `#0 release-gate` of instance 1 carried out `ReadCheck`, a second instance worked on the same world to its end.
-     If this can't happen, say so: `assume(OneInstance)`.
+To reproduce:
+  1. Start the application.
+  2. Pause it right before `ReadCheck` from `release-gate` is carried out.
+  3. Start a second copy on the same World, and let it finish.
+  4. Let the first copy go on, and let it finish.
+
+If this can't happen, use `assume(OneInstance)`.
 
 The world at the end:
     World {

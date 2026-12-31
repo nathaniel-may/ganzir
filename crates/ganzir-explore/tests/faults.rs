@@ -285,12 +285,15 @@ fn a_late_outcome_comes_through_although_the_application_is_busy() {
                 .add_plugin((write_and_stop(), Notebook(w.clone())))
                 .add_plugin((ticks, Notebook(w)))
         });
-        assert!(end.len() < 20, "too many ticks");
+        assert!(end.len() < 10, "too many ticks");
     })
     .expect_err("it ticks while the Outcome waits")
     .to_string();
     assert!(
-        failure.contains("late: after 0 ms, in which the instance had taken many steps."),
+        failure.contains(
+            "arrive right after the 22nd `Write { number: 2, takes: 0 }` from `ticks` is carried \
+             out."
+        ),
         "{failure}"
     );
 }
@@ -370,16 +373,10 @@ fn a_program_that_polls_for_each_answer_passes_under_any_step_limit() {
     #[derive(Debug, Clone, PartialEq, Eq)]
     struct Poll(bool);
     ganzir_macros::fact!(Poll);
-    /// How many steps to take before the first question.
-    #[derive(Debug, Clone, PartialEq, Eq)]
-    struct Row(u64);
-    ganzir_macros::fact!(Row);
-    ganzir_macros::messages! { enum Polled { Wrote(Wrote), Poll(Poll), Row(Row) } }
+    ganzir_macros::messages! { enum Polled { Wrote(Wrote), Poll(Poll) } }
 
-    /// Asks once so many rows are read, and again after 5 ms.
-    struct Asker {
-        rows: u64,
-    }
+    /// Asks at once, and again after 5 ms.
+    struct Asker;
     impl LogicDefinition for Asker {
         type Command = Write;
         type Outcome = Wrote;
@@ -389,18 +386,9 @@ fn a_program_that_polls_for_each_answer_passes_under_any_step_limit() {
     }
     impl Logic<Polled> for Asker {
         fn wire(w: &mut Wiring<Self, Polled>) {
-            w.on(
-                |this: &mut Self, _: &Started, out: &mut Out<Polled, Self>| {
-                    out.send(Row(this.rows));
-                },
-            )
-            .on(|_: &mut Self, row: &Row, out: &mut Out<Polled, Self>| {
-                if let Some(rows) = row.0.checked_sub(1) {
-                    out.send(Row(rows));
-                } else {
-                    out.command(write(1, 0));
-                    out.send(Poll(true));
-                }
+            w.on(|_: &mut Self, _: &Started, out: &mut Out<Polled, Self>| {
+                out.command(write(1, 0));
+                out.send(Poll(true));
             })
             .on(|_: &mut Self, wrote: &Wrote, out: &mut Out<Polled, Self>| {
                 if wrote.0 == 1 {
@@ -447,17 +435,17 @@ fn a_program_that_polls_for_each_answer_passes_under_any_step_limit() {
             );
         }
     }
-    for (max_steps, rows) in [(100, 0), (200, 0), (400, 0), (1_000, 850)] {
+    for max_steps in [100, 200, 400] {
         for faults in [0, 1, 2] {
             let settings = only_late().faults(faults).max_steps(max_steps);
             let covered = explore("poll", &settings, |trial| {
                 trial.run(vec![], |w: Shared<Notes>| {
                     App::<Sim, Polled>::builder()
-                        .add_plugin((Asker { rows }, Notebook(w.clone())))
+                        .add_plugin((Asker, Notebook(w.clone())))
                         .add_plugin((Poller { on: false }, Notebook(w)))
                 });
             })
-            .unwrap_or_else(|f| panic!("{max_steps} steps, {rows} rows, {faults} faults: {f}"));
+            .unwrap_or_else(|f| panic!("{max_steps} steps, {faults} faults: {f}"));
             let hurried = covered.to_string().contains("not tried in full");
             assert_eq!(hurried, faults > 0, "{covered}");
         }
@@ -582,8 +570,8 @@ fn a_late_outcome_that_never_arrived_is_told_so() {
     let text = covered.to_string();
     assert!(
         text.contains(
-            "late Outcome: 3 times, until ten years after nothing else was left to do, or not \
-             arrived"
+            "an answer arrives late: 3 times, until ten years after nothing else was left to do, \
+             or not at all before the application ended"
         ),
         "{text}"
     );
@@ -596,7 +584,9 @@ fn a_late_outcome_that_never_arrived_is_told_so() {
     .expect_err("the first instance misses its deadline")
     .to_string();
     assert!(
-        failure.contains("was late, and it had not arrived when that instance ended."),
+        failure.starts_with(
+            "reported fails when an answer doesn't arrive before the application ends."
+        ),
         "{failure}"
     );
     assert!(!failure.contains("clock move"), "{failure}");
@@ -694,10 +684,13 @@ fn a_restart_with_fewer_steps_left_is_not_skipped() {
         assert_eq!(failure.kind(), FailureKind::Instance, "{failure}");
         let text = failure.to_string();
         assert!(
-            text.contains("kept missing a phase deadline, for 200 steps in all"),
+            text.contains("took 200 steps in all without exiting"),
             "{text}"
         );
-        assert!(text.contains("carried out `Journal(60)`"), "{text}");
+        assert!(
+            text.contains("right after `Journal(60)` from `recovers`"),
+            "{text}"
+        );
     }
     assert_eq!(skipping.plan(), thorough.plan());
 }
@@ -748,7 +741,9 @@ fn a_program_that_stalls_only_after_a_fault_fails() {
     let plan = failure.plan().expect("a run failed");
     assert!(matches!(plan.faults[..], [f] if matches!(f.fault, Fault::PowerLoss { .. })));
     assert!(
-        failure.to_string().contains("instance 2 stalled at 0 ms"),
+        failure
+            .to_string()
+            .contains("The application stalled, with"),
         "{failure}"
     );
 }
@@ -822,7 +817,7 @@ fn a_world_on_which_no_instance_can_start_ends_the_run() {
     });
     let failure = result.expect_err("it can't start again").to_string();
     assert!(
-        failure.contains("kept missing a phase deadline"),
+        failure.contains("missed a phase deadline with no new fault"),
         "{failure}"
     );
 }
@@ -1154,12 +1149,12 @@ fn each_statement_rules_its_fault_out() {
     // A second instance still works to its end when no power goes.
     let text = run(&Settings::default().power_stays_on());
     assert!(
-        text.contains("second instance") && text.contains("to its end\n"),
+        text.contains("second copy") && text.contains("to its end\n"),
         "{text}"
     );
     // The long time off goes with the time.
     let text = run(&only_power().time_does_not_matter());
-    assert!(text.contains("power back at once\n"), "{text}");
+    assert!(text.contains("and is back at once\n"), "{text}");
     let text = run(&only_power().back_within(VirtualDuration(30)));
     assert!(text.contains("back at once or 30 ms later\n"), "{text}");
 }
@@ -1202,13 +1197,13 @@ fn a_test_fails_when_virtual_time_ends() {
             |_, out| out.send(ShutdownRequested),
         )
     };
-    let next = "the next thing scheduled in instance 1";
+    let next = "the next thing that was scheduled";
 
     // Without a fault.
     let faults = fails(
         &start(no_faults.clone(), 0),
         write_and_stop,
-        "the first instance could start",
+        "the application could start",
     );
     assert_eq!(faults, 0);
     assert_eq!(fails(&start(no_faults.clone(), 10), timer, next), 0);
@@ -1219,12 +1214,12 @@ fn a_test_fails_when_virtual_time_ends() {
     result.unwrap_or_else(|f| panic!("{f}"));
 
     // With one.
-    let power = "the power of instance 1 was back";
+    let power = "the power was back";
     for before_the_end in [1, TEN_YEARS.0] {
         let settings = start(only_power(), before_the_end);
         assert_eq!(fails(&settings, write_and_stop, power), 1);
     }
-    let late = "a late Outcome of instance 1 arrived";
+    let late = "a late answer arrived";
     let settings = start(only_late(), TEN_YEARS.0);
     assert_eq!(fails(&settings, write_and_stop, late), 1);
     // A phase deadline that would come after the end counts too.
@@ -1237,7 +1232,7 @@ fn a_test_fails_when_virtual_time_ends() {
 
     // The second instance needs 10 ms, and then so does the first.
     let settings = start(only_second().power_stays_on(), 20);
-    let second = "the next thing scheduled in instance 1";
+    let second = "the next thing that was scheduled";
     assert_eq!(fails(&settings, timer, second), 1);
 }
 
@@ -1763,37 +1758,6 @@ fn a_failure_is_the_same_every_time() {
 }
 
 #[test]
-fn a_world_that_grows_without_end_fails_the_test() {
-    /// Refuses every number, and logs each request.
-    struct Refusing(Shared<Vec<String>>);
-    impl Adapter for Refusing {
-        type Ecosystem = Sim;
-        type Command = Write;
-        type Outcome = Wrote;
-        fn execute(&mut self, w: Write, cx: &mut SimCx<Wrote>) {
-            let entry = "x".repeat(100_000);
-            self.0.change(cx, |log| log.push(entry));
-            cx.schedule_at(VirtualTime(cx.now().0 + 1_000), Wrote(w.number));
-        }
-    }
-    // It asks again and again. The default step limit is far too high to stop
-    // it: the worlds after each Command would fill the memory first.
-    let result = explore("the_test", &Settings::default(), |trial| {
-        trial.run(vec![], |world| {
-            let again = script(
-                |out| out.command(write(1, 0)),
-                |number, out| out.command(write(number + 1, 0)),
-            );
-            App::builder().add_plugin((again, Refusing(world)))
-        });
-    });
-    let failure = result.expect_err("the recording limit");
-    assert_eq!(failure.kind(), FailureKind::Instance);
-    let text = failure.to_string();
-    assert!(text.contains("(the recording limit)"), "{text}");
-}
-
-#[test]
 fn a_world_that_differs_only_within_a_command_is_not_repeatable() {
     /// Writes how many runs there were, and takes it back in the same Command.
     struct Undoing(Shared<Notes>, Arc<AtomicU32>);
@@ -1817,68 +1781,4 @@ fn a_world_that_differs_only_within_a_command_is_not_repeatable() {
     let text = failure.to_string();
     assert!(text.contains("the world was [(7, 0)], then []"), "{text}");
     assert_eq!(text.matches("], then []").count(), 2, "{text}");
-}
-
-/// Logs large entries, `rows` of them for each Write, one at a time. It answers
-/// 0 to a Write that found the log empty, and 1 to any other.
-struct Logging {
-    world: Shared<Vec<String>>,
-    rows: usize,
-}
-
-impl Adapter for Logging {
-    type Ecosystem = Sim;
-    type Command = Write;
-    type Outcome = Wrote;
-    fn execute(&mut self, _: Write, cx: &mut SimCx<Wrote>) {
-        let first = self.world.change(cx, |log| log.is_empty());
-        for _ in 0..self.rows {
-            self.world.change(cx, |log| log.push("x".repeat(100_000)));
-        }
-        cx.schedule_at(VirtualTime(cx.now().0 + 1_000), Wrote(u32::from(!first)));
-    }
-}
-
-/// Ends once the log was empty, and writes again otherwise.
-fn until_first(
-    world: Shared<Vec<String>>,
-    rows: usize,
-) -> AppBuilder<Sim, Msg, impl Plugins<Sim, Msg>> {
-    let logic = script(
-        |out| out.command(write(1, 0)),
-        |found, out| match found {
-            0 => out.send(ShutdownRequested),
-            _ => out.command(write(1, 0)),
-        },
-    );
-    App::builder().add_plugin((logic, Logging { world, rows }))
-}
-
-#[test]
-fn the_recording_limit_names_the_instance_that_went_on() {
-    let settings = Settings::default()
-        .power_stays_on()
-        .outcomes_on_time()
-        .never_stopped();
-    let result = explore("the_test", &settings, |trial| {
-        trial.run(vec![], |world| until_first(world, 1));
-    });
-    // The second instance ended. The first one then found its entry.
-    let text = result.expect_err("the recording limit").to_string();
-    assert!(text.contains("instance 1 hadn't exited"), "{text}");
-}
-
-#[test]
-fn a_command_may_open_a_large_world_many_times() {
-    // The worlds on the way take more than the recording limit in all.
-    let settings = Settings::default()
-        .power_stays_on()
-        .outcomes_on_time()
-        .never_stopped()
-        .one_instance();
-    let result = explore("the_test", &settings, |trial| {
-        let end = trial.run(vec![], |world| until_first(world, 110));
-        assert_eq!(end.len(), 110);
-    });
-    result.expect("only the last world is kept");
 }

@@ -9,7 +9,7 @@ use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 use core::any::Any;
-use core::fmt::{self, Debug, Write};
+use core::fmt::Debug;
 use core::hash::Hash;
 use core::mem::ManuallyDrop;
 use core::panic::AssertUnwindSafe;
@@ -24,9 +24,10 @@ use ganzir_run::{InstanceId, RunStart, RunWitness, start_run};
 use ganzir_sim::{Seeded, SimConfig};
 
 use crate::fault::{FAR_END, Fault, Kind, PlannedFault, TEN_YEARS};
-use crate::report::before_stop;
+use crate::report::length;
 use crate::settings::Settings;
-use crate::world::{Kept, Shared, Snapshot, Way};
+use crate::story::{Past, Story, ms};
+use crate::world::{Kept, Shared, Snapshot};
 
 /// What an explored test gets, to run its application with.
 ///
@@ -112,6 +113,11 @@ impl Trial<'_> {
     /// The process aborts, and the report is lost, if a `Drop` of yours panics
     /// while a panic unwinds, as anywhere in Rust: say, an adapter's after its
     /// own `execute` panicked, or two adapters' one after the other.
+    ///
+    /// It can also abort, or be killed, when memory runs out. Nothing limits
+    /// memory, and a run keeps a copy of the world after each Command that
+    /// changes it. So an application that never ends while its world grows can
+    /// fill the memory before it reaches [`Settings::max_steps`].
     pub fn run<W, M, P>(
         self,
         world: W,
@@ -181,16 +187,14 @@ pub(crate) enum Halt {
 #[derive(Debug)]
 pub(crate) enum Cause {
     InstancePanicked(String),
-    /// An instance ended in a way that fails the test.
+    /// An instance ended in a way that fails the test, or the clock would have
+    /// reached the last virtual time. Says so in a sentence.
     Ended(String),
     NotRepeatable {
         expected: String,
         actual: String,
     },
     Preflight(String),
-    /// The clock would have reached the last virtual time. Says who moved it,
-    /// and from when.
-    TimeEnded(String),
     WorldKept,
 }
 
@@ -238,51 +242,12 @@ pub(crate) enum Event {
         /// The Outcomes it reported, as `Debug` text, and when each is due.
         reported: Vec<(VirtualTime, Rc<str>)>,
         at: VirtualTime,
-        /// The worlds that the Command made on the way to `world`, when it
-        /// opened it more than once. A later run must repeat them too.
-        way: Way,
-        world: Snapshot,
+        /// Each world that the Command made, or the one that it left as it was.
+        worlds: Vec<Snapshot>,
     },
 }
 
 impl Event {
-    fn instance(&self) -> u32 {
-        match self {
-            Self::Started { instance, .. }
-            | Self::Moved { instance, .. }
-            | Self::Due { instance, .. }
-            | Self::Delivered { instance, .. }
-            | Self::Carried { instance, .. } => *instance,
-        }
-    }
-    /// The world after it, if it recorded one.
-    pub(crate) fn world(&self) -> Option<&Snapshot> {
-        match self {
-            Self::Started { world, .. } | Self::Carried { world, .. } => Some(world),
-            Self::Moved { .. } | Self::Due { .. } | Self::Delivered { .. } => None,
-        }
-    }
-    /// How many bytes of text it holds, without the world after it.
-    fn text_len(&self) -> usize {
-        match self {
-            Self::Started { .. } | Self::Moved { .. } => 0,
-            Self::Due {
-                command, outcome, ..
-            } => command.len().saturating_add(outcome.len()),
-            Self::Delivered { envelope, gave, .. } => gave
-                .iter()
-                .fold(envelope.len(), |sum, (_, c)| sum.saturating_add(c.len())),
-            Self::Carried {
-                command,
-                reported,
-                way,
-                ..
-            } => reported
-                .iter()
-                .fold(command.len(), |sum, (_, o)| sum.saturating_add(o.len()))
-                .saturating_add(way.text_len()),
-        }
-    }
     /// What happened, and the world after it.
     pub(crate) fn describe(&self) -> String {
         let what = match self {
@@ -330,8 +295,7 @@ impl Event {
                 command,
                 reported,
                 at,
-                way: _,
-                world: _,
+                worlds: _,
             } => format!(
                 "{by} of instance {instance} carried out `{command}` at {} ms, reporting {}",
                 at.0,
@@ -340,14 +304,13 @@ impl Event {
                 })
             ),
         };
-        let way = match self {
-            Self::Carried { way, .. } => way.describe(),
-            _ => String::new(),
+        let worlds = match self {
+            Self::Started { world, .. } => core::slice::from_ref(world),
+            Self::Carried { worlds, .. } => worlds,
+            Self::Moved { .. } | Self::Due { .. } | Self::Delivered { .. } => return what,
         };
-        match self.world() {
-            Some(world) => format!("{what}, and the world was {way}{}", world.text),
-            None => what,
-        }
+        let worlds: Vec<_> = worlds.iter().map(|world| &*world.text).collect();
+        format!("{what}, and the world was {}", worlds.join(", then "))
     }
 }
 
@@ -459,15 +422,7 @@ impl Restart {
 #[derive(Debug, Default)]
 pub(crate) struct Seen {
     restarts: BTreeMap<(u64, Restart), u32>,
-    /// How many bytes their worlds take.
-    size: usize,
 }
-
-/// The most bytes that the worlds of restarts already explored may take: 1 GiB.
-///
-/// Past it no more are noted. The runs that could have been skipped are done
-/// then, so an exploration takes longer but finds the same.
-const MOST_SEEN: usize = 1 << 30;
 
 impl Seen {
     fn key(settings: &Settings, order: u64, restart: &Restart) -> (u64, Restart) {
@@ -491,21 +446,11 @@ impl Seen {
                 .get(&Self::key(settings, order, restart))
                 .is_some_and(|known| *known >= left)
     }
-    /// Notes `restart` as explored, if there is room.
+    /// Notes `restart` as explored.
     pub(crate) fn insert(&mut self, settings: &Settings, order: u64, restart: &Restart, left: u32) {
-        if settings.thorough {
-            return;
-        }
-        let key = Self::key(settings, order, restart);
-        if let Some(known) = self.restarts.get_mut(&key) {
-            *known = left;
-            return;
-        }
-        let taken = restart.world.len().saturating_add(restart.text.len());
-        let size = self.size.saturating_add(taken);
-        if size <= MOST_SEEN {
-            self.size = size;
-            self.restarts.insert(key, left);
+        if !settings.thorough {
+            self.restarts
+                .insert(Self::key(settings, order, restart), left);
         }
     }
 }
@@ -532,18 +477,33 @@ pub(crate) struct Base {
     pub(crate) clock_moves: u64,
 }
 
-/// A fault that hit, with what a report says about it.
+/// A fault that hit.
 #[derive(Debug, Clone)]
 pub(crate) struct Hit {
     pub(crate) fault: Fault,
-    pub(crate) at: VirtualTime,
-    pub(crate) instance: u32,
-    /// The plugin and its Command. A stop has no plugin, and says here in
-    /// words what the instance had done before it.
-    pub(crate) by: Rc<str>,
-    pub(crate) what: Rc<str>,
+    /// Which copy of the application it hit, as [`Story`] numbers them.
+    pub(crate) copy: u64,
+    /// Whether the Command before a power loss had reported an Outcome.
+    pub(crate) answered: bool,
+    /// Whether the first copy started again after it.
+    pub(crate) restarted: bool,
+    /// A late Outcome in words.
+    answer: String,
     /// Whether a late Outcome came through. No other fault changes it.
     pub(crate) arrival: Arrival,
+}
+
+impl Hit {
+    fn new(fault: Fault, copy: u64) -> Self {
+        Self {
+            fault,
+            copy,
+            answered: false,
+            restarted: false,
+            answer: String::new(),
+            arrival: Arrival::NotYet,
+        }
+    }
 }
 
 /// Whether a late Outcome came through before its instance ended.
@@ -554,7 +514,7 @@ pub(crate) enum Arrival {
     Counted(u64),
     /// When nothing else was left to do, and the clock had moved on by so much.
     Alone(VirtualDuration),
-    /// So long after it was due, to keep the wait from going on without end.
+    /// So long after it was due, because the application worked on.
     Hurried(VirtualDuration),
 }
 
@@ -577,21 +537,16 @@ pub(crate) struct Session {
     pub(crate) halt: Option<Halt>,
     pub(crate) world: Option<String>,
     pub(crate) events: Vec<Rc<Event>>,
-    /// How many bytes `events` hold, up to [`MOST_RECORDED`].
-    pub(crate) recorded: usize,
-    /// How many of those the run shares with the one that it repeats.
-    pub(crate) repeated: usize,
-    /// The last world that `recorded` counts.
-    pub(crate) counted: Option<Snapshot>,
     pub(crate) points: Vec<Point>,
     pub(crate) hits: Vec<Hit>,
+    /// The same, as a report tells it.
+    pub(crate) story: Story,
     pub(crate) stalled: bool,
     pub(crate) clock_moves: u64,
     /// The most Commands after which a second instance lost its power.
     pub(crate) cut_after: u64,
-    /// Whether an Outcome came through before its count, or before the far end
-    /// because of the work at one moment, to keep a wait from going on without
-    /// end.
+    /// Whether an Outcome that was late by a count came through before it,
+    /// because the application worked on for too long.
     pub(crate) hurried: bool,
     /// Whether a second instance worked to its end.
     pub(crate) to_end: bool,
@@ -604,8 +559,8 @@ pub(crate) struct Session {
     pub(crate) started: u32,
     /// Whether an Outcome has waited for more clock moves than the largest
     /// count, on its way to the far end. No fault is added from then on, so no
-    /// run repeats what follows, and it isn't recorded: that wait can take
-    /// hundreds of thousands of steps.
+    /// run repeats what follows, and it isn't recorded: that wait can take a
+    /// hundred thousand steps, each with a copy of the world.
     pub(crate) beyond: bool,
 }
 
@@ -617,24 +572,16 @@ enum Role {
     Second {
         fault: usize,
         commands: Option<u64>,
+        copy: u64,
     },
 }
-
-/// The most text and bytes that one run may record: 1 GiB.
-///
-/// Every Command records the whole world after it. In a program that goes on
-/// without end while its world or its Messages grow, that adds up with the
-/// square of the steps, and memory would run out long before the step limit.
-/// A program that ends stays far below. Each of its Commands costs several
-/// more runs that record about as much, so its test would take hours.
-const MOST_RECORDED: usize = 1 << 30;
 
 /// How one instance ended.
 enum How {
     Clean,
     Stalled,
-    /// A phase deadline passed. Holds the exit's text.
-    Deadline(String),
+    /// A phase deadline passed.
+    Deadline(ExitReason),
     PowerLost(VirtualDuration),
 }
 
@@ -662,17 +609,19 @@ impl Session {
         &mut self,
         now: VirtualTime,
         to: Option<VirtualTime>,
-        before: impl FnOnce() -> String,
+        before: &str,
     ) -> Result<VirtualTime, Cut> {
         match to {
             Some(to) if to < VirtualTime(u64::MAX) => Ok(to),
-            _ => Err(self.fail(Cause::TimeEnded(format!(
-                "Virtual time ended at {} ms, before {}. The clock was at {} ms. A `start` or a \
-                 timer is too far ahead.",
+            _ => Err(self.failed(format!(
+                "Virtual time ended at {} ms, before {}. {}A `start` or a timer is too far ahead.",
                 u64::MAX,
-                before(),
-                now.0
-            )))),
+                before,
+                match now {
+                    VirtualTime(0) => String::new(),
+                    VirtualTime(now) => format!("The clock was at {now} ms. "),
+                }
+            ))),
         }
     }
     /// Fails because of how an instance ended.
@@ -692,44 +641,56 @@ impl Session {
         P: Plugins<Sim, M>,
     {
         let mut at = self.settings.start;
-        self.in_time(at, Some(at), || "the first instance could start".to_owned())?;
+        self.in_time(at, Some(at), "the application could start")?;
+        // Two runs can differ in nothing but their order.
+        let order = (self.settings.orders > 1).then_some(self.order);
+        self.story.start(at, order);
         // The steps of the instances that missed a deadline one after another
         // with no further fault. They share one step limit, so a world on
         // which no instance can start ends the run.
         let mut spent: u64 = 0;
         loop {
             let faults = self.next_fault;
-            let instance = self.started.saturating_add(1);
             let end = self.instance(world, application, at, Role::Main, spent)?;
             at = end.now;
             let mut streak = 0;
             match end.how {
                 How::PowerLost(off) => {
-                    at = self.in_time(at, after(at, off), || {
-                        format!("the power of instance {instance} was back")
-                    })?;
+                    at = self.in_time(at, after(at, off), "the power was back")?;
+                    self.story.start_again(Some(off));
                 }
-                How::Clean if end.stopped => {}
-                How::Clean => break,
+                How::Clean if end.stopped => self.story.start_again(None),
+                How::Clean => {
+                    self.story.ends(1, FINISH);
+                    break;
+                }
                 How::Stalled => {
-                    self.may_stall(instance, &end)?;
+                    self.may_stall(1, &end)?;
+                    self.story.ends(1, IDLE);
                     self.stalled = true;
                     break;
                 }
                 How::Deadline(exit) => {
                     if self.next_fault == 0 {
-                        return Err(self
-                            .failed(format!("instance {instance} ended at {} ms: {exit}", at.0)));
+                        return Err(self.failed(format!("The application ended{}: {exit}", ms(at))));
                     }
-                    if self.next_fault == faults {
+                    let same = self.next_fault == faults;
+                    if same && spent > 0 {
+                        self.story.start_once_more();
+                    } else {
+                        self.story.ends(1, &missed(&exit, at));
+                        self.story.start_again(None);
+                    }
+                    if same {
                         streak = spent.saturating_add(end.steps);
                     }
                 }
             }
             spent = streak;
-            // In a wait that isn't recorded a restart is always explored: to
-            // compare it would take a copy of a world of any size.
-            if self.settled && !self.beyond {
+            for hit in &mut self.hits {
+                hit.restarted = true;
+            }
+            if self.settled {
                 let restart = Restart::new(self.started, at, &world.snapshot(), spent);
                 if self
                     .seen
@@ -749,39 +710,26 @@ impl Session {
 
     /// Fails unless an instance may end with nothing left to do: only if the
     /// run without a fault ended that way, and never after a stop.
-    fn may_stall(&mut self, instance: u32, end: &End) -> Result<(), Cut> {
-        if end.stopped {
-            return Err(self.failed(format!(
-                "instance {instance} stalled at {} ms: the operator stopped it, but it never \
-                 exited, with nothing queued or scheduled",
-                end.now.0
-            )));
-        }
-        if self.base.is_some_and(|base| !base.stalled) {
-            return Err(self.failed(format!(
-                "instance {instance} stalled at {} ms, with nothing queued or scheduled, although \
-                 the application exits when nothing goes wrong",
-                end.now.0
-            )));
-        }
-        Ok(())
+    fn may_stall(&mut self, copy: u64, end: &End) -> Result<(), Cut> {
+        let why = if end.stopped {
+            "It was stopped, but it never exited"
+        } else if self.base.is_some_and(|base| !base.stalled) {
+            "It exits when nothing goes wrong"
+        } else {
+            return Ok(());
+        };
+        let (name, at) = (self.story.name(copy), ms(end.now));
+        Err(self.failed(format!(
+            "The {name} stalled{at}, with nothing queued or scheduled. {why}."
+        )))
     }
 
     /// Records `event`, and compares it with the one that the run must
-    /// repeat. Fails when the run has recorded too much.
+    /// repeat.
     fn event(&mut self, event: Event) -> Result<(), Cut> {
         if self.beyond {
             return Ok(());
         }
-        self.recorded = self.recorded.saturating_add(event.text_len());
-        // A world that didn't change is shared, and counts once.
-        if let Some(world) = event.world()
-            && self.counted.as_ref() != Some(world)
-        {
-            self.recorded = self.recorded.saturating_add(world.size());
-            self.counted = Some(world.clone());
-        }
-        let instance = event.instance();
         let event = match self.known.get(self.events.len()) {
             Some(known) if **known == event => Rc::clone(known),
             Some(known) => {
@@ -794,46 +742,7 @@ impl Session {
             None => Rc::new(event),
         };
         self.events.push(event);
-        if self.recorded > MOST_RECORDED {
-            return Err(self.failed(format!(
-                "instance {instance} hadn't exited when the run had recorded more than 1 GiB of \
-                 worlds and Messages (the recording limit). Each Command records the whole world \
-                 after it, so one that keeps growing adds up. If the application does end, keep \
-                 less in the world and in its Messages"
-            )));
-        }
         Ok(())
-    }
-
-    /// Fails if `size` is over the recording limit, in a wait in which nothing
-    /// is recorded. The application works on there for a share of its steps, so
-    /// what it piles up could fill the memory.
-    fn in_bounds(&mut self, instance: u32, size: usize) -> Result<(), Cut> {
-        if size <= MOST_RECORDED {
-            return Ok(());
-        }
-        Err(self.failed(format!(
-            "instance {instance} went on while an Outcome was as late as it can be, until the \
-             world and the Outcomes that hadn't arrived, or the Messages of one moment, took more \
-             than 1 GiB (the recording limit). If that can't happen, say so: \
-             `assume(OutcomesOnTime)`. Otherwise keep less in the world, in Outcomes and in \
-             Messages, or lower `max_steps`, which makes the wait shorter"
-        )))
-    }
-
-    /// `now`, or the same world as the last event holds it, if there is one.
-    ///
-    /// The part that a run repeats is kept once, by the earlier run. With its
-    /// world taken over too, this run keeps no copy that nothing counts.
-    fn shared<W: Debug + Hash>(&mut self, world: &Kept<W>, now: Snapshot) -> Snapshot {
-        match self.events.last().and_then(|event| event.world()) {
-            Some(known) if *known == now => {
-                world.share(known);
-                self.counted = Some(known.clone());
-                known.clone()
-            }
-            _ => now,
-        }
     }
 
     fn ended_early(&mut self) -> Cut {
@@ -878,7 +787,6 @@ impl Session {
             return Err(self.ended_early());
         }
         self.settled = true;
-        self.repeated = self.recorded;
         Ok(())
     }
 
@@ -899,12 +807,35 @@ impl Session {
         Ok(Some(fault))
     }
 
-    /// Notes how the late Outcomes of these faults came through. Every fault
-    /// that happened has one hit, in the order of the plan.
-    fn arrive(&mut self, through: &[(usize, Arrival)]) {
-        for &(fault, arrival) in through {
+    /// Notes how the late Outcomes of these faults came through, and tells it.
+    /// Every fault that happened has one hit, in the order of the plan. `place`
+    /// says in words where the instance is now.
+    fn arrive(
+        &mut self,
+        through: &[(usize, Arrival)],
+        place: impl Fn() -> String,
+        at: VirtualTime,
+    ) {
+        for (nth, &(fault, arrival)) in through.iter().enumerate() {
+            let when = match arrival {
+                Arrival::NotYet => continue,
+                // Told from one that comes through later in the same way.
+                _ if nth > 0 => "at the same moment".to_owned(),
+                Arrival::Counted(_) => {
+                    format!(
+                        "at {} ms, once nothing else is left to do at that time",
+                        at.0
+                    )
+                }
+                Arrival::Alone(VirtualDuration(0)) => "once nothing else is left to do".to_owned(),
+                Arrival::Alone(moved) => {
+                    format!("{} after nothing else is left to do", length(moved))
+                }
+                Arrival::Hurried(_) => place(),
+            };
             if let Some(hit) = self.hits.get_mut(fault) {
                 hit.arrival = arrival;
+                self.story.arrives(&hit.answer, &when);
             }
         }
     }
@@ -938,6 +869,10 @@ impl Session {
         let seed = self.order.wrapping_add(u64::from(self.started) << 32);
         self.started = self.started.saturating_add(1);
         let instance = self.started;
+        let copy = match role {
+            Role::Main => 1,
+            Role::Second { copy, .. } => copy,
+        };
         let id = InstanceId::from_seed(seed);
         let app = application(world.handle(id))
             .build()
@@ -961,29 +896,16 @@ impl Session {
         {
             hub.cut_power_after(commands);
         }
-        let mut snapshot = if self.beyond {
-            Snapshot::unread()
-        } else {
-            world.snapshot()
-        };
+        let mut snapshot = world.snapshot();
         self.event(Event::Started {
             instance,
             at,
             roster: log.roster.take(),
             world: snapshot.clone(),
         })?;
-        snapshot = self.shared(world, snapshot);
 
-        let mut carried: Vec<(Rc<str>, Rc<str>)> = Vec::new();
-        let unread: Rc<str> = "".into();
+        let mut past = Past::default();
         let mut held = Held::default();
-        // How much `Debug` text the Outcomes have that were reported and
-        // haven't come through. Late ones are among them.
-        let mut pending: usize = 0;
-        // How much text the Messages and Commands have that were delivered or
-        // given since the clock last moved. The queue is empty whenever it
-        // moves, so one that keeps growing shows here.
-        let mut at_once_text: usize = 0;
         // The Outcomes that the instance gets in its next step after a wait,
         // and how the late ones among them came through.
         let mut ready = (Vec::new(), Vec::new());
@@ -997,19 +919,26 @@ impl Session {
         let most = self
             .settings
             .most_clock_moves(self.base.map_or(0, |base| base.clock_moves));
-        // The step in which the clock last moved.
-        let mut moved_at: u64 = 0;
+        // So many steps an Outcome waits at most while the application works on.
+        let longest = self.settings.max_steps / 10;
+        // Whether the clock has just moved.
+        let mut just_moved = false;
 
         let how = loop {
             if steps >= limit {
                 let max = self.settings.max_steps;
+                let (name, at) = (self.story.name(copy), ms(hub.now()));
                 return Err(self.failed(if spent == 0 {
-                    format!("instance {instance} took {max} steps without exiting (the step limit)")
+                    format!(
+                        "The {name} took {max} steps without exiting, the most that `max_steps` \
+                         allows."
+                    )
                 } else {
                     format!(
-                        "fresh instances kept missing a phase deadline, for {max} steps in all \
-                         (the step limit); the last was instance {instance}, at {} ms",
-                        hub.now().0
+                        "The {name} took {max} steps in all without exiting, the most that \
+                         `max_steps` allows, counted over this start and the ones before it \
+                         that missed a phase deadline with no new fault. It got no \
+                         further{at}."
                     )
                 }));
             }
@@ -1027,35 +956,30 @@ impl Session {
             // of it.
             let mut due_now = Vec::new();
             for due in hub.take_due_outcomes() {
-                let (by, what) = usize::try_from(due.command)
-                    .ok()
-                    .and_then(|i| carried.get(i))
-                    .cloned()
-                    .unwrap_or_else(|| ("an adapter".into(), "a Command".into()));
+                let (by, command, nth) = past.due(due.command);
                 self.event(Event::Due {
                     instance,
                     by: Rc::clone(&by),
-                    command: Rc::clone(&what),
+                    command,
                     number: due.command,
                     outcome: format!("{:?}", due.outcome).into(),
                     at: hub.now(),
                 })?;
-                due_now.push((due, by, what));
+                due_now.push((due, by, nth));
             }
-            for (due, by, what) in due_now {
+            for (due, by, nth) in due_now {
                 let place = self.place(step, What::Due);
                 let until = match self.planned(place, Kind::Late)? {
                     Some(Fault::LateOutcome { clock_moves }) => {
+                        let answer = past.answer(due.command, nth, self.started > 1);
+                        let due_at = past.due_at(due.command, nth).unwrap_or(hub.now());
+                        self.story.hold_back(copy, &answer, &by, due_at);
                         self.hits.push(Hit {
-                            fault: Fault::LateOutcome { clock_moves },
-                            at: hub.now(),
-                            instance,
-                            by,
-                            what,
-                            arrival: Arrival::NotYet,
+                            answer,
+                            ..Hit::new(Fault::LateOutcome { clock_moves }, copy)
                         });
                         Some(Until {
-                            due: hub.now(),
+                            due: due_at,
                             since: moves,
                             moves: clock_moves,
                             most: (self.plan.len() > 1).then_some(most),
@@ -1065,16 +989,11 @@ impl Session {
                     _ => None,
                 };
                 if let Some(until) = until {
-                    // Its share of the steps that are left. All late ones
-                    // together leave enough for the instance to finish.
-                    let shares = u64::from(self.settings.faults).saturating_add(2);
-                    let share = limit.saturating_sub(steps) / shares;
                     let number = held.number();
                     held.waiting.push_back(Waiting {
                         owner: due.owner,
                         until,
                         since: steps,
-                        latest: steps.saturating_add(share),
                         outcomes: vec![(number, due.outcome)],
                     });
                 } else if let Some(outcome) = held.behind(due.owner, due.outcome) {
@@ -1082,29 +1001,37 @@ impl Session {
                 }
             }
 
-            let at_once = held.first().is_some_and(|first| {
-                steps.saturating_sub(first.since.max(moved_at)) > STEPS_AT_ONCE
-            });
-            let used = steps.saturating_add(held.owed());
-            if at_once || held.first().is_some_and(|first| used > first.latest) {
+            // Time passes in the real world, so work without end can't overtake
+            // an Outcome for ever. Without this, an application that polls for
+            // it would fail at the step limit.
+            if held
+                .first()
+                .is_some_and(|first| steps.saturating_sub(first.since) > longest)
+            {
                 let more = self.let_go(&mut held, moves, step, Rest::Nothing, &mut let_go)?;
                 arrived.extend(more.outcomes);
-                for Late { until, counted, .. } in more.late {
-                    self.hurried |= at_once || until.moves != FAR_END;
+                for Late { until, .. } in more.late {
+                    self.hurried |= until.moves != FAR_END;
                     let late = VirtualDuration(hub.now().0.saturating_sub(until.due.0));
-                    let arrival = counted.map_or(Arrival::Hurried(late), Arrival::Counted);
-                    through.push((until.fault, arrival));
+                    through.push((until.fault, Arrival::Hurried(late)));
                 }
             }
             // Before the step, because a handler can panic on one.
-            self.arrive(&through);
-            for (_, outcome) in &arrived {
-                pending = pending.saturating_sub(text_len(outcome));
-            }
+            let told = self.story.steps.len();
+            let others = self.started > 1;
+            let place = || {
+                if just_moved {
+                    format!("as soon as the clock is at {} ms", hub.now().0)
+                } else {
+                    past.now(hub.now(), others)
+                }
+            };
+            self.arrive(&through, place, hub.now());
+            just_moved = false;
 
             match driver.step(hub.now(), arrived, &mut log, &mut scheduler) {
                 Progress::Delivered { .. } => {
-                    let earlier = carried.len();
+                    past.delivered(Rc::clone(&log.message));
                     let given = core::mem::take(&mut log.given);
                     // With the batch, so that one that differs isn't blamed
                     // on a fault that hits before it is carried out.
@@ -1117,15 +1044,7 @@ impl Session {
                             .collect(),
                         at: hub.now(),
                     })?;
-                    if self.beyond {
-                        at_once_text = given
-                            .iter()
-                            .fold(at_once_text, |sum, (_, c)| sum.saturating_add(c.len()))
-                            .saturating_add(log.envelope.len());
-                        self.in_bounds(instance, at_once_text)?;
-                    }
-                    if let Some((plugin, command)) = given.first() {
-                        let (by, what) = (log.name(*plugin), Rc::clone(command));
+                    if !given.is_empty() {
                         loop {
                             let place = self.place(step, What::Batch);
                             let Some(Fault::SecondInstance { commands }) =
@@ -1133,20 +1052,18 @@ impl Session {
                             else {
                                 break;
                             };
-                            self.hits.push(Hit {
-                                fault: Fault::SecondInstance { commands },
-                                at: hub.now(),
-                                instance,
-                                by: Rc::clone(&by),
-                                what: Rc::clone(&what),
-                                arrival: Arrival::NotYet,
-                            });
-                            let now = self.second(world, application, hub.now(), commands)?;
+                            let commands_of =
+                                given.iter().map(|(p, c)| (log.name(*p), Rc::clone(c)));
+                            let batch: Vec<_> = commands_of.collect();
+                            let place = past.before(&batch, hub.now(), self.started > 1);
+                            self.hits
+                                .push(Hit::new(Fault::SecondInstance { commands }, copy));
+                            let now =
+                                self.second(world, application, hub.now(), commands, copy, &place)?;
                             snapshot = world.snapshot();
                             if now > hub.now() {
                                 hub.advance_to(now);
                                 moves = moves.saturating_add(1);
-                                moved_at = steps;
                                 self.moved(instance, now)?;
                             }
                         }
@@ -1165,14 +1082,13 @@ impl Session {
                         }
                         let before = hub.carried_out();
                         log.chosen.clear();
-                        world.set_room(MOST_RECORDED.saturating_sub(self.recorded));
                         driver.execute(&mut hub, &mut log, &mut scheduler);
                         if world.missed() {
+                            let (name, at) = (self.story.name(copy), ms(hub.now()));
                             return Err(self.failed(format!(
-                                "a simulated adapter of instance {instance} caught a panic of the \
-                                 world's `Hash` or `Debug` at {} ms, so the world after its \
-                                 Command can't be compared",
-                                hub.now().0
+                                "A simulated adapter of the {name} caught a panic of the world's \
+                                 `Hash` or `Debug`{at}, so the world after its Command can't be \
+                                 compared."
                             )));
                         }
                         let count = hub.carried_out().saturating_sub(before);
@@ -1182,33 +1098,26 @@ impl Session {
                             (0..count).zip(in_order(given, &mut log.chosen))
                         {
                             let number = before.saturating_add(nth);
-                            let mut way = Way::default();
-                            if let Some(change) = changes.next_if(|c| c.command == number) {
-                                snapshot = change.world;
-                                way = change.way;
+                            let mut worlds = Vec::new();
+                            while let Some((_, world)) = changes.next_if(|(c, _)| *c == number) {
+                                worlds.push(world);
+                            }
+                            match worlds.last() {
+                                Some(last) => snapshot = last.clone(),
+                                None => worlds.push(snapshot.clone()),
                             }
                             let by = log.name(plugin);
-                            // Beyond the largest count nothing reads it, and
-                            // Commands that grow would fill the memory.
-                            carried.push(if self.beyond {
-                                (Rc::clone(&unread), Rc::clone(&unread))
-                            } else {
-                                (Rc::clone(&by), Rc::clone(&command))
-                            });
                             let reported = reports.remove(&number).unwrap_or_default();
-                            for (_, outcome) in &reported {
-                                pending = pending.saturating_add(outcome.len());
-                            }
+                            let answers = reported.iter().map(|(at, _)| *at).collect();
+                            past.carried(Rc::clone(&by), Rc::clone(&command), answers);
                             self.event(Event::Carried {
                                 instance,
                                 by,
                                 command,
                                 reported,
                                 at: hub.now(),
-                                way,
-                                world: snapshot.clone(),
+                                worlds,
                             })?;
-                            snapshot = self.shared(world, snapshot);
                             let what = match role {
                                 Role::Main => What::Carried {
                                     // A power loss begins the count of steps anew.
@@ -1221,9 +1130,6 @@ impl Session {
                             };
                             self.place(step, what);
                         }
-                        if self.beyond {
-                            self.in_bounds(instance, world.size().saturating_add(pending))?;
-                        }
                         if let Some(nth) = loss {
                             let place = first.saturating_add(nth);
                             let Some(fault @ Fault::PowerLoss { off }) =
@@ -1231,17 +1137,12 @@ impl Session {
                             else {
                                 return Err(self.ended_early());
                             };
-                            let (by, what) = carried
-                                .last()
-                                .cloned()
-                                .unwrap_or_else(|| ("an adapter".into(), "a Command".into()));
+                            let rule_out = power_rule(off);
+                            let place = past.now(hub.now(), self.started > 1);
+                            self.story.cut_power(copy, &place, Some(rule_out));
                             self.hits.push(Hit {
-                                fault,
-                                at: hub.now(),
-                                instance,
-                                by,
-                                what,
-                                arrival: Arrival::NotYet,
+                                answered: past.answered(),
+                                ..Hit::new(fault, copy)
                             });
                             break How::PowerLost(off);
                         }
@@ -1252,20 +1153,18 @@ impl Session {
                                     self.settle()?;
                                 }
                             }
+                            // Told as part of the second instance's fault.
+                            let place = past.now(hub.now(), self.started > 1);
+                            self.story.cut_power(copy, &place, None);
                             break How::PowerLost(VirtualDuration(0));
                         }
                     }
                     if !log.stopping {
                         let place = self.place(step, What::Delivered);
                         if let Some(fault) = self.planned(place, Kind::Stop)? {
-                            self.hits.push(Hit {
-                                fault,
-                                at: hub.now(),
-                                instance,
-                                by: "".into(),
-                                what: before_stop(&log.message, &carried, earlier).into(),
-                                arrival: Arrival::NotYet,
-                            });
+                            let place = past.now(hub.now(), self.started > 1);
+                            self.story.stop(copy, &place);
+                            self.hits.push(Hit::new(fault, copy));
                             driver.request_shutdown();
                             log.stopping = true;
                             stopped = true;
@@ -1278,17 +1177,17 @@ impl Session {
                     | ExitReason::ShutdownDeadlineExceeded { .. }),
                 ) => {
                     // The driver takes in nothing once a deadline has passed.
-                    for (_, arrival) in &mut through {
-                        *arrival = Arrival::NotYet;
+                    self.story.steps.truncate(told);
+                    for (fault, _) in through {
+                        if let Some(hit) = self.hits.get_mut(fault) {
+                            hit.arrival = Arrival::NotYet;
+                        }
                     }
-                    self.arrive(&through);
-                    break How::Deadline(exit.to_string());
+                    break How::Deadline(exit);
                 }
                 Progress::Exited(exit) => {
-                    return Err(self.failed(format!(
-                        "instance {instance} ended at {} ms: {exit}",
-                        hub.now().0
-                    )));
+                    let (name, at) = (self.story.name(copy), ms(hub.now()));
+                    return Err(self.failed(format!("The {name} ended{at}: {exit}")));
                 }
                 Progress::Idle { wake_at } => {
                     // A deadline at the same instant as an Outcome wins the
@@ -1316,14 +1215,17 @@ impl Session {
                     // With nothing scheduled, a late Outcome is all there is to
                     // wait for.
                     let to = next.or_else(|| after(hub.now(), TEN_YEARS));
-                    let to = self.in_time(hub.now(), to, || match next {
-                        Some(_) => format!("the next thing scheduled in instance {instance}"),
-                        None => format!("a late Outcome of instance {instance} arrived"),
-                    })?;
+                    let to = self.in_time(
+                        hub.now(),
+                        to,
+                        match next {
+                            Some(_) => "the next thing that was scheduled",
+                            None => "a late answer arrived",
+                        },
+                    )?;
                     hub.advance_to(to);
                     moves = moves.saturating_add(1);
-                    moved_at = steps;
-                    at_once_text = 0;
+                    just_moved = true;
                     self.moved(instance, to)?;
                     if next.is_none() {
                         let last =
@@ -1423,13 +1325,16 @@ impl Session {
         Ok(freed)
     }
 
-    /// Runs a second instance from `at`, and returns when it ended.
+    /// Runs a second instance from `at`, and returns when it ended. The copy
+    /// `first` stands still meanwhile, at a place that is given in words.
     fn second<W, M, P>(
         &mut self,
         world: &Kept<W>,
         application: &impl Fn(Shared<W>) -> AppBuilder<Sim, M, P>,
         at: VirtualTime,
         commands: Option<u64>,
+        first: u64,
+        place: &str,
     ) -> Result<VirtualTime, Cut>
     where
         W: Debug + Hash,
@@ -1437,12 +1342,34 @@ impl Session {
         P: Plugins<Sim, M>,
     {
         let fault = self.next_fault.saturating_sub(1);
-        let instance = self.started.saturating_add(1);
-        let role = Role::Second { fault, commands };
+        let rule_out = match commands {
+            None => "`assume(OneInstance)`",
+            Some(_) => "`assume(OneInstance)` or `assume(PowerStaysOn)`",
+        };
+        let copy = self.story.start_copy(first, place, rule_out);
+        let role = Role::Second {
+            fault,
+            commands,
+            copy,
+        };
         let end = self.instance(world, application, at, role, 0)?;
-        if let How::Stalled = end.how {
-            self.may_stall(instance, &end)?;
+        match &end.how {
+            How::PowerLost(_) => {}
+            How::Clean if end.stopped => {
+                self.story.ends(copy, "finish. Don't start it again");
+            }
+            How::Clean => self.story.ends(copy, FINISH),
+            How::Stalled => {
+                self.may_stall(copy, &end)?;
+                self.story.ends(copy, IDLE);
+            }
+            How::Deadline(exit) => {
+                let missed = missed(exit, end.now);
+                self.story
+                    .ends(copy, &format!("{missed}. Don't start it again"));
+            }
         }
+        self.story.go_on(first, end.now);
         self.to_end |= !matches!(end.how, How::PowerLost(_));
         Ok(end.now)
     }
@@ -1458,19 +1385,26 @@ fn after(now: VirtualTime, time: VirtualDuration) -> Option<VirtualTime> {
     now.0.checked_add(time.0).map(VirtualTime)
 }
 
-/// How long the `Debug` text of `value` is.
-fn text_len(value: &impl Debug) -> usize {
-    struct Len(usize);
-    impl Write for Len {
-        fn write_str(&mut self, more: &str) -> fmt::Result {
-            self.0 = self.0.saturating_add(more.len());
-            Ok(())
-        }
+const FINISH: &str = "finish";
+const IDLE: &str = "run until nothing is left to do";
+
+/// What an instance does until it misses a phase deadline, in words.
+fn missed(exit: &ExitReason, at: VirtualTime) -> String {
+    let phase = match exit {
+        ExitReason::StartupDeadlineExceeded { .. } => "Starting",
+        _ => "Stopping",
+    };
+    format!("run until {phase}'s deadline ends it{}", ms(at))
+}
+
+/// What rules out that the power is off for so long.
+fn power_rule(off: VirtualDuration) -> &'static str {
+    if off.0 == 0 {
+        "`assume(PowerStaysOn)`"
+    } else {
+        "`assume(BackWithin(..))` with the longest time the power is off, or \
+         `assume(PowerStaysOn)`"
     }
-    let mut len = Len(0);
-    // An error is the author's own. What was written until then counts.
-    let _ = write!(len, "{value:?}");
-    len.0
 }
 
 /// The Outcomes on their way that Commands from number `from` on reported, by
@@ -1515,26 +1449,9 @@ fn in_order(
     }
 }
 
-/// The most steps an instance takes at one virtual time while an Outcome
-/// waits, before the Outcome comes through anyway.
-///
-/// Time passes in the real world, so an Outcome can't be overtaken by work
-/// without end at one moment. Without this, an application that polls for it
-/// in no time would fail at the step limit. It is far more than an ordinary
-/// application does at one time, and few enough to reach in every run.
-const STEPS_AT_ONCE: u64 = 1_000;
-
-/// How many steps an Outcome that waits behind a late one takes from the late
-/// one's share.
-///
-/// They all come through together, and the instance needs steps for them and
-/// for what they lead to. Without this, a program that asks for more than it
-/// takes steps would build up more than the steps that are left can handle.
-const STEPS_FOR_EACH: u64 = 4;
-
 /// The Outcomes that wait although they are due.
 ///
-/// A wait can go on for hundreds of thousands of steps, so each step looks only
+/// A wait can go on for a hundred thousand steps, so each step looks only
 /// at the late ones, which are never more than the faults.
 struct Held<M> {
     /// The late ones, in the order they were due.
@@ -1549,8 +1466,6 @@ struct Waiting<M> {
     until: Until,
     /// The instance's step in which it began to wait.
     since: u64,
-    /// The last step in which it still waits.
-    latest: u64,
     /// The Outcome, and the later ones of its adapter up to the next late one,
     /// each with its number among all that have waited.
     outcomes: Vec<(u64, M)>,
@@ -1665,13 +1580,6 @@ impl<M> Held<M> {
             }
             None => Some(outcome),
         }
-    }
-    /// The steps kept for those that wait behind the late ones.
-    fn owed(&self) -> u64 {
-        let behind = self.waiting.iter().map(|w| w.outcomes.len());
-        let behind = behind.fold(0, |sum: usize, n| sum.saturating_add(n.saturating_sub(1)));
-        let behind = u64::try_from(behind).unwrap_or(u64::MAX);
-        behind.saturating_mul(STEPS_FOR_EACH)
     }
     /// The one that waited first.
     fn first(&self) -> Option<&Waiting<M>> {
@@ -1789,9 +1697,15 @@ impl<M: Messages + Debug> Witness<M> for Log {
         self.roster = Some(start.roster.clone());
         self.names = start
             .roster
-            .iter()
-            .filter_map(|(id, _)| start.roster.label(id))
-            .map(|label| format!("`#{} {}`", label.id.index(), label.name).into())
+            .labels()
+            .map(|label| {
+                let same = start.roster.labels().filter(|l| l.name == label.name);
+                if same.count() > 1 {
+                    format!("`#{} {}`", label.id.index(), label.name).into()
+                } else {
+                    format!("`{}`", label.name).into()
+                }
+            })
             .collect();
     }
     fn delivered(&mut self, env: &Envelope<M>) {

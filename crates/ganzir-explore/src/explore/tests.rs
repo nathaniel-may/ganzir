@@ -309,8 +309,6 @@ fn exploration<B: Fn(Trial<'_>)>(settings: &Settings, body: B) -> Exploration<'_
         seen: Seen::default(),
         bases: Vec::new(),
         coverage: Coverage::new("every_run", settings),
-        kept: 0,
-        most_kept: MOST_KEPT,
         logs: Vec::new(),
     }
 }
@@ -508,7 +506,7 @@ fn stops_ticking(
 
 #[test]
 fn no_run_is_missed_when_work_goes_on_only_while_an_outcome_waits() {
-    // A lower step limit, because each wait to the far end uses up its share.
+    // A lower step limit, because each wait to the far end takes a tenth of it.
     let settings = Settings::default()
         .faults(3)
         .never_stopped()
@@ -520,15 +518,19 @@ fn no_run_is_missed_when_work_goes_on_only_while_an_outcome_waits() {
         trial.run(0, |ticks| stops_ticking(&ticks, 6));
     });
     // The clock stops before the largest count, at it, and after it.
+    let largest = |most| Settings {
+        clock_moves: Some(most),
+        ..settings.clone()
+    };
     for most in 1..=8 {
-        assert_nothing_is_missed(&settings.clone().clock_moves(most), |trial| {
+        assert_nothing_is_missed(&largest(most), |trial| {
             trial.run(0, |ticks| stops_ticking(&ticks, 4));
         });
-        assert_nothing_is_missed(&settings.clone().clock_moves(most), |trial| {
+        assert_nothing_is_missed(&largest(most), |trial| {
             trial.run(0, |jobs| two_workers(&jobs, 1, [1, 2]));
         });
     }
-    assert_nothing_is_missed(&settings.clone().clock_moves(4), |trial| {
+    assert_nothing_is_missed(&largest(4), |trial| {
         trial.run(0, |ticks| stops_ticking(&ticks, u32::MAX));
     });
 
@@ -540,7 +542,7 @@ fn no_run_is_missed_when_work_goes_on_only_while_an_outcome_waits() {
     let text = explored.coverage.to_string();
     assert!(text.contains("by up to 20 clock moves"), "{text}");
     assert!(
-        text.contains("not tried: an Outcome late by more than 20 clock moves"),
+        text.contains("not tried: an answer late by more than 20 clock moves"),
         "{text}"
     );
 }
@@ -595,53 +597,4 @@ fn a_later_stop_can_let_an_outcome_be_overtaken() {
             if asked.contains("asks") && closed.contains("closes") && noted.contains("asks"))
     });
     assert!(overtaken, "the answer was never late enough");
-}
-
-#[test]
-fn runs_are_kept_only_while_others_can_repeat_them() {
-    let body = |trial: Trial<'_>| {
-        trial.run(0, |jobs| two_workers(&jobs, 1, [3, 2]));
-    };
-    for faults in 0..=1 {
-        let settings = Settings::default().faults(faults);
-        let mut explored = exploration(&settings, body);
-        explored.all().unwrap_or_else(|failure| panic!("{failure}"));
-        assert_eq!(explored.kept, 0, "with {faults} faults");
-    }
-
-    // Room for the run without a fault, but not for all with one.
-    let settings = Settings::default().faults(2);
-    let mut explored = exploration(&settings, body);
-    explored.most_kept = 20_000;
-    let failure = explored
-        .all()
-        .map_or_else(|failure| failure, |()| panic!("it had room"));
-    assert_eq!(failure.kind(), FailureKind::OverLimit, "{failure}");
-    assert!(failure.runs() > 1, "{failure}");
-    assert!(
-        failure.to_string().contains("keep less in the world"),
-        "{failure}"
-    );
-}
-
-#[test]
-fn a_run_that_changes_nothing_keeps_no_world_of_its_own() {
-    // The queue is asked, but adds nothing.
-    let settings = Settings::default().thorough();
-    let mut explored = exploration(&settings, |trial| {
-        trial.run(0, |jobs| {
-            App::builder().add_plugin((Notes, queue(&jobs, 0, 1)))
-        });
-    });
-    explored.all().unwrap_or_else(|failure| panic!("{failure}"));
-    let worlds: Vec<_> = (explored.logs.iter().flatten())
-        .filter_map(|event| event.world())
-        .collect();
-    let Some((first, others)) = worlds.split_first() else {
-        panic!("a run records its world");
-    };
-    assert!(others.len() > 1);
-    for world in others {
-        assert!(Rc::ptr_eq(&first.bytes, &world.bytes));
-    }
 }

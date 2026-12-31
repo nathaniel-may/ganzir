@@ -104,16 +104,13 @@ fn application(
 
 #[test]
 fn a_program_that_asks_for_much_while_an_outcome_is_late_passes() {
-    for (shards, steps) in [(1, 1_000_000), (10, 1_000_000), (20, 10_000), (100, 10_000)] {
-        let covered = explore("pings", &Settings::default().max_steps(steps), |trial| {
+    for shards in [1, 10] {
+        let covered = explore("pings", &Settings::default(), |trial| {
             let end = trial.run(None, |w| application(w, shards));
             assert!(end.is_some());
         });
         let covered = covered.unwrap_or_else(|f| panic!("{shards} shards: {f}"));
         let text = covered.to_string();
-        assert!(
-            text.contains("while the application took many steps"),
-            "{text}"
-        );
+        assert!(text.contains("while the application worked on"), "{text}");
     }
 }

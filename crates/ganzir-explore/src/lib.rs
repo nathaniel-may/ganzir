@@ -94,22 +94,31 @@
 //!
 //! | Fault | Where | Ruled out by |
 //! | --- | --- | --- |
-//! | The power goes after a Command was carried out, before its Outcome arrives. It is back at once, and in another run [ten years](TEN_YEARS) later. | after each Command | `PowerStaysOn`. `BackWithin(longest)` lowers the ten years. |
-//! | An Outcome arrives late: once due, it waits until the virtual clock has moved k more times and the work of that moment is done. In another run it is [as late as it can be](Fault::LateOutcome): it waits until nothing else is left to do, and [ten years](TEN_YEARS) more, or until its share of the steps is used up. Later Outcomes of the same adapter wait behind it. | each Outcome, once it is due | `OutcomesOnTime` |
+//! | The power goes after a Command was carried out, before its Outcome arrives. | after each Command | `PowerStaysOn`, `BackWithin(longest)` |
+//! | An Outcome arrives late. | each Outcome, once it is due | `OutcomesOnTime` |
 //! | The operator stops the instance. | after each delivery, until a shutdown has begun | `NeverStopped` |
-//! | A second instance works on the same world, to its end or until its power goes after k Commands. | before each batch of Commands | `OneInstance` |
+//! | A second instance works on the same world. | before each batch of Commands | `OneInstance` |
+//!
+//! - **Power loss.** The power is back at once, and in another run
+//!   [ten years](TEN_YEARS) later. `BackWithin(longest)` lowers the ten years.
+//! - **Late Outcome.** It waits until the virtual clock has moved k more times
+//!   and the work of that moment is done. In another run it is
+//!   [as late as it can be](Fault::LateOutcome): until nothing else is left to
+//!   do, and [ten years](TEN_YEARS) more. With `assume(TimeDoesNotMatter)` it
+//!   comes without the ten years. If the application works on instead,
+//!   it gets the Outcome after a tenth of `max_steps`. Later Outcomes of the
+//!   same adapter wait behind it. If the instance ends first, a late Outcome
+//!   never arrives.
+//! - **Second instance.** It works to its end, or until its power goes after k
+//!   Commands. The first instance stands still meanwhile. So a program that
+//!   polls for a lock with no end to it never sees the lock come free, and fails
+//!   at the step limit. Give the lock an end, or say `assume(OneInstance)`.
 //!
 //! After a power loss, a stop, or a phase deadline that a fault made an
 //! instance miss, a fresh instance is built on the same world. It has an
 //! instance id of its own, and the clock never goes back. That repeats until
 //! an instance ends by itself. A second instance is different: missing a phase
 //! deadline is its end, and no fresh one follows it.
-//!
-//! The first instance stands still while a second one works. So a program that
-//! polls for a lock with no end to it never sees the lock come free, and fails
-//! at the step limit. Give the lock an end, or say `assume(OneInstance)`.
-//! A late Outcome does come through to a program that polls for it, also in no
-//! virtual time: see [`Fault::LateOutcome`].
 //!
 //! # Settings
 //!
@@ -123,12 +132,11 @@
 //! | `max_runs = 1_000_000` | 100,000 | The test fails rather than do more runs. It estimates them before it starts each number of faults. |
 //! | `over_limit = run_all` | | Does every run, whatever the limit. |
 //! | `over_limit = sample(1_000, seed = 1)` | | Draws so many runs from the first number of faults that goes over the limit. |
-//! | `assume(..)` | | Rules faults out, with the names in the table above. `TimeDoesNotMatter` also skips a restart that differs from an earlier one only in its time. The clock then stays where it is before an Outcome that is as late as it can be. That hides bugs with leases and deadlines. |
+//! | `assume(..)` | | Rules faults out, with the names in the table above. `TimeDoesNotMatter` also skips a restart that differs from an earlier one only in its time, and drops the ten years of a [late Outcome](Fault::LateOutcome). That hides bugs with leases and deadlines. |
 //! | `thorough` | | Skips nothing. |
-//! | `clock_moves = 50` | 20, or more if the run without a fault is longer | The most moves of the clock that are counted for a late Outcome, where the application [still has something to do](Settings::clock_moves). After that comes only as late as it can be. |
 //! | `start = VirtualTime(5)` | 0 ms | When the first instance starts. The test fails if the clock of a run [reaches the end of virtual time](Settings::start). |
 //! | `starting_deadline = ..`, `stopping_deadline = ..` | as in [`ganzir_sim`] | A `VirtualDuration`, or `None`. |
-//! | `max_steps = 1_000` | as in [`ganzir_sim`] | The most driver steps one instance may take. Instances that miss a phase deadline one after another, with no new fault in between, share one limit. |
+//! | `max_steps = 1_000` | as in [`ganzir_sim`] | The most driver steps [one instance may take](Settings::max_steps). |
 //!
 //! One order doesn't replace `ganzir_test::determinism_test!`, which covers
 //! several. Keep both.
@@ -138,10 +146,6 @@
 //! - The body panics, or an instance does.
 //! - An instance reaches the step limit, or ends with an error that the
 //!   application reports.
-//! - A run records more than 1 GiB of worlds and Messages, as a program does
-//!   that never ends while its world grows. While an Outcome is as late as it
-//!   can be, the world and the Outcomes that haven't arrived take more than
-//!   that at one time, or the Messages and Commands of one moment do.
 //! - An adapter catches a panic of the world's `Hash` or `Debug`, so the world
 //!   can't be compared.
 //! - The clock of a run would reach the end of virtual time.
@@ -151,9 +155,24 @@
 //!   [below](#simulated-adapters-must-be-repeatable).
 //!
 //! An instance that misses a phase deadline after a fault doesn't fail the
-//! test, and neither does a service that waits for a signal. The report names
-//! each fault in words, with the Command and the virtual time, and the
-//! statement that would rule it out.
+//! test, and neither does a service that waits for a signal.
+//!
+//! Nothing limits memory. An application that never ends while its world grows
+//! can fill it before the step limit, and the test process then
+//! [ends without a report](Trial::run).
+//!
+//! The report of a failure under a fault tells how to reproduce it, step by
+//! step, and which statement rules each fault out. It calls an Outcome an
+//! answer, and a second instance a second copy of the application:
+//!
+//! ```text
+//! To reproduce:
+//!   1. Start the application.
+//!   2. Stop it right after `ReadCheck` from `release-gate` is carried out.
+//!   3. Start it again on the same World, and let it finish.
+//!
+//! If this can't happen, use `assume(NeverStopped)`.
+//! ```
 //!
 //! # Simulated adapters must be repeatable
 //!
@@ -197,6 +216,7 @@ mod fault;
 mod report;
 mod run;
 mod settings;
+mod story;
 mod world;
 
 pub use explore::explore;

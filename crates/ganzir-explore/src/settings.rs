@@ -42,12 +42,11 @@ pub struct Settings {
     pub(crate) start: VirtualTime,
     pub(crate) driver: DriverSettings<Sim>,
     pub(crate) max_steps: u64,
-    /// The largest count of a late Outcome, if the test sets it.
+    /// The largest count of a late Outcome, if a test of this crate sets it.
     pub(crate) clock_moves: Option<u64>,
 }
 
-/// The least that the largest count of a late Outcome is, unless a test sets
-/// it.
+/// The least that the largest count of a late Outcome is.
 ///
 /// A count is tried only while the application has more to do, so this many is
 /// reached only by work that goes on while it waits. More would find a bug that
@@ -217,48 +216,20 @@ impl Settings {
     /// fault in between, share one limit. So a world on which no instance can
     /// start ends the run.
     ///
-    /// Leave room for the faults: an application that works on while an Outcome
-    /// is as late as it can be takes a share of this limit, once for each of
-    /// its Outcomes. So a lower limit makes such a test faster, and that Outcome
-    /// less late. Each Outcome that waits behind it counts as four steps of the
-    /// share. A program that needs many more for each of them, once they come
-    /// through, can still reach the limit: say `assume(OutcomesOnTime)` then.
-    ///
-    /// A run also fails once it has recorded more than 1 GiB of worlds and
-    /// Messages, whatever this setting. With the default step limit, that is what
-    /// ends an application that goes on without end while its world grows.
-    ///
-    /// While an Outcome is as late as it can be nothing is recorded. The run
-    /// fails there once the world and the Outcomes that haven't arrived take
-    /// more than 1 GiB at one time, or the Messages and Commands of one moment
-    /// do. What a [`Hash`] or `Debug` leaves out doesn't count, and neither does
-    /// what plugins and adapters keep in their own state: Ganzir can't see it.
+    /// An application that works on while an Outcome is late gets it, unless its
+    /// instance ends first, once it has waited for more than a tenth of this
+    /// limit. So a lower limit makes such a test faster, and that Outcome less
+    /// late. The steps that are left must be enough for what follows. If they
+    /// aren't, the test fails: raise the limit, or say `assume(OutcomesOnTime)`.
     #[must_use]
     pub fn max_steps(mut self, steps: u64) -> Self {
         self.max_steps = steps;
         self
     }
 
-    /// Makes an Outcome late by at most `moves` moves of the clock, at least 1.
-    ///
-    /// Each count is tried as long as the application still has something to
-    /// do. An application that polls until the Outcome arrives always has, so
-    /// there has to be a largest one. By default it is 20, or two more than the
-    /// clock moves in the run without a fault if that is more.
-    ///
-    /// Beyond the largest one, one more run makes the Outcome as late as it can
-    /// be, whatever this setting: see
-    /// [`Fault::LateOutcome`](crate::Fault::LateOutcome). That run has no other
-    /// fault from then on, and no count in between is tried. The
-    /// [`Coverage`](crate::Coverage) says when that left something out.
-    #[must_use]
-    pub fn clock_moves(mut self, moves: u64) -> Self {
-        self.clock_moves = Some(moves.max(1));
-        self
-    }
-
     /// The largest count of a late Outcome, where the clock moves `base` times
-    /// without a fault.
+    /// without a fault. An application that polls until the Outcome arrives
+    /// always has more to do, so there has to be one.
     pub(crate) fn most_clock_moves(&self, base: u64) -> u64 {
         self.clock_moves
             .unwrap_or_else(|| base.saturating_add(2).max(CLOCK_MOVES))

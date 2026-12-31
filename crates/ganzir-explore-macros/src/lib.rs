@@ -24,7 +24,9 @@ use syn::{Error, Expr, FnArg, ItemFn, ReturnType, Token, parenthesized, parse_ma
 ///
 /// The process aborts, and the report is lost, if a `Drop` in the application
 /// or in the test's body panics while a panic unwinds, as anywhere in Rust. A
-/// test built with `panic = "abort"` aborts at its first panic.
+/// test built with `panic = "abort"` aborts at its first panic. The process can
+/// also abort, or be killed, when memory runs out, because the worlds of a run
+/// are kept.
 #[proc_macro_attribute]
 pub fn test(settings: TokenStream, item: TokenStream) -> TokenStream {
     let settings = parse_macro_input!(settings as Settings);
@@ -50,8 +52,8 @@ impl Parse for Setting {
     fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
         let name: Ident = input.parse()?;
         match name.to_string().as_str() {
-            "faults" | "orders" | "max_runs" | "max_steps" | "clock_moves" | "start"
-            | "starting_deadline" | "stopping_deadline" => {
+            "faults" | "orders" | "max_runs" | "max_steps" | "start" | "starting_deadline"
+            | "stopping_deadline" => {
                 input.parse::<Token![=]>()?;
                 let value: Expr = input.parse()?;
                 Ok(Self(quote!(.#name(#value))))
@@ -71,8 +73,7 @@ impl Parse for Setting {
             _ => Err(Error::new(
                 name.span(),
                 "unknown setting: use `faults`, `orders`, `max_runs`, `over_limit`, `assume(..)`, \
-                 `thorough`, `clock_moves`, `start`, `starting_deadline`, `stopping_deadline` or \
-                 `max_steps`",
+                 `thorough`, `start`, `starting_deadline`, `stopping_deadline` or `max_steps`",
             )),
         }
     }

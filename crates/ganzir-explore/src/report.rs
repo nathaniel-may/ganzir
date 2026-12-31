@@ -4,7 +4,6 @@ use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
-use alloc::rc::Rc;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::fmt;
@@ -14,6 +13,7 @@ use ganzir_ecosystem_sim::VirtualDuration;
 use crate::fault::{DAY_MS, Fault, Kind, Plan, TEN_YEARS};
 use crate::run::{Arrival, Hit, Session};
 use crate::settings::Settings;
+use crate::story::{Step, Story};
 
 /// What a passing exploration covered.
 ///
@@ -39,7 +39,7 @@ pub struct Coverage {
     /// was left to do.
     alone: Option<VirtualDuration>,
     /// How late at most an Outcome was that came through because the
-    /// application worked on without end.
+    /// application worked on for a tenth of the step limit.
     worked_on: Option<VirtualDuration>,
     /// Whether an instance ended before its late Outcome arrived.
     never_arrived: bool,
@@ -161,7 +161,7 @@ pub(crate) fn count(n: u64, one: &str) -> String {
 }
 
 /// A length of time, in days when it is a whole number of them.
-fn length(time: VirtualDuration) -> String {
+pub(crate) fn length(time: VirtualDuration) -> String {
     if time == TEN_YEARS {
         return "ten years".to_owned();
     }
@@ -242,14 +242,14 @@ impl fmt::Display for Coverage {
             n => writeln!(f, "  {name}: {}{how}", count(n, "time")),
         };
         if s.power_stays_on {
-            ruled_out(f, "power loss", "PowerStaysOn")?;
+            ruled_out(f, POWER, "PowerStaysOn")?;
         } else {
             let back: Vec<String> = self.off.iter().copied().map(back).collect();
-            let how = format!(", with the power back {}", back.join(" or "));
-            line(f, "power loss", Kind::Power, how)?;
+            let how = format!(", and is back {}", back.join(" or "));
+            line(f, POWER, Kind::Power, how)?;
         }
         if s.outcomes_on_time {
-            ruled_out(f, "late Outcome", "OutcomesOnTime")?;
+            ruled_out(f, LATE, "OutcomesOnTime")?;
         } else {
             let mut how = Vec::new();
             if self.clock_moves > 0 {
@@ -270,23 +270,23 @@ impl fmt::Display for Coverage {
             }
             if let Some(late) = self.worked_on {
                 how.push(format!(
-                    "by up to {} while the application took many steps",
+                    "by up to {} while the application worked on",
                     length(late)
                 ));
             }
             if self.never_arrived {
-                how.push("not arrived when its instance ended".to_owned());
+                how.push("not at all before the application ended".to_owned());
             }
             let how = format!(", {}", how.join(", or "));
-            line(f, "late Outcome", Kind::Late, how)?;
+            line(f, LATE, Kind::Late, how)?;
         }
         if s.never_stopped {
-            ruled_out(f, "stop by the operator", "NeverStopped")?;
+            ruled_out(f, STOPPED, "NeverStopped")?;
         } else {
-            line(f, "stop by the operator", Kind::Stop, String::new())?;
+            line(f, STOPPED, Kind::Stop, String::new())?;
         }
         if s.one_instance {
-            ruled_out(f, "second instance", "OneInstance")?;
+            ruled_out(f, SECOND, "OneInstance")?;
         } else {
             let mut how = Vec::new();
             if self.to_end {
@@ -294,32 +294,32 @@ impl fmt::Display for Coverage {
             }
             if self.commands > 0 {
                 let commands = count(self.commands, "Command");
-                how.push(format!("until its power went after up to {commands}"));
+                how.push(format!("until its power goes out after up to {commands}"));
             }
             let how = format!(", {}", how.join(" or "));
-            line(f, "second instance", Kind::Second, how)?;
+            line(f, SECOND, Kind::Second, how)?;
         }
 
         if self.longer {
             writeln!(
                 f,
-                "  not tried: higher counts of a second instance, or of a late Outcome that is \
-                 not as late as it can be, which weigh two faults"
+                "  not tried: more Commands of a second copy before its power goes out, or more \
+                 clock moves of a late answer that is not as late as it can be, which weigh two \
+                 faults"
             )?;
         }
         if self.hurried {
             writeln!(
                 f,
-                "  not tried in full: a late Outcome that came through early, because the \
-                 application did too many steps while it waited"
+                "  not tried in full: an answer that arrived before it was as late as planned, \
+                 because the application worked on for more than a tenth of `max_steps`"
             )?;
         }
         if let Some(most) = self.stopped_at {
             writeln!(
                 f,
-                "  not tried: an Outcome late by more than {}, although the application had more \
-                 to do, except as late as it can be and as the only fault. `clock_moves = ..` \
-                 sets how many",
+                "  not tried: an answer late by more than {}, although the application had more \
+                 to do, except as late as it can be and as the only fault",
                 count(most, "clock move")
             )?;
         }
@@ -361,8 +361,7 @@ pub enum FailureKind {
     /// A run didn't repeat the part it shares with an earlier one: it went
     /// another way, or failed, before its new fault.
     NotRepeatable,
-    /// The runs go over [`Settings::max_runs`], or those that others repeat
-    /// take more than 2 GiB of memory.
+    /// The runs go over [`Settings::max_runs`].
     OverLimit,
     /// The application's plugins don't fit together.
     Preflight,
@@ -390,8 +389,10 @@ struct Inner {
     text: String,
     estimate: Option<u64>,
     plan: Option<Plan>,
-    /// Each fault that hit in words, and what would rule it out.
-    faults: Vec<(String, String)>,
+    /// When it fails, in words.
+    when: String,
+    /// How to reproduce it. Empty if no fault hit.
+    steps: Vec<Step>,
     world: Option<String>,
 }
 
@@ -404,16 +405,29 @@ impl Failure {
             text,
             estimate: None,
             plan: None,
-            faults: Vec::new(),
+            when: String::new(),
+            steps: Vec::new(),
             world: None,
         }))
     }
     pub(crate) fn set_estimate(&mut self, runs: u64) {
         self.0.estimate = Some(runs);
     }
-    pub(crate) fn set_run(&mut self, plan: Plan, hits: Vec<Hit>, world: Option<String>) {
+    pub(crate) fn set_run(
+        &mut self,
+        plan: Plan,
+        hits: &[Hit],
+        mut story: Story,
+        world: Option<String>,
+    ) {
+        if self.0.kind != FailureKind::NotRepeatable {
+            story.breaks_off();
+        }
+        if !hits.is_empty() {
+            self.0.steps = story.steps;
+        }
+        self.0.when = conditions(hits);
         self.0.plan = Some(plan);
-        self.0.faults = hits.iter().map(|hit| (words(hit), rule_out(hit))).collect();
         self.0.world = world;
     }
 
@@ -440,94 +454,42 @@ impl Failure {
     }
 }
 
-/// What an instance had handled when it was stopped: the last Message, given
-/// as its `Debug` text, and the Commands it led to, or else the last one before
-/// it. `carried` holds each Command of the instance after its plugin, the first
-/// `earlier` of them from before that Message.
-pub(crate) fn before_stop(message: &str, carried: &[(Rc<str>, Rc<str>)], earlier: usize) -> String {
-    let told = |(by, command): &(Rc<str>, Rc<str>)| format!("{by} had carried out `{command}`");
-    let led_to: Vec<String> = carried.iter().skip(earlier).map(told).collect();
-    match (led_to.split_last(), carried.last()) {
-        (Some((last, [])), _) => format!("`{message}` and {last}"),
-        (Some((last, others)), _) => format!("`{message}`, {} and {last}", others.join(", ")),
-        (None, Some(last)) => format!("`{message}`, with no Command since {}", told(last)),
-        (None, None) => format!("`{message}` and before any Command was carried out"),
+const POWER: &str = "the power goes out";
+const LATE: &str = "an answer arrives late";
+const STOPPED: &str = "the application is stopped";
+const SECOND: &str = "a second copy of the application is at work";
+
+/// What a fault that hit makes true, in words.
+fn condition(hit: &Hit) -> String {
+    match hit.fault {
+        Fault::PowerLoss { .. } if hit.answered => format!("{POWER} before an answer arrives"),
+        Fault::PowerLoss { .. } => POWER.to_owned(),
+        Fault::LateOutcome { .. } if hit.arrival == Arrival::NotYet => {
+            "an answer doesn't arrive before the application ends".to_owned()
+        }
+        Fault::LateOutcome { .. } => LATE.to_owned(),
+        Fault::Stop if hit.copy > 1 => "a second copy of the application is stopped".to_owned(),
+        Fault::Stop if hit.restarted => format!("{STOPPED} and started again"),
+        Fault::Stop => STOPPED.to_owned(),
+        Fault::SecondInstance { .. } => SECOND.to_owned(),
     }
 }
 
-fn words(hit: &Hit) -> String {
-    let Hit {
-        at, instance, by, ..
-    } = hit;
-    let at = at.0;
-    let what = &hit.what;
-    match hit.fault {
-        Fault::PowerLoss { off } => {
-            let back = back(off);
-            format!(
-                "At {at} ms the power of instance {instance} went, after {by} had carried out \
-                 `{what}` and before its Outcome arrived. The power came back {back}, and a fresh instance started."
-            )
-        }
-        Fault::LateOutcome { .. } => {
-            let how = match hit.arrival {
-                Arrival::NotYet => {
-                    "was late, and it had not arrived when that instance ended".to_owned()
-                }
-                Arrival::Counted(moves) => {
-                    format!("arrived late: after {}", count(moves, "more clock move"))
-                }
-                Arrival::Alone(VirtualDuration(0)) => {
-                    "arrived late: once nothing else was left to do".to_owned()
-                }
-                Arrival::Alone(moved) => format!(
-                    "arrived late: {} after nothing else was left to do",
-                    length(moved)
-                ),
-                Arrival::Hurried(late) => format!(
-                    "arrived late: after {}, in which the instance had taken many steps",
-                    length(late)
-                ),
-            };
-            format!(
-                "At {at} ms an Outcome of `{what}` was due for {by} of instance {instance}, but \
-                 it {how}."
-            )
-        }
-        Fault::Stop => format!(
-            "At {at} ms the operator stopped instance {instance}, after it had handled {what}. A \
-             fresh instance started once it had ended."
-        ),
-        Fault::SecondInstance { commands } => {
-            let until = match commands {
-                None => "to its end".to_owned(),
-                Some(n) => format!("until its power went after {}", count(n, "Command")),
-            };
-            format!(
-                "At {at} ms, before {by} of instance {instance} carried out `{what}`, a second \
-                 instance worked on the same world {until}."
-            )
+/// All conditions in the order of their first fault, and how often each held.
+fn conditions(hits: &[Hit]) -> String {
+    let mut all: Vec<(String, u64)> = Vec::new();
+    for hit in hits {
+        let new = condition(hit);
+        match all.iter_mut().find(|(known, _)| *known == new) {
+            Some((_, times)) => *times = times.saturating_add(1),
+            None => all.push((new, 1)),
         }
     }
-}
-
-fn rule_out(hit: &Hit) -> String {
-    match hit.fault {
-        Fault::PowerLoss {
-            off: VirtualDuration(0),
-        } => "`assume(PowerStaysOn)`".to_owned(),
-        Fault::PowerLoss { .. } => {
-            "`assume(BackWithin(..))` with the longest time the power is off, or \
-             `assume(PowerStaysOn)`"
-                .to_owned()
-        }
-        Fault::LateOutcome { .. } => "`assume(OutcomesOnTime)`".to_owned(),
-        Fault::Stop => "`assume(NeverStopped)`".to_owned(),
-        Fault::SecondInstance { commands: None } => "`assume(OneInstance)`".to_owned(),
-        Fault::SecondInstance { .. } => {
-            "`assume(OneInstance)`, or `assume(PowerStaysOn)`".to_owned()
-        }
-    }
+    let told = all.into_iter().map(|(condition, times)| match times {
+        1 => condition,
+        n => format!("{condition} ({})", count(n, "time")),
+    });
+    told.collect::<Vec<_>>().join(", and ")
 }
 
 /// `text` with every line indented.
@@ -551,7 +513,8 @@ impl fmt::Display for Failure {
             kind,
             text,
             plan,
-            faults,
+            when,
+            steps,
             world,
             ..
         } = &*self.0;
@@ -559,29 +522,45 @@ impl fmt::Display for Failure {
             writeln!(f, "{test} could not be explored:\n")?;
             return write!(f, "{}", indented(text).trim_end_matches('\n'));
         };
+        let repeatable = *kind != FailureKind::NotRepeatable;
         if plan.faults.is_empty() {
             writeln!(f, "{test} failed without a fault:\n")?;
-        } else if *kind == FailureKind::NotRepeatable {
+        } else if repeatable {
+            writeln!(f, "{test} fails when {when}.\n")?;
+        } else {
             writeln!(
                 f,
                 "{test} passed without a fault, but it isn't repeatable:\n"
             )?;
-        } else {
-            let n = u64::try_from(faults.len()).unwrap_or(u64::MAX);
-            writeln!(
-                f,
-                "{test} passes without a fault, and fails with {}:\n",
-                count(n, "fault")
-            )?;
         }
         writeln!(f, "{}", indented(text))?;
-        if !faults.is_empty() {
-            writeln!(f, "What went wrong around it:")?;
-            for (i, (words, rule_out)) in faults.iter().enumerate() {
-                writeln!(f, "  {}. {words}", i.saturating_add(1))?;
-                writeln!(f, "     If this can't happen, say so: {rule_out}.")?;
+        if !steps.is_empty() {
+            let title = if repeatable {
+                "To reproduce"
+            } else {
+                "The run up to there"
+            };
+            writeln!(f, "{title}:")?;
+            for (i, step) in (1_u64..).zip(steps) {
+                writeln!(f, "  {i}. {}.", step.text)?;
             }
             writeln!(f)?;
+        }
+        if repeatable {
+            let faults = (1_u64..).zip(steps);
+            let faults: Vec<_> = faults
+                .filter_map(|(i, step)| Some((i, step.rule_out?)))
+                .collect();
+            for (i, rule_out) in &faults {
+                if faults.len() == 1 {
+                    writeln!(f, "If this can't happen, use {rule_out}.")?;
+                } else {
+                    writeln!(f, "If step {i} can't happen, use {rule_out}.")?;
+                }
+            }
+            if !faults.is_empty() {
+                writeln!(f)?;
+            }
         }
         if let Some(world) = world {
             writeln!(f, "The world at the end:\n{}", indented(world))?;
@@ -590,10 +569,10 @@ impl fmt::Display for Failure {
             f,
             "Found on run {runs}, under order {} (the seed of Ganzir's own choices). {}",
             plan.order,
-            if *kind == FailureKind::NotRepeatable {
-                "The details can differ when the test runs again."
-            } else {
+            if repeatable {
                 "A repeatable test gives the same report when it runs again."
+            } else {
+                "The details can differ when the test runs again."
             }
         )
     }
@@ -602,30 +581,6 @@ impl fmt::Display for Failure {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_stop_is_told_by_the_commands_before_it() {
-        let carried: Vec<(Rc<str>, Rc<str>)> = [("`#0 a`", "One"), ("`#1 b`", "Two")]
-            .map(|(by, command)| (by.into(), command.into()))
-            .into();
-        let words = |carried, earlier| before_stop("Said(Owed(1))", carried, earlier);
-        assert_eq!(
-            words(&[], 0),
-            "`Said(Owed(1))` and before any Command was carried out"
-        );
-        assert_eq!(
-            words(&carried, 0),
-            "`Said(Owed(1))`, `#0 a` had carried out `One` and `#1 b` had carried out `Two`"
-        );
-        assert_eq!(
-            words(&carried, 1),
-            "`Said(Owed(1))` and `#1 b` had carried out `Two`"
-        );
-        assert_eq!(
-            words(&carried, 2),
-            "`Said(Owed(1))`, with no Command since `#1 b` had carried out `Two`"
-        );
-    }
 
     #[test]
     fn only_ten_years_are_told_in_years() {

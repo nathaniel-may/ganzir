@@ -57,9 +57,7 @@ fn a_program_that_gives_up_after_a_day_passes_when_the_power_is_back_within_one(
     // That says nothing about an Outcome, which can still be ten years late.
     let failure = check(rules, 1, &settings).expect_err("so is an Outcome");
     assert!(
-        failure
-            .to_string()
-            .contains("say so: `assume(OutcomesOnTime)`"),
+        failure.to_string().contains("use `assume(OutcomesOnTime)`"),
         "{failure}"
     );
     check(rules, 1, &settings.outcomes_on_time()).unwrap_or_else(|f| panic!("{f}"));

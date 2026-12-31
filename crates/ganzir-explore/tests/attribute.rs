@@ -71,7 +71,6 @@ fn it_counts_once_when_nothing_goes_wrong(trial: Trial) {
     starting_deadline = VirtualDuration(50),
     stopping_deadline = None,
     max_steps = 1_000,
-    clock_moves = 3,
 )]
 fn every_setting_is_accepted(trial: Trial<'_>) {
     assert!(trial.run(0, application) >= 1);
@@ -83,9 +82,7 @@ fn a_sample_is_accepted(trial: ganzir_explore::Trial) {
 }
 
 #[ganzir_explore::test]
-#[should_panic(
-    expected = "it_fails_with_the_report passes without a fault, and fails with 1 fault:"
-)]
+#[should_panic(expected = "it_fails_with_the_report fails when the application is stopped")]
 fn it_fails_with_the_report(trial: Trial) {
     assert_eq!(trial.run(0, application), 1);
 }
