@@ -9,6 +9,8 @@ use alloc::vec::Vec;
 use core::panic::AssertUnwindSafe;
 use std::panic::catch_unwind;
 
+use ganzir_ecosystem_sim::VirtualTime;
+
 use crate::fault::{Fault, Plan, PlannedFault};
 use crate::report::{Coverage, Failure, FailureKind, Sampled, count};
 use crate::run::{
@@ -315,9 +317,14 @@ impl<B: Fn(Trial<'_>)> Exploration<'_, B> {
             match &point.what {
                 What::Carried { restart } if !settings.power_stays_on => {
                     for off in settings.times_off() {
-                        let mut restart = restart.clone();
-                        restart.at.0 = restart.at.0.saturating_add(off.0);
-                        push(new(Fault::PowerLoss { off }), Last::New, Some(restart), 1);
+                        // Without one the run goes past the last virtual time,
+                        // and is cut there.
+                        let at = restart.at.0.checked_add(off.0).map(VirtualTime);
+                        let restart = at.map(|at| Restart {
+                            at,
+                            ..restart.clone()
+                        });
+                        push(new(Fault::PowerLoss { off }), Last::New, restart, 1);
                     }
                 }
                 What::SecondCarried { fault, commands } if !settings.power_stays_on => {
@@ -487,6 +494,11 @@ impl<B: Fn(Trial<'_>)> Exploration<'_, B> {
             (Some(Halt::Known), _) => {
                 self.coverage.cut = self.coverage.cut.saturating_add(1);
                 self.coverage.tried(&session);
+                return Ok(session);
+            }
+            (Some(Halt::NoTimeLeft), _) => {
+                self.seen.undo(core::mem::take(&mut session.inserted));
+                self.coverage.no_time_left = self.coverage.no_time_left.saturating_add(1);
                 return Ok(session);
             }
             (Some(Halt::Failed(cause)), _) => cause_text(cause),

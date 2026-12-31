@@ -274,6 +274,25 @@ fn a_late_outcome_comes_through_although_the_application_is_busy() {
         let (_, result) = ends(&settings, application);
         result.unwrap_or_else(|f| panic!("{first} ms, {faults} faults: {f}"));
     }
+
+    let failure = explore("busy", &only_late().max_steps(200), |trial| {
+        let end = trial.run(vec![], |w: Shared<Notes>| {
+            let ticks = Ticks {
+                first: 0,
+                stopping: false,
+            };
+            App::<Sim, Msg>::builder()
+                .add_plugin((write_and_stop(), Notebook(w.clone())))
+                .add_plugin((ticks, Notebook(w)))
+        });
+        assert!(end.len() < 20, "too many ticks");
+    })
+    .expect_err("it ticks while the Outcome waits")
+    .to_string();
+    assert!(
+        failure.contains("late: after the instance had taken many steps while it waited."),
+        "{failure}"
+    );
 }
 
 #[test]
@@ -1135,6 +1154,209 @@ fn orders_and_a_start_time_reach_each_run() {
     let (ends, result) = ends(&settings, |w| one(write_and_stop(), w));
     assert_eq!(result.unwrap_or_else(|f| panic!("{f}")).runs(), 3);
     assert_eq!(ends, [vec![(1, 40)]].into());
+}
+
+#[test]
+fn a_run_past_the_end_of_virtual_time_is_not_claimed() {
+    let explored = |settings: Settings, start| {
+        let settings = settings.thorough().start(VirtualTime(start));
+        let (ends, result) = ends(&settings, |w| one(write_and_stop(), w));
+        (ends, result.unwrap_or_else(|f| panic!("{f}")).to_string())
+    };
+    let no_deadlines = only_power().starting_deadline(None).stopping_deadline(None);
+
+    // Ten years don't fit.
+    let start = u64::MAX - 1;
+    let (worlds, text) = explored(no_deadlines.clone(), start);
+    let twice = vec![(1, start), (1, start)];
+    assert_eq!(worlds, [vec![(1, start)], twice].into());
+    assert!(text.contains("power back at once\n"), "{text}");
+    assert!(text.contains("not tried in full: 1 run given up"), "{text}");
+
+    // They just fit, but a deadline after them doesn't.
+    let start = u64::MAX - TEN_YEARS.0;
+    let (worlds, text) = explored(no_deadlines, start);
+    let last = vec![(1, start), (1, u64::MAX)];
+    assert!(worlds.contains(&last), "{worlds:?}");
+    assert!(!text.contains("not tried"), "{text}");
+    for settings in [
+        only_power(),
+        only_power().starting_deadline(None).max_steps(2_000),
+        only_power().stopping_deadline(None).max_steps(2_000),
+    ] {
+        let (worlds, text) = explored(settings, start);
+        assert!(!worlds.contains(&last), "{worlds:?}");
+        assert!(text.contains("power back at once\n"), "{text}");
+        assert!(text.contains("not tried in full: 1 run given up"), "{text}");
+    }
+
+    // The late Outcome leaves the first instance at its deadline.
+    let settings = only_late().thorough().start(VirtualTime(u64::MAX - 10_000));
+    let (_, result) = ends(&settings, |w| {
+        let holding = Script {
+            hold: true,
+            ..write_and_stop()
+        };
+        let other = Script {
+            hold: true,
+            ..idle()
+        };
+        two(holding, other, w)
+    });
+    let text = result.unwrap_or_else(|f| panic!("{f}")).to_string();
+    assert!(
+        text.contains("not tried in full: 2 runs given up"),
+        "{text}"
+    );
+    assert!(!text.contains("not arrived"), "{text}");
+}
+
+#[test]
+fn a_second_instance_whose_deadline_is_cut_short_is_not_claimed() {
+    /// The first instance writes 0 and stops. The second one waits 10 seconds
+    /// before it stops, and then cleans up.
+    struct Cleans {
+        second: bool,
+        held: Option<HoldKey>,
+    }
+    impl LogicDefinition for Cleans {
+        type Command = Write;
+        type Outcome = Wrote;
+        fn name() -> Cow<'static, str> {
+            "cleans".into()
+        }
+    }
+    impl Logic<Msg> for Cleans {
+        fn wire(w: &mut Wiring<Self, Msg>) {
+            w.on(|this: &mut Self, _: &Started, out: &mut Out<Msg, Self>| {
+                out.command(if this.second {
+                    write(1, 10_000)
+                } else {
+                    write(0, 0)
+                });
+            })
+            .on(
+                |this: &mut Self, _: &ShutdownRequested, out: &mut Out<Msg, Self>| {
+                    if this.second {
+                        this.held = out.hold("clean up");
+                        out.command(write(2, 0));
+                    }
+                },
+            )
+            .on(|this: &mut Self, wrote: &Wrote, out: &mut Out<Msg, Self>| {
+                if wrote.0 < 2 {
+                    out.send(ShutdownRequested);
+                } else if let Some(key) = this.held.take() {
+                    out.release(key);
+                }
+            });
+        }
+    }
+    let explored = |start| {
+        let settings = only_second().power_stays_on().start(VirtualTime(start));
+        let covered = explore("cleans", &settings, |trial| {
+            let instances = AtomicU32::new(0);
+            let end = trial.run(vec![], |w| {
+                let second = instances.fetch_add(1, Ordering::Relaxed) > 0;
+                App::<Sim, Msg>::builder().add_plugin((Cleans { second, held: None }, Notebook(w)))
+            });
+            let wrote = |number| end.iter().any(|(n, _)| *n == number);
+            assert_eq!(wrote(1), wrote(2), "it did not clean up");
+        });
+        covered.unwrap_or_else(|f| panic!("{f}")).to_string()
+    };
+    let text = explored(u64::MAX - 10_001);
+    assert!(
+        text.contains("second instance: 1 time, to its end"),
+        "{text}"
+    );
+    let text = explored(u64::MAX - 10_000);
+    assert!(!text.contains("to its end"), "{text}");
+    assert!(text.contains(": 1 run passed"), "{text}");
+    assert!(text.contains("not tried in full: 1 run given up"), "{text}");
+}
+
+#[test]
+fn a_restart_of_a_run_that_was_given_up_is_not_skipped() {
+    /// Keeps only what is written as 1.
+    struct Ones(Shared<Vec<u32>>);
+    impl Adapter for Ones {
+        type Ecosystem = Sim;
+        type Command = Write;
+        type Outcome = Wrote;
+        fn execute(&mut self, Write { number, takes }: Write, cx: &mut SimCx<Wrote>) {
+            let now = cx.now().0;
+            self.0
+                .change(cx, |ones| ones.extend((number == 1).then_some(1)));
+            cx.schedule_at(VirtualTime(now.saturating_add(takes)), Wrote(number));
+        }
+    }
+    /// Takes 5 seconds to start, writes 1, and takes 9 seconds to stop.
+    struct Slow {
+        held: Option<HoldKey>,
+    }
+    impl LogicDefinition for Slow {
+        type Command = Write;
+        type Outcome = Wrote;
+        fn name() -> Cow<'static, str> {
+            "slow".into()
+        }
+    }
+    impl Logic<Msg> for Slow {
+        fn wire(w: &mut Wiring<Self, Msg>) {
+            w.on(|this: &mut Self, _: &Starting, out: &mut Out<Msg, Self>| {
+                this.held = out.hold("open");
+                out.command(write(0, 5_000));
+            })
+            .on(|_: &mut Self, _: &Started, out: &mut Out<Msg, Self>| out.command(write(1, 0)))
+            .on(
+                |this: &mut Self, _: &ShutdownRequested, out: &mut Out<Msg, Self>| {
+                    this.held = out.hold("close");
+                    out.command(write(2, 9_000));
+                },
+            )
+            .on(|this: &mut Self, wrote: &Wrote, out: &mut Out<Msg, Self>| {
+                if wrote.0 == 1 {
+                    out.send(ShutdownRequested);
+                } else if let Some(key) = this.held.take() {
+                    out.release(key);
+                }
+            });
+        }
+    }
+    let slow = |w| App::<Sim, Msg>::builder().add_plugin((Slow { held: None }, Ones(w)));
+    let settings = Settings::default()
+        .one_instance()
+        .outcomes_on_time()
+        .start(VirtualTime(u64::MAX - 17_000));
+
+    // The fresh instance after a stop has no time left. The one after a power
+    // loss has, and starts on the same world.
+    let writes_twice = |settings: &Settings| {
+        let failure = explore("slow", settings, |trial| {
+            assert!(trial.run(vec![], slow).len() < 2, "written twice");
+        });
+        let failure = failure.expect_err("the power can go after it wrote");
+        assert_eq!(failure.kind(), FailureKind::Body, "{failure}");
+    };
+    writes_twice(&settings.clone().time_does_not_matter());
+    writes_twice(&settings.clone().time_does_not_matter().thorough());
+
+    // Skipping changes nothing in what is told of the stops.
+    let stops = |settings: Settings| {
+        let covered = explore("slow", &settings.power_stays_on(), |trial| {
+            trial.run(vec![], slow);
+        });
+        let text = covered.unwrap_or_else(|f| panic!("{f}")).to_string();
+        let lines = text.lines().filter(|line| !line.contains("skipped"));
+        lines.map(str::to_owned).collect::<Vec<_>>()
+    };
+    let skipping = stops(settings.clone());
+    assert!(
+        skipping.iter().any(|line| line.contains("2 runs given up")),
+        "{skipping:#?}"
+    );
+    assert_eq!(skipping, stops(settings.thorough()));
 }
 
 #[test]

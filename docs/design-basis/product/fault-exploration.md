@@ -78,7 +78,7 @@ There are four Faults.
 - The operator stops the instance.
 - A second instance works on the same World, to its end or until its power goes. The first one stands still meanwhile, so a program that polls for a lock with no end fails at the step limit. It goes on at the virtual time at which the second one ended.
 
-The clock never goes back. After a power loss, a stop, or a phase deadline that follows a Fault, a fresh instance with its own instance id starts on the same World, until an instance ends by itself.
+The clock never goes back. After a power loss, a stop, or a phase deadline that follows a Fault, a fresh instance with its own instance id starts on the same World, until an instance ends by itself. If virtual time ends before that instance could start, or no later than a phase deadline that an instance misses, the run is given up. It doesn't count as tried, and the coverage says so.
 
 A test fails when its body or an instance panics, when an instance reaches the step limit or ends with an error that the application reports, when it stalls after a Fault although it exits without one, and when a run doesn't repeat what an earlier run did before its new Fault. The last one means that the application or a simulated adapter isn't repeatable, and the report shows the first difference. The plugins and the Messages they handle, deliveries, the Commands that logic gave, the Outcomes that each one reported, virtual times and Worlds are compared, Messages and Commands by their `Debug` text. Each is compared before a Fault can happen at that place, so a Fault isn't blamed for what had already differed. A failure without a Fault is reported as an ordinary failing test.
 

@@ -52,8 +52,9 @@ impl Trial<'_> {
     ///
     /// The run ends when an instance ends by itself: it exits cleanly, or
     /// nothing is left to do, as in a service that waits for a signal. A run
-    /// that fails, or whose rest is known already, doesn't return. It unwinds
-    /// through the body, so the body never sees a world from halfway.
+    /// that fails, whose rest is known already, or for which virtual time ends
+    /// too soon doesn't return. It unwinds through the body, so the body never
+    /// sees a world from halfway.
     ///
     /// # Examples
     ///
@@ -102,7 +103,10 @@ impl Trial<'_> {
     /// # Panics
     ///
     /// Unwinds when the run fails, or when its rest is known from an earlier
-    /// run. Let the unwind pass. A body that catches it breaks the
+    /// run. Also unwinds when the run is given up because virtual time ends too
+    /// soon: see [`Settings::start`](crate::Settings::start). The test can pass then,
+    /// although the asserts after `run` were not reached in that run. Let the
+    /// unwind pass. A body that catches it breaks the
     /// exploration: it goes on without a world, and what it finds from there
     /// on is ignored. The test still fails if the run did.
     ///
@@ -173,6 +177,9 @@ pub(crate) fn message(payload: Box<dyn Any + Send>) -> String {
 pub(crate) enum Halt {
     /// The rest is known: an earlier run restarted in the same state.
     Known,
+    /// Virtual time ended before a fresh instance could start, or before a phase
+    /// had its full time.
+    NoTimeLeft,
     Failed(Cause),
 }
 
@@ -419,10 +426,19 @@ impl Restart {
 #[derive(Debug, Default)]
 pub(crate) struct Seen(BTreeMap<(u64, Restart), u32>);
 
+/// What one [`Seen::insert`] changed: the key, and what it held before.
+#[derive(Debug)]
+pub(crate) struct Inserted((u64, Restart), Option<u32>);
+
+/// From here on, restarts are told apart by their time also if it does not
+/// matter to the application, because the time left until the last virtual time
+/// does. It is half of all, so no fault comes near it from an ordinary start.
+const LATE: VirtualTime = VirtualTime(u64::MAX / 2);
+
 impl Seen {
     fn key(settings: &Settings, order: u64, restart: &Restart) -> (u64, Restart) {
         let mut restart = restart.clone();
-        if settings.time_does_not_matter {
+        if settings.time_does_not_matter && restart.at < LATE {
             restart.at = VirtualTime(0);
         }
         (order, restart)
@@ -441,9 +457,29 @@ impl Seen {
                 .get(&Self::key(settings, order, restart))
                 .is_some_and(|known| *known >= left)
     }
-    pub(crate) fn insert(&mut self, settings: &Settings, order: u64, restart: &Restart, left: u32) {
-        if !settings.thorough {
-            self.0.insert(Self::key(settings, order, restart), left);
+    /// Notes `restart` as explored. Returns what [`Seen::undo`] needs, if that
+    /// changed anything.
+    pub(crate) fn insert(
+        &mut self,
+        settings: &Settings,
+        order: u64,
+        restart: &Restart,
+        left: u32,
+    ) -> Option<Inserted> {
+        (!settings.thorough).then(|| {
+            let key = Self::key(settings, order, restart);
+            let before = self.0.insert(key.clone(), left);
+            Inserted(key, before)
+        })
+    }
+    /// Takes back what a run inserted, because it was given up and so explored
+    /// none of it to the end.
+    pub(crate) fn undo(&mut self, inserted: Vec<Inserted>) {
+        for Inserted(key, before) in inserted.into_iter().rev() {
+            match before {
+                Some(left) => self.0.insert(key, left),
+                None => self.0.remove(&key),
+            };
         }
     }
 }
@@ -490,9 +526,10 @@ pub(crate) enum Arrival {
     NotYet,
     /// After all the clock moves it had to wait for.
     Counted,
-    /// Before that, because nothing else was left to do or to keep the wait
-    /// from going on without end.
+    /// Before that, because nothing else was left to do.
     Anyway,
+    /// Before that, to keep the wait from going on without end.
+    Early,
 }
 
 /// One run while it goes on, and what it left behind.
@@ -509,6 +546,8 @@ pub(crate) struct Session {
     pub(crate) base: Option<Base>,
     pub(crate) last: Last,
     pub(crate) seen: Seen,
+    /// What this run added to [`Session::seen`].
+    pub(crate) inserted: Vec<Inserted>,
 
     pub(crate) called: bool,
     pub(crate) halt: Option<Halt>,
@@ -599,7 +638,12 @@ impl Session {
             at = end.now;
             let mut streak = 0;
             match end.how {
-                How::PowerLost(off) => at = VirtualTime(at.0.saturating_add(off.0)),
+                How::PowerLost(off) => {
+                    let Some(back) = at.0.checked_add(off.0) else {
+                        return Err(self.cut(Halt::NoTimeLeft));
+                    };
+                    at = VirtualTime(back);
+                }
                 How::Clean if end.stopped => {}
                 How::Clean => break,
                 How::Stalled => {
@@ -626,8 +670,10 @@ impl Session {
                 {
                     return Err(self.cut(Halt::Known));
                 }
-                self.seen
+                let inserted = self
+                    .seen
                     .insert(&self.settings, self.order, &restart, self.left);
+                self.inserted.extend(inserted);
             }
         }
         if !self.settled || self.events.len() < self.known.len() {
@@ -900,7 +946,10 @@ impl Session {
                 self.hurried = true;
                 let more = self.let_go(&mut held, moves, step, true, &mut let_go)?;
                 arrived.extend(more.outcomes);
-                through.extend(more.through);
+                through.extend(more.through.into_iter().map(|(fault, arrival)| {
+                    let early = arrival == Arrival::Anyway;
+                    (fault, if early { Arrival::Early } else { arrival })
+                }));
             }
             // Before the step, because a handler can panic on one.
             self.arrive(&through);
@@ -1047,6 +1096,11 @@ impl Session {
                     exit @ (ExitReason::StartupDeadlineExceeded { .. }
                     | ExitReason::ShutdownDeadlineExceeded { .. }),
                 ) => {
+                    // The driver cuts a deadline short that is past the last
+                    // virtual time, so the instance may not be to blame.
+                    if self.next_fault > 0 && hub.now() == VirtualTime(u64::MAX) {
+                        return Err(self.cut(Halt::NoTimeLeft));
+                    }
                     // The driver takes in nothing once a deadline has passed.
                     for (_, arrival) in &mut through {
                         *arrival = Arrival::NotYet;

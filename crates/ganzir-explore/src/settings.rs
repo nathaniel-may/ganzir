@@ -177,7 +177,9 @@ impl Settings {
     /// Skips a restart that differs from an earlier one only in its time
     /// (`assume(TimeDoesNotMatter)`), and with it the long time off.
     ///
-    /// Off by default, because it hides bugs with leases and deadlines.
+    /// Off by default, because it hides bugs with leases and deadlines. In the
+    /// later half of virtual time it skips nothing more, because an instance can
+    /// run out of time there.
     #[must_use]
     pub fn time_does_not_matter(mut self) -> Self {
         self.time_does_not_matter = true;
@@ -185,6 +187,10 @@ impl Settings {
     }
 
     /// Starts the first instance at `start`.
+    ///
+    /// Leave time after it. A run with a fault is given up if virtual time ends
+    /// before a fresh instance could start, or no later than a phase deadline
+    /// that an instance misses. The [`Coverage`](crate::Coverage) says so.
     #[must_use]
     pub fn start(mut self, start: VirtualTime) -> Self {
         self.start = start;

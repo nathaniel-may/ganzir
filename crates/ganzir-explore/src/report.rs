@@ -33,6 +33,9 @@ pub struct Coverage {
     /// The count at which a late Outcome that could have waited on was given
     /// up, if one was.
     pub(crate) stopped_at: Option<u64>,
+    /// How many runs were given up because virtual time ended. Nothing in them
+    /// counts as tried.
+    pub(crate) no_time_left: u64,
     kinds: BTreeMap<Kind, u64>,
     clock_moves: u64,
     /// Whether a late Outcome came through before its count was reached.
@@ -67,6 +70,7 @@ impl Coverage {
             sampled: None,
             longer: false,
             stopped_at: None,
+            no_time_left: 0,
             kinds: BTreeMap::new(),
             clock_moves: 0,
             anyway: false,
@@ -90,7 +94,7 @@ impl Coverage {
                 (Fault::LateOutcome { clock_moves }, Arrival::Counted) => {
                     self.clock_moves = self.clock_moves.max(clock_moves);
                 }
-                (Fault::LateOutcome { .. }, Arrival::Anyway) => self.anyway = true,
+                (Fault::LateOutcome { .. }, Arrival::Anyway | Arrival::Early) => self.anyway = true,
                 (Fault::LateOutcome { .. }, Arrival::NotYet) => self.never_arrived = true,
                 _ => {}
             }
@@ -174,7 +178,8 @@ impl fmt::Display for Coverage {
         let s = &self.settings;
         let faults = u64::from(s.faults);
         let orders = count(s.orders, "order");
-        write!(f, "{}: {} passed, ", self.test, count(self.runs, "run"))?;
+        let passed = self.runs.saturating_sub(self.no_time_left);
+        write!(f, "{}: {} passed, ", self.test, count(passed, "run"))?;
         match self.sampled {
             Some(Sampled {
                 runs,
@@ -220,6 +225,8 @@ impl fmt::Display for Coverage {
                     "the test asks for no faults"
                 } else if self.sampled.is_some() {
                     "the sample has none"
+                } else if self.no_time_left > 0 {
+                    "or not in full, see below"
                 } else if kind == Kind::Power && self.skipped > 0 {
                     "each was skipped, see below"
                 } else {
@@ -276,6 +283,14 @@ impl fmt::Display for Coverage {
             line(f, "second instance", Kind::Second, how)?;
         }
 
+        if self.no_time_left > 0 {
+            writeln!(
+                f,
+                "  not tried in full: {} given up, because virtual time ended too soon for \
+                 an instance. An earlier `start = ..` leaves more time",
+                count(self.no_time_left, "run")
+            )?;
+        }
         if self.longer {
             writeln!(
                 f,
@@ -445,6 +460,10 @@ fn words(hit: &Hit) -> String {
         Fault::LateOutcome { .. } if hit.arrival == Arrival::NotYet => format!(
             "At {at} ms an Outcome of `{what}` was due for {by} of instance {instance}, but it was \
              late, and it had not arrived when that instance ended."
+        ),
+        Fault::LateOutcome { .. } if hit.arrival == Arrival::Early => format!(
+            "At {at} ms an Outcome of `{what}` was due for {by} of instance {instance}, but it \
+             arrived late: after the instance had taken many steps while it waited."
         ),
         Fault::LateOutcome { clock_moves } => format!(
             "At {at} ms an Outcome of `{what}` was due for {by} of instance {instance}, but it \
