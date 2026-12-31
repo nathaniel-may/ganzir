@@ -108,14 +108,14 @@ impl Story {
     }
     /// Pauses `copy` at a place, given in words, and starts another one.
     /// Returns the new one's number.
-    pub(crate) fn start_copy(&mut self, copy: u64, place: &str, rule_out: &'static str) -> u64 {
+    pub(crate) fn start_copy(&mut self, copy: u64, place: &str) -> u64 {
         let it = self.it(copy);
         self.push(format!("Pause {it} {place}"), None, false);
         self.copies = self.copies.saturating_add(1);
         self.running = Some(self.copies);
         self.push(
             format!("Start a {} on the same World", self.name(self.copies)),
-            Some(rule_out),
+            Some("`assume(OneInstance)`"),
             true,
         );
         self.copies
@@ -133,15 +133,15 @@ impl Story {
             false,
         );
     }
-    /// The power of `copy` goes. For a second copy that is part of its fault.
-    pub(crate) fn cut_power(&mut self, copy: u64, place: &str, rule_out: Option<&'static str>) {
+    /// The power of `copy` goes, which `rule_out` rules out.
+    pub(crate) fn cut_power(&mut self, copy: u64, place: &str, rule_out: &'static str) {
         let of = if self.copies <= 1 {
             String::new()
         } else {
             format!(" of {}", self.it(copy))
         };
         self.running = None;
-        self.push(format!("Cut the power{of} {place}"), rule_out, false);
+        self.push(format!("Cut the power{of} {place}"), Some(rule_out), false);
     }
     pub(crate) fn hold_back(&mut self, copy: u64, answer: &str, to: &str, due: VirtualTime) {
         let copy = if self.copies <= 1 {
@@ -434,7 +434,7 @@ mod tests {
         let mut story = Story::default();
         story.start(START, None);
         story.stop(1, "here");
-        let second = story.start_copy(1, "there", "it");
+        let second = story.start_copy(1, "there");
         story.ends(second, "finish");
         story.go_on(1, START);
         story.start_again(None);

@@ -1081,7 +1081,7 @@ impl Session {
                             };
                             let rule_out = power_rule(off);
                             let place = past.now(hub.now(), self.started > 1);
-                            self.story.cut_power(copy, &place, Some(rule_out));
+                            self.story.cut_power(copy, &place, rule_out);
                             self.hits.push(Hit {
                                 answered: past.answered(),
                                 ..Hit::new(fault, copy)
@@ -1095,10 +1095,10 @@ impl Session {
                                     self.settle()?;
                                 }
                             }
-                            // Told as part of the second instance's fault.
+                            let off = VirtualDuration(0);
                             let place = past.now(hub.now(), self.started > 1);
-                            self.story.cut_power(copy, &place, None);
-                            break How::PowerLost(VirtualDuration(0));
+                            self.story.cut_power(copy, &place, power_rule(off));
+                            break How::PowerLost(off);
                         }
                     }
                     if !log.stopping {
@@ -1282,11 +1282,7 @@ impl Session {
         P: Plugins<Sim, M>,
     {
         let fault = self.next_fault.saturating_sub(1);
-        let rule_out = match commands {
-            None => "`assume(OneInstance)`",
-            Some(_) => "`assume(OneInstance)` or `assume(PowerStaysOn)`",
-        };
-        let copy = self.story.start_copy(first, place, rule_out);
+        let copy = self.story.start_copy(first, place);
         let role = Role::Second {
             fault,
             commands,

@@ -387,6 +387,26 @@ fn a_second_copy_that_is_stopped_is_not_started_again() {
 }
 
 #[test]
+fn each_step_of_a_second_copy_names_what_rules_it_out() {
+    let settings = Settings::default().outcomes_on_time().never_stopped();
+    let all = told(&settings, |w| one(w, adder(1, 5)));
+    let add = "`Add { takes: 5 }` from `adder`";
+    assert_told(
+        &all,
+        "a second copy of the application is at work",
+        &[
+            "Start the application",
+            &format!("Pause it right before {add} is carried out"),
+            "Start a second copy on the same World",
+            &format!("Cut the power of the second copy right after {add} is carried out"),
+            "Let the first copy go on, and let it finish",
+        ],
+        "If step 3 can't happen, use `assume(OneInstance)`.\n\
+         If step 4 can't happen, use `assume(PowerStaysOn)`.",
+    );
+}
+
+#[test]
 fn a_missed_deadline_is_told_with_its_restart() {
     let holds = |w| {
         let holds = Adder {
