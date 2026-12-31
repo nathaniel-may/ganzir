@@ -19,7 +19,7 @@
 //! ```
 //! use ganzir::{Adapter, App, AppBuilder, Plugins};
 //! use ganzir_ecosystem_sim::{Sim, SimCx};
-//! use ganzir_explore::{Explorer, Shared};
+//! use ganzir_explore::{Shared, Trial};
 //!
 //! #[derive(Debug, Hash)]
 //! struct World {
@@ -50,13 +50,13 @@
 //! }
 //!
 //! #[ganzir_explore::test]
-//! fn the_candidate_is_released_once(sim: Explorer) {
-//!     let end = sim.run(World { released: vec![] }, application);
+//! fn the_candidate_is_released_once(trial: Trial) {
+//!     let end = trial.run(World { released: vec![] }, application);
 //!     assert_eq!(end.released, ["b2c4e6f"]);
 //! }
 //! # // A doctest doesn't run `#[test]` functions, so do what the attribute does.
-//! # ganzir_explore::explore("the_candidate_is_released_once", &ganzir_explore::Settings::default(), |sim| {
-//! #     let end = sim.run(World { released: vec![] }, application);
+//! # ganzir_explore::explore("the_candidate_is_released_once", &ganzir_explore::Settings::default(), |trial| {
+//! #     let end = trial.run(World { released: vec![] }, application);
 //! #     assert_eq!(end.released, ["b2c4e6f"]);
 //! # })?;
 //! # use std::borrow::Cow;
@@ -184,13 +184,13 @@ pub use explore::explore;
 pub use fault::{Fault, Plan, PlannedFault, TEN_YEARS};
 pub use ganzir_explore_macros::test;
 pub use report::{Coverage, Failure, FailureKind};
-pub use run::Explorer;
+pub use run::Trial;
 pub use settings::Settings;
 pub use world::Shared;
 
 /// What the expansion of [`test`](macro@crate::test) calls. It reaches these through
 /// the type the test wrote, so it needs no name for this crate.
-impl Explorer<'_> {
+impl Trial<'_> {
     #[doc(hidden)]
     #[must_use]
     pub fn settings() -> Settings {
@@ -204,7 +204,7 @@ impl Explorer<'_> {
         clippy::print_stdout,
         reason = "it is the test: it fails by a panic, and says on stdout what it covered"
     )]
-    pub fn check(test: &str, settings: Settings, body: impl Fn(Explorer<'_>)) {
+    pub fn check(test: &str, settings: Settings, body: impl Fn(Trial<'_>)) {
         match explore(test, &settings, body) {
             Ok(coverage) => std::println!("{coverage}"),
             Err(failure) => panic!("{failure}"),

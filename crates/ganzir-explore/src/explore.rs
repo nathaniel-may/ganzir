@@ -12,7 +12,7 @@ use std::panic::catch_unwind;
 use crate::fault::{Fault, Plan, PlannedFault};
 use crate::report::{Coverage, Failure, FailureKind, Sampled, count};
 use crate::run::{
-    Base, Cause, Event, Explorer, Halt, Last, Point, Restart, Seen, Session, What, message,
+    Base, Cause, Event, Halt, Last, Point, Restart, Seen, Session, Trial, What, message,
 };
 use crate::settings::{OverLimit, Settings};
 
@@ -47,8 +47,8 @@ use crate::settings::{OverLimit, Settings};
 ///     App::builder().add_plugin(ganzir_signal::plugin(SimSignal::at(VirtualTime(10))))
 /// }
 ///
-/// let coverage = explore("stops_on_a_signal", &Settings::default(), |sim| {
-///     sim.run((), application);
+/// let coverage = explore("stops_on_a_signal", &Settings::default(), |trial| {
+///     trial.run((), application);
 /// })?;
 /// assert!(coverage.runs() > 1);
 /// # Ok::<(), ganzir_explore::Failure>(())
@@ -57,7 +57,7 @@ use crate::settings::{OverLimit, Settings};
 pub fn explore(
     test: &str,
     settings: &Settings,
-    body: impl Fn(Explorer<'_>),
+    body: impl Fn(Trial<'_>),
 ) -> Result<Coverage, Failure> {
     let mut exploration = Exploration {
         settings,
@@ -109,7 +109,7 @@ struct Exploration<'a, B> {
     logs: Vec<Vec<Rc<Event>>>,
 }
 
-impl<B: Fn(Explorer<'_>)> Exploration<'_, B> {
+impl<B: Fn(Trial<'_>)> Exploration<'_, B> {
     fn all(&mut self) -> Result<(), Failure> {
         let settings = self.settings;
         if settings.orders == 0 || settings.max_steps == 0 {
@@ -460,7 +460,7 @@ impl<B: Fn(Explorer<'_>)> Exploration<'_, B> {
         };
         self.coverage.runs = self.coverage.runs.saturating_add(1);
         let body = catch_unwind(AssertUnwindSafe(|| {
-            (self.body)(Explorer {
+            (self.body)(Trial {
                 session: &mut session,
             });
         }));
@@ -479,7 +479,7 @@ impl<B: Fn(Explorer<'_>)> Exploration<'_, B> {
             (None, Ok(())) if !session.called => (
                 FailureKind::NeverRan,
                 "The test never called `run`, so there was nothing to explore. Call \
-                 `sim.run(world, application)` in its body."
+                 `trial.run(world, application)` in its body."
                     .to_owned(),
             ),
             (None, Ok(())) => {

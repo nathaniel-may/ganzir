@@ -3,7 +3,7 @@
 
 use fk::{App, AppBuilder, Plugins};
 use fs::Sim;
-use fx::{Explorer, Shared};
+use fx::{Shared, Trial};
 
 fm::messages! {
     pub enum Msg {}
@@ -14,6 +14,6 @@ fn application(_: Shared<u8>) -> AppBuilder<Sim, Msg, impl Plugins<Sim, Msg>> {
 }
 
 #[fx::test(faults = 2)]
-fn the_attribute_works_under_another_name(sim: Explorer) {
-    assert_eq!(sim.run(7, application), 7);
+fn the_attribute_works_under_another_name(trial: Trial) {
+    assert_eq!(trial.run(7, application), 7);
 }

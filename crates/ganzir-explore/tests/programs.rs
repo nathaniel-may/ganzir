@@ -15,8 +15,8 @@ use ganzir_ecosystem_sim::VirtualDuration;
 use ganzir_explore::{Coverage, Failure, FailureKind, Settings, explore};
 
 fn check(rules: Rules, bills: u32, settings: &Settings) -> Result<Coverage, Failure> {
-    explore("pays_each_bill_once", settings, |sim| {
-        assert_paid_once(&sim.run(open_bills(bills), |w| with_time(rules, w)));
+    explore("pays_each_bill_once", settings, |trial| {
+        assert_paid_once(&trial.run(open_bills(bills), |w| with_time(rules, w)));
     })
 }
 
@@ -50,7 +50,7 @@ fn a_program_that_gives_up_after_a_day_passes_when_the_power_is_back_within_one(
         ..CORRECT
     };
     let failure = check(rules, 1, &Settings::default()).expect_err("ten years is too long");
-    assert!(failure.to_string().contains("3652 days later"), "{failure}");
+    assert!(failure.to_string().contains("ten years later"), "{failure}");
     let settings = Settings::default()
         .faults(2)
         .back_within(VirtualDuration(DAY / 2));
@@ -71,8 +71,8 @@ fn a_bug_with_a_lease_hides_when_time_does_not_matter() {
 /// The worlds that a program can end in.
 fn ends(rules: Rules, bills: u32, settings: &Settings) -> (BTreeSet<String>, Coverage) {
     let ends = Mutex::new(BTreeSet::new());
-    let covered = explore("ends", settings, |sim| {
-        let end = sim.run(open_bills(bills), |w| with_time(rules, w));
+    let covered = explore("ends", settings, |trial| {
+        let end = trial.run(open_bills(bills), |w| with_time(rules, w));
         ends.lock().expect("one thread").insert(format!("{end:?}"));
     });
     let covered = covered.unwrap_or_else(|f| panic!("{f}"));
@@ -106,8 +106,8 @@ fn an_estimate_is_within_a_factor_of_three() {
             let limited = Settings::default()
                 .faults(faults)
                 .max_runs(before.runs() * 2);
-            let failure = explore("ends", &limited, |sim| {
-                sim.run(open_bills(1), |w| with_time(rules, w));
+            let failure = explore("ends", &limited, |trial| {
+                trial.run(open_bills(1), |w| with_time(rules, w));
             })
             .expect_err("over the limit");
             assert_eq!(failure.kind(), FailureKind::OverLimit);
@@ -132,8 +132,8 @@ fn three_and_four_faults_end() {
 }
 
 fn plain_correct(settings: &Settings) -> Coverage {
-    let covered = explore("plain", settings, |sim| {
-        assert_paid_once(&sim.run(open_bills(1), |w| plain(CORRECT, w)));
+    let covered = explore("plain", settings, |trial| {
+        assert_paid_once(&trial.run(open_bills(1), |w| plain(CORRECT, w)));
     });
     covered.unwrap_or_else(|f| panic!("{f}"))
 }

@@ -22,6 +22,7 @@ use ganzir_run::{InstanceId, RunStart, RunWitness, start_run};
 use ganzir_sim::{Seeded, SimConfig};
 
 use crate::fault::{Fault, Kind, PlannedFault};
+use crate::report::before_stop;
 use crate::settings::Settings;
 use crate::world::{Kept, Shared, Snapshot};
 
@@ -29,7 +30,7 @@ use crate::world::{Kept, Shared, Snapshot};
 ///
 /// See the [crate documentation](crate) for how a test uses it.
 #[derive(Debug)]
-pub struct Explorer<'a> {
+pub struct Trial<'a> {
     pub(crate) session: &'a mut Session,
 }
 
@@ -37,7 +38,7 @@ pub struct Explorer<'a> {
 /// in the [`Session`].
 struct Cut;
 
-impl Explorer<'_> {
+impl Trial<'_> {
     /// Runs the application on `world` and returns the world as it is at the
     /// end.
     ///
@@ -54,20 +55,20 @@ impl Explorer<'_> {
     ///
     /// See the [crate example](crate#examples).
     ///
-    /// It takes the explorer by value, because one test explores one
+    /// It takes the trial by value, because one test explores one
     /// application. A second call doesn't compile:
     ///
     /// ```compile_fail,E0382
     /// # use ganzir::{App, AppBuilder, Plugins};
     /// # use ganzir_ecosystem_sim::Sim;
-    /// # use ganzir_explore::{Explorer, Shared};
+    /// # use ganzir_explore::{Shared, Trial};
     /// # ganzir_macros::messages! { pub enum Msg {} }
     /// fn application(_: Shared<u8>) -> AppBuilder<Sim, Msg, impl Plugins<Sim, Msg>> {
     ///     App::builder()
     /// }
-    /// fn body(sim: Explorer) {
-    ///     sim.run(0, application);
-    ///     sim.run(0, application);
+    /// fn body(trial: Trial) {
+    ///     trial.run(0, application);
+    ///     trial.run(0, application);
     /// }
     /// ```
     ///
@@ -77,16 +78,23 @@ impl Explorer<'_> {
     /// ```compile_fail,E0277
     /// # use ganzir::{App, AppBuilder, Plugins};
     /// # use ganzir_ecosystem_sim::Sim;
-    /// # use ganzir_explore::{Explorer, Shared};
+    /// # use ganzir_explore::{Shared, Trial};
     /// # use std::collections::HashSet;
     /// # ganzir_macros::messages! { pub enum Msg {} }
     /// fn application(_: Shared<HashSet<u8>>) -> AppBuilder<Sim, Msg, impl Plugins<Sim, Msg>> {
     ///     App::builder()
     /// }
-    /// fn body(sim: Explorer) {
-    ///     sim.run(HashSet::new(), application);
+    /// fn body(trial: Trial) {
+    ///     trial.run(HashSet::new(), application);
     /// }
     /// ```
+    ///
+    /// # Panics
+    ///
+    /// Unwinds when the run fails, or when its rest is known from an earlier
+    /// run. Let the unwind pass. A body that catches it breaks the
+    /// exploration: it goes on without a world, and what it finds from there
+    /// on is ignored. The test still fails if the run did.
     pub fn run<W, M, P>(
         self,
         world: W,
@@ -370,7 +378,8 @@ pub(crate) struct Hit {
     pub(crate) fault: Fault,
     pub(crate) at: VirtualTime,
     pub(crate) instance: u32,
-    /// The plugin, and its Command or the Message.
+    /// The plugin and its Command. A stop has no plugin, and says here in
+    /// words what the instance had done before it.
     pub(crate) by: Rc<str>,
     pub(crate) what: Rc<str>,
 }
@@ -729,6 +738,7 @@ impl Session {
 
             match driver.step(hub.now(), arrived, &mut log, &mut scheduler) {
                 Progress::Delivered { .. } => {
+                    let earlier = carried.len();
                     let given = core::mem::take(&mut log.given);
                     if let Some((plugin, command)) = given.first() {
                         let (by, what) = (log.name(*plugin), Rc::clone(command));
@@ -841,7 +851,7 @@ impl Session {
                                 at: hub.now(),
                                 instance,
                                 by: "".into(),
-                                what: log.message.into(),
+                                what: before_stop(log.message, &carried, earlier).into(),
                             });
                             driver.request_shutdown();
                             log.stopping = true;
@@ -879,11 +889,17 @@ impl Session {
                         self.settle()?;
                         decided = Some(fault);
                     }
-                    let several = freed.counted.len() > 1;
-                    for (fault, count) in freed.counted {
+                    for reached in &freed.counted {
+                        let &Reached {
+                            fault,
+                            moves: count,
+                            ..
+                        } = reached;
                         // With nothing else to do it would come through now in
-                        // any case, unless another late one goes first.
-                        let matters = next.is_some() || several || held.waits_before(fault);
+                        // any case, unless another one goes first.
+                        let matters = next.is_some()
+                            || freed.goes_without(reached)
+                            || held.waits_before(fault);
                         if !matters || decided.is_some_and(|d| fault < d) {
                             continue;
                         }
@@ -1015,11 +1031,33 @@ impl Until {
     }
 }
 
+/// The Outcomes that come through at one moment, in their order.
 struct Freed<M> {
     outcomes: Vec<(PluginId, M)>,
-    /// The faults whose Outcome is among them because its count was reached,
-    /// each with the clock moves it waited for.
-    counted: Vec<(usize, u64)>,
+    /// Those of them whose count was reached.
+    counted: Vec<Reached>,
+}
+
+/// A late Outcome whose count was reached.
+struct Reached {
+    /// Its index in [`Freed::outcomes`].
+    index: usize,
+    owner: PluginId,
+    /// The number of the fault that made it wait.
+    fault: usize,
+    /// The clock moves it waited for.
+    moves: u64,
+}
+
+impl<M> Freed<M> {
+    /// Whether another Outcome would still come through if this one waited
+    /// on. It holds back the later ones of its own adapter, and no others.
+    fn goes_without(&self, reached: &Reached) -> bool {
+        self.outcomes
+            .iter()
+            .enumerate()
+            .any(|(index, (owner, _))| index < reached.index || *owner != reached.owner)
+    }
 }
 
 impl<M> Default for Held<M> {
@@ -1103,8 +1141,12 @@ impl<M> Held<M> {
                     // The clock can have moved further than planned, when a
                     // second instance took time. Counts in between give this
                     // same run.
-                    let waited = moves.saturating_sub(until.since);
-                    freed.counted.push((until.fault, waited));
+                    freed.counted.push(Reached {
+                        index: freed.outcomes.len(),
+                        owner: waiting.owner,
+                        fault: until.fault,
+                        moves: moves.saturating_sub(until.since),
+                    });
                     self.most = self.most.max(until.moves);
                 }
                 freed.outcomes.push((waiting.owner, waiting.outcome));

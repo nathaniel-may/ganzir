@@ -109,8 +109,8 @@ fn a_late_outcome_is_tried_although_nothing_follows_it_when_it_is_on_time() {
         .never_stopped()
         .one_instance();
     let pays_once = |settings: &Settings| {
-        explore("pays_once", settings, |sim| {
-            assert_eq!(sim.run(vec![], application), ["first"]);
+        explore("pays_once", settings, |trial| {
+            assert_eq!(trial.run(vec![], application), ["first"]);
         })
     };
     pays_once(&settings.clone().faults(0)).unwrap_or_else(|f| panic!("{f}"));

@@ -4,6 +4,7 @@ use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
+use alloc::rc::Rc;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::fmt;
@@ -125,7 +126,11 @@ pub(crate) fn count(n: u64, one: &str) -> String {
 }
 
 /// A length of time, in days when it is a whole number of them.
-fn length(VirtualDuration(ms): VirtualDuration) -> String {
+fn length(time: VirtualDuration) -> String {
+    if time == TEN_YEARS {
+        return "ten years".to_owned();
+    }
+    let VirtualDuration(ms) = time;
     match ms.checked_div(DAY_MS) {
         Some(days) if days > 0 && days.saturating_mul(DAY_MS) == ms => count(days, "day"),
         _ => format!("{ms} ms"),
@@ -284,7 +289,7 @@ pub enum FailureKind {
     OverLimit,
     /// The application's plugins don't fit together.
     Preflight,
-    /// The body never called [`Explorer::run`](crate::Explorer::run).
+    /// The body never called [`Trial::run`](crate::Trial::run).
     NeverRan,
     /// A handle to the world outlived the application.
     WorldKept,
@@ -357,6 +362,21 @@ impl Failure {
     }
 }
 
+/// What an instance had handled when it was stopped: the last Message, and the
+/// Commands it led to, or else the last one before it. `carried` holds each
+/// Command of the instance after its plugin, the first `earlier` of them from
+/// before that Message.
+pub(crate) fn before_stop(message: &str, carried: &[(Rc<str>, Rc<str>)], earlier: usize) -> String {
+    let told = |(by, command): &(Rc<str>, Rc<str>)| format!("{by} had carried out `{command}`");
+    let led_to: Vec<String> = carried.iter().skip(earlier).map(told).collect();
+    match (led_to.split_last(), carried.last()) {
+        (Some((last, [])), _) => format!("`{message}` and {last}"),
+        (Some((last, others)), _) => format!("`{message}`, {} and {last}", others.join(", ")),
+        (None, Some(last)) => format!("`{message}`, with no Command since {}", told(last)),
+        (None, None) => format!("`{message}` and before any Command was carried out"),
+    }
+}
+
 fn words(hit: &Hit) -> String {
     let Hit {
         at, instance, by, ..
@@ -377,8 +397,8 @@ fn words(hit: &Hit) -> String {
             count(clock_moves, "more clock move")
         ),
         Fault::Stop => format!(
-            "At {at} ms the operator stopped instance {instance}, after it had handled \
-             `{what}`. A fresh instance started once it had ended."
+            "At {at} ms the operator stopped instance {instance}, after it had handled {what}. A \
+             fresh instance started once it had ended."
         ),
         Fault::SecondInstance { commands } => {
             let until = match commands {
@@ -430,6 +450,7 @@ impl fmt::Display for Failure {
         let Inner {
             test,
             runs,
+            kind,
             text,
             plan,
             faults,
@@ -440,11 +461,22 @@ impl fmt::Display for Failure {
             writeln!(f, "{test} could not be explored:\n")?;
             return write!(f, "{}", indented(text).trim_end_matches('\n'));
         };
-        if faults.is_empty() {
+        if plan.faults.is_empty() {
             writeln!(f, "{test} failed without a fault:\n")?;
+        } else if *kind == FailureKind::NotRepeatable || faults.len() < plan.faults.len() {
+            // It went another way before all of its faults had happened, so
+            // they can't be what made it fail.
+            writeln!(
+                f,
+                "{test} passed without a fault, but it isn't repeatable:\n"
+            )?;
         } else {
             let n = u64::try_from(faults.len()).unwrap_or(u64::MAX);
-            writeln!(f, "{test} failed with {}:\n", count(n, "fault"))?;
+            writeln!(
+                f,
+                "{test} passes without a fault, and fails with {}:\n",
+                count(n, "fault")
+            )?;
         }
         writeln!(f, "{}", indented(text))?;
         if !faults.is_empty() {
@@ -467,5 +499,39 @@ impl fmt::Display for Failure {
     }
 }
 
-// The reports print it in days.
-const _: () = assert!(TEN_YEARS.0.is_multiple_of(DAY_MS));
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stop_is_told_by_the_commands_before_it() {
+        let carried: Vec<(Rc<str>, Rc<str>)> = [("`#0 a`", "One"), ("`#1 b`", "Two")]
+            .map(|(by, command)| (by.into(), command.into()))
+            .into();
+        let words = |carried, earlier| before_stop("Started", carried, earlier);
+        assert_eq!(
+            words(&[], 0),
+            "`Started` and before any Command was carried out"
+        );
+        assert_eq!(
+            words(&carried, 0),
+            "`Started`, `#0 a` had carried out `One` and `#1 b` had carried out `Two`"
+        );
+        assert_eq!(
+            words(&carried, 1),
+            "`Started` and `#1 b` had carried out `Two`"
+        );
+        assert_eq!(
+            words(&carried, 2),
+            "`Started`, with no Command since `#1 b` had carried out `Two`"
+        );
+    }
+
+    #[test]
+    fn only_ten_years_are_told_in_years() {
+        assert_eq!(length(TEN_YEARS), "ten years");
+        assert_eq!(length(VirtualDuration(DAY_MS)), "1 day");
+        assert_eq!(length(VirtualDuration(3_651 * DAY_MS)), "3651 days");
+        assert_eq!(length(VirtualDuration(1_500)), "1500 ms");
+    }
+}

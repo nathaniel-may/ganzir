@@ -138,7 +138,7 @@ impl Parse for Assumption {
 
 fn expand(settings: &Settings, mut body: ItemFn) -> syn::Result<Tokens> {
     let signature = &body.sig;
-    let one = "an explored test takes one parameter: `fn my_test(sim: Explorer)`";
+    let one = "an explored test takes one parameter: `fn my_test(trial: Trial)`";
     let mut inputs = signature.inputs.iter();
     let (Some(FnArg::Typed(parameter)), None) = (inputs.next(), inputs.next()) else {
         return Err(Error::new(signature.paren_token.span.join(), one));
@@ -152,7 +152,7 @@ fn expand(settings: &Settings, mut body: ItemFn) -> syn::Result<Tokens> {
     if let Some(asyncness) = &signature.asyncness {
         return Err(Error::new(asyncness.span(), "an explored test isn't async"));
     }
-    let explorer = &parameter.ty;
+    let trial = &parameter.ty;
     let name = &signature.ident;
     let calls = &settings.0;
     let attributes = core::mem::take(&mut body.attrs);
@@ -161,7 +161,7 @@ fn expand(settings: &Settings, mut body: ItemFn) -> syn::Result<Tokens> {
         #(#attributes)*
         fn #name() {
             #body
-            <#explorer>::check(::core::stringify!(#name), <#explorer>::settings() #(#calls)*, #name);
+            <#trial>::check(::core::stringify!(#name), <#trial>::settings() #(#calls)*, #name);
         }
     })
 }

@@ -1,4 +1,4 @@
-releases_the_candidate_once failed with 1 fault:
+releases_the_candidate_once passes without a fault, and fails with 1 fault:
 
     assertion `left == right` failed
       left: [Revision("b2c4e6f"), Revision("b2c4e6f")]

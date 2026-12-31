@@ -39,6 +39,8 @@ ganzir_macros::messages! { pub(crate) enum Msg { Left(Left), Tick(Tick) } }
 enum Do {
     Enqueue,
     Work,
+    /// Notes something down, with no Outcome.
+    Note,
 }
 
 /// Queues jobs and works until none is left. The queue is shared, so an
@@ -79,15 +81,19 @@ impl Adapter for Queue {
     type Command = Do;
     type Outcome = Left;
     fn execute(&mut self, command: Do, cx: &mut SimCx<Left>) {
+        let answers = !matches!(command, Do::Note);
         let left = self.jobs.change(cx, |jobs| {
             *jobs = match command {
                 Do::Enqueue => jobs.saturating_add(self.adds),
                 Do::Work => jobs.saturating_sub(1),
+                Do::Note => *jobs,
             };
             *jobs
         });
         let VirtualTime(now) = cx.now();
-        cx.schedule_at(VirtualTime(now.saturating_add(self.takes)), Left(left));
+        if answers {
+            cx.schedule_at(VirtualTime(now.saturating_add(self.takes)), Left(left));
+        }
     }
 }
 
@@ -207,7 +213,74 @@ fn closing(jobs: &Shared<u32>) -> AppBuilder<Sim, Msg, impl Plugins<Sim, Msg> + 
         .add_plugin((Closes::default(), queue(jobs, 1, 0)))
 }
 
-fn exploration<B: Fn(Explorer<'_>)>(settings: &Settings, body: B) -> Exploration<'_, B> {
+/// Gives several Commands at once when it starts.
+#[derive(Clone, Copy)]
+struct Burst {
+    commands: u32,
+    /// How many more it gives, one for each Outcome.
+    more: u32,
+    /// How many Outcomes are left before it stops the instance, if it does.
+    stops_after: Option<u32>,
+}
+
+impl LogicDefinition for Burst {
+    type Command = Do;
+    type Outcome = Left;
+    fn name() -> Cow<'static, str> {
+        "burst".into()
+    }
+}
+
+impl Logic<Msg> for Burst {
+    fn wire(w: &mut Wiring<Self, Msg>) {
+        w.on(|this: &mut Self, _: &Started, out: &mut Out<Msg, Self>| {
+            for _ in 0..this.commands {
+                out.command(Do::Enqueue);
+            }
+        })
+        .on(|this: &mut Self, _: &Left, out: &mut Out<Msg, Self>| {
+            if let Some(more) = this.more.checked_sub(1) {
+                this.more = more;
+                out.command(Do::Enqueue);
+            }
+            this.stops_after = this.stops_after.map(|left| left.saturating_sub(1));
+            if this.stops_after == Some(0) {
+                out.send(ShutdownRequested);
+            }
+        });
+    }
+}
+
+/// Gives one Command, and notes its Outcome down.
+struct Notes;
+
+impl LogicDefinition for Notes {
+    type Command = Do;
+    type Outcome = Left;
+    fn name() -> Cow<'static, str> {
+        "notes".into()
+    }
+}
+
+impl Logic<Msg> for Notes {
+    fn wire(w: &mut Wiring<Self, Msg>) {
+        w.on(|_: &mut Self, _: &Started, out: &mut Out<Msg, Self>| out.command(Do::Enqueue))
+            .on(|_: &mut Self, _: &Left, out: &mut Out<Msg, Self>| out.command(Do::Note));
+    }
+}
+
+/// An adapter with several Outcomes on the way, beside another one with one.
+/// `takes` is how long each of the two takes for a Command.
+fn burst_and_notes(
+    jobs: &Shared<u32>,
+    burst: Burst,
+    takes: [u64; 2],
+) -> AppBuilder<Sim, Msg, impl Plugins<Sim, Msg> + use<>> {
+    let [a, b] = takes.map(|takes| queue(jobs, 1, takes));
+    App::builder().add_plugin((burst, a)).add_plugin((Notes, b))
+}
+
+fn exploration<B: Fn(Trial<'_>)>(settings: &Settings, body: B) -> Exploration<'_, B> {
     Exploration {
         settings,
         body,
@@ -220,7 +293,7 @@ fn exploration<B: Fn(Explorer<'_>)>(settings: &Settings, body: B) -> Exploration
 
 /// Tries every plan in the plain way: each count is chosen together with its
 /// fault, whether or not the run gets that far.
-fn plainly<B: Fn(Explorer<'_>)>(naive: &mut Exploration<'_, B>, plan: &Plan, most: u64) {
+fn plainly<B: Fn(Trial<'_>)>(naive: &mut Exploration<'_, B>, plan: &Plan, most: u64) {
     let run = naive
         .run(plan.clone(), Last::None, Vec::new())
         .unwrap_or_else(|failure| panic!("{failure}"));
@@ -259,7 +332,7 @@ fn plainly<B: Fn(Explorer<'_>)>(naive: &mut Exploration<'_, B>, plan: &Plan, mos
     }
 }
 
-fn assert_nothing_is_missed<B: Fn(Explorer<'_>)>(settings: &Settings, body: B) {
+fn assert_nothing_is_missed<B: Fn(Trial<'_>)>(settings: &Settings, body: B) {
     let settings = settings.clone().thorough().run_all();
     let text = |log: &Vec<Rc<Event>>| log.iter().map(|e| e.describe()).collect::<Vec<_>>();
     let mut explored = exploration(&settings, &body);
@@ -291,8 +364,8 @@ fn no_run_is_missed_with_second_instances() {
         .faults(3)
         .never_stopped()
         .outcomes_on_time();
-    assert_nothing_is_missed(&settings, |sim| {
-        sim.run(0, one_worker);
+    assert_nothing_is_missed(&settings, |trial| {
+        trial.run(0, one_worker);
     });
 }
 
@@ -305,16 +378,47 @@ fn no_run_is_missed_with_late_outcomes() {
         .one_instance();
     for adds in [0, 1] {
         for takes in [[0, 0], [1, 2], [2, 2], [3, 1], [3, 2]] {
-            assert_nothing_is_missed(&settings, |sim| {
-                sim.run(0, |jobs| two_workers(&jobs, adds, takes));
+            assert_nothing_is_missed(&settings, |trial| {
+                trial.run(0, |jobs| two_workers(&jobs, adds, takes));
             });
         }
     }
     // Two late ones can come through at the clock's last move.
     for takes in [[2, 2, 3, 1], [1, 2, 3, 3], [0, 1, 1, 2]] {
-        assert_nothing_is_missed(&settings, |sim| {
-            sim.run(0, |jobs| four_workers(&jobs, takes));
+        assert_nothing_is_missed(&settings, |trial| {
+            trial.run(0, |jobs| four_workers(&jobs, takes));
         });
+    }
+}
+
+#[test]
+fn no_run_is_missed_with_several_outcomes_on_the_way_in_one_adapter() {
+    let settings = Settings::default()
+        .never_stopped()
+        .power_stays_on()
+        .one_instance();
+    let burst = |commands, more, stops_after| Burst {
+        commands,
+        more,
+        stops_after,
+    };
+    // One that has waited long enough can also stand behind one that is let go
+    // only because nothing else is left to do. That takes four faults.
+    let cases = [
+        (3, burst(2, 0, None)),
+        (3, burst(2, 0, Some(2))),
+        (3, burst(3, 0, None)),
+        (4, burst(2, 0, None)),
+        (4, burst(2, 2, None)),
+        (5, burst(2, 2, None)),
+    ];
+    for (faults, burst) in cases {
+        for takes in [[0, 1], [1, 0], [1, 1], [2, 1], [1, 2]] {
+            let settings = settings.clone().faults(faults);
+            assert_nothing_is_missed(&settings, |trial| {
+                trial.run(0, |jobs| burst_and_notes(&jobs, burst, takes));
+            });
+        }
     }
 }
 
@@ -325,8 +429,8 @@ fn no_run_is_missed_when_a_second_instance_moves_the_clock() {
         .never_stopped()
         .power_stays_on();
     for takes in [[3, 2], [1, 1]] {
-        assert_nothing_is_missed(&settings, |sim| {
-            sim.run(0, |jobs| two_workers(&jobs, 1, takes));
+        assert_nothing_is_missed(&settings, |trial| {
+            trial.run(0, |jobs| two_workers(&jobs, 1, takes));
         });
     }
 }
@@ -337,8 +441,8 @@ fn no_run_is_missed_with_every_fault() {
         .faults(2)
         .back_within(VirtualDuration(4));
     for takes in [[3, 2], [1, 1], [0, 2]] {
-        assert_nothing_is_missed(&settings, |sim| {
-            sim.run(0, |jobs| two_workers(&jobs, 1, takes));
+        assert_nothing_is_missed(&settings, |trial| {
+            trial.run(0, |jobs| two_workers(&jobs, 1, takes));
         });
     }
 }
@@ -349,13 +453,13 @@ fn a_later_stop_can_let_an_outcome_be_overtaken() {
         .faults(3)
         .power_stays_on()
         .one_instance();
-    assert_nothing_is_missed(&settings, |sim| {
-        sim.run(0, |jobs| closing(&jobs));
+    assert_nothing_is_missed(&settings, |trial| {
+        trial.run(0, |jobs| closing(&jobs));
     });
 
     // The answer waits, and the other plugin's adapter goes first.
-    let mut explored = exploration(&settings, |sim| {
-        sim.run(0, |jobs| closing(&jobs));
+    let mut explored = exploration(&settings, |trial| {
+        trial.run(0, |jobs| closing(&jobs));
     });
     explored.all().unwrap_or_else(|failure| panic!("{failure}"));
     let overtaken = explored.logs.iter().any(|log| {

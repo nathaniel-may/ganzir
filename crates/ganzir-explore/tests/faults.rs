@@ -6,7 +6,9 @@ extern crate alloc;
 
 use alloc::borrow::Cow;
 use alloc::collections::BTreeSet;
+use core::panic::AssertUnwindSafe;
 use std::collections::HashSet;
+use std::panic::catch_unwind;
 use std::sync::Mutex;
 use std::time::SystemTime;
 
@@ -16,7 +18,7 @@ use ganzir::{
 };
 use ganzir_ecosystem_sim::{Sim, SimCx, VirtualDuration, VirtualTime};
 use ganzir_explore::{
-    Coverage, Explorer, Failure, FailureKind, Fault, Settings, Shared, TEN_YEARS, explore,
+    Coverage, Failure, FailureKind, Fault, Settings, Shared, TEN_YEARS, Trial, explore,
 };
 
 /// The outcome of a [`Write`], back from the adapter.
@@ -126,8 +128,8 @@ fn ends<P: Plugins<Sim, Msg>>(
     application: impl Fn(Shared<Notes>) -> AppBuilder<Sim, Msg, P>,
 ) -> (BTreeSet<Notes>, Result<Coverage, Failure>) {
     let ends = Mutex::new(BTreeSet::new());
-    let result = explore("the_test", settings, |sim| {
-        let end = sim.run(vec![], &application);
+    let result = explore("the_test", settings, |trial| {
+        let end = trial.run(vec![], &application);
         ends.lock().expect("one thread").insert(end);
     });
     (ends.into_inner().expect("one thread"), result)
@@ -224,6 +226,29 @@ fn a_late_outcome_is_overtaken_by_another_adapters() {
 }
 
 #[test]
+fn several_late_outcomes_of_one_adapter_repeat() {
+    // The first adapter answers both at once, the second one after 1 ms. Once
+    // the clock has made its last move, only another adapter's Outcome, or an
+    // earlier one of the same adapter, can still overtake a late one.
+    let application = |w| {
+        let both = script(
+            |out| {
+                out.command(write(1, 0));
+                out.command(write(2, 0));
+            },
+            |_, _| {},
+        );
+        let slow = script(|out| out.command(write(3, 1)), |_, _| {});
+        two(both, slow, w)
+    };
+    for faults in 1..=4 {
+        let (ends, result) = ends(&only_late().faults(faults), application);
+        result.unwrap_or_else(|f| panic!("{faults} faults: {f}"));
+        assert_eq!(ends.len(), 1, "{ends:?}");
+    }
+}
+
+#[test]
 fn an_outcome_that_nothing_overtakes_changes_nothing() {
     let (ends, result) = ends(&only_late(), |w| one(write_and_stop(), w));
     let covered = result.unwrap_or_else(|f| panic!("{f}"));
@@ -291,8 +316,8 @@ fn a_service_that_waits_for_a_signal_passes() {
         explore(
             "service",
             &Settings::default().faults(faults),
-            |sim: Explorer| {
-                sim.run((), |_| {
+            |trial: Trial| {
+                trial.run((), |_| {
                     App::<Sim, Service>::builder()
                         .add_plugin(ganzir_signal::plugin(ganzir_signal_sim::SimSignal::never()))
                 });
@@ -430,6 +455,12 @@ fn a_program_that_does_not_repeat_fails() {
     let failure = result.expect_err("the order differs");
     assert_eq!(failure.kind(), FailureKind::NotRepeatable, "{failure}");
     assert!(
+        failure
+            .to_string()
+            .starts_with("the_test passed without a fault, but it isn't repeatable:"),
+        "{failure}"
+    );
+    assert!(
         failure.to_string().to_lowercase().contains(&causes),
         "{failure}"
     );
@@ -460,6 +491,75 @@ fn a_program_that_does_not_repeat_fails() {
     );
 }
 
+/// What a body that catches the unwind of `run` does next.
+#[derive(Debug, Clone, Copy)]
+enum Then {
+    Returns,
+    Panics,
+}
+
+/// Explores `application` with a body that catches the unwind of `run`.
+fn caught<P: Plugins<Sim, Msg>>(
+    then: Then,
+    application: impl Fn(Shared<Notes>) -> AppBuilder<Sim, Msg, P>,
+) -> Result<Coverage, Failure> {
+    explore("catches", &Settings::default(), |trial| {
+        let caught = catch_unwind(AssertUnwindSafe(|| {
+            trial.run(vec![], &application);
+        }));
+        if caught.is_err() && matches!(then, Then::Panics) {
+            panic!("the body's own panic");
+        }
+    })
+}
+
+#[test]
+fn a_body_that_catches_the_unwind_hides_no_failure_of_the_application() {
+    /// Panics when it is told to write a number again.
+    struct Once(Shared<Notes>);
+    impl Adapter for Once {
+        type Ecosystem = Sim;
+        type Command = Write;
+        type Outcome = Wrote;
+        fn execute(&mut self, w: Write, cx: &mut SimCx<Wrote>) {
+            self.0.change(cx, |notes| {
+                assert!(notes.is_empty(), "written again");
+                notes.push((w.number, 0));
+            });
+            cx.submit_now(Wrote(w.number));
+        }
+    }
+    for then in [Then::Returns, Then::Panics] {
+        let without = caught(then, |w| {
+            one(script(|_| panic!("a bug in a handler"), |_, _| {}), w)
+        });
+        let without = without.expect_err("it fails without a fault");
+        assert_eq!(without.kind(), FailureKind::Instance, "{then:?}: {without}");
+        assert_eq!(without.runs(), 1, "{then:?}: {without}");
+        assert!(
+            without.to_string().contains("a bug in a handler"),
+            "{then:?}: {without}"
+        );
+
+        let under = caught(then, |w| {
+            App::builder().add_plugin((write_and_stop(), Once(w)))
+        });
+        let under = under.expect_err("it fails under a fault");
+        assert_eq!(under.kind(), FailureKind::Instance, "{then:?}: {under}");
+        assert!(under.runs() > 1, "{then:?}: {under}");
+        assert!(
+            under.to_string().contains("written again"),
+            "{then:?}: {under}"
+        );
+
+        // `run` also unwinds when the rest of a run is known. That is no
+        // failure.
+        let covered = caught(then, |w| one(write_and_stop(), w));
+        let covered = covered.unwrap_or_else(|f| panic!("{then:?}: {f}"));
+        assert!(covered.cut_short() > 0, "{covered}");
+    }
+}
+
 #[test]
 fn misuse_says_what_to_do() {
     let failure = explore("never", &Settings::default(), |_| {}).expect_err("no run");
@@ -467,7 +567,7 @@ fn misuse_says_what_to_do() {
     assert!(
         failure
             .to_string()
-            .contains("Call `sim.run(world, application)`"),
+            .contains("Call `trial.run(world, application)`"),
         "{failure}"
     );
 
@@ -487,7 +587,7 @@ fn misuse_says_what_to_do() {
         "{failure}"
     );
 
-    let failure = explore("wiring", &Settings::default(), |sim: Explorer| {
+    let failure = explore("wiring", &Settings::default(), |trial: Trial| {
         ganzir_macros::messages! { enum Two { Wrote(Wrote) } }
         struct Deaf;
         impl LogicDefinition for Deaf {
@@ -500,7 +600,7 @@ fn misuse_says_what_to_do() {
         impl Logic<Two> for Deaf {
             fn wire(_: &mut Wiring<Self, Two>) {}
         }
-        sim.run(vec![], |w| {
+        trial.run(vec![], |w| {
             App::<Sim, Two>::builder().add_plugin((Deaf, Notebook(w)))
         });
     })
@@ -586,9 +686,9 @@ fn a_second_instance_inside_another_loses_its_power_after_each_command() {
         .faults(3)
         .never_stopped()
         .outcomes_on_time();
-    explore("countdown", &settings, |sim| {
+    explore("countdown", &settings, |trial| {
         let instances = Mutex::new(0);
-        let end = sim.run((vec![], 3), |w| {
+        let end = trial.run((vec![], 3), |w| {
             let mut instance = instances.lock().expect("one thread");
             *instance += 1;
             let count = script(
@@ -678,10 +778,35 @@ fn orders_and_a_start_time_reach_each_run() {
 }
 
 #[test]
+fn a_failure_before_its_fault_is_not_blamed_on_a_fault() {
+    // Its second run fails at the start, whatever is planned for later.
+    let runs = Mutex::new(0);
+    let (_, result) = ends(&only_power(), |w| {
+        let mut runs = runs.lock().expect("one thread");
+        *runs += 1;
+        let first = *runs == 1;
+        one(
+            if first {
+                write_and_stop()
+            } else {
+                script(|_| panic!("the second time"), |_, _| {})
+            },
+            w,
+        )
+    });
+    let failure = result.expect_err("it panics").to_string();
+    assert!(
+        failure.starts_with("the_test passed without a fault, but it isn't repeatable:"),
+        "{failure}"
+    );
+    assert!(failure.contains("the second time"), "{failure}");
+}
+
+#[test]
 fn a_failure_is_the_same_every_time() {
     let report = || {
-        explore("twice", &Settings::default(), |sim| {
-            let end = sim.run(vec![], |w| one(write_and_stop(), w));
+        explore("twice", &Settings::default(), |trial| {
+            let end = trial.run(vec![], |w| one(write_and_stop(), w));
             assert_eq!(end.len(), 1, "written more than once");
         })
         .expect_err("a second instance writes again")

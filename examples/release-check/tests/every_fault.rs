@@ -5,7 +5,7 @@
 
 use ganzir::{Adapter, App, AppBuilder, Plugins};
 use ganzir_ecosystem_sim::{Sim, SimCx};
-use ganzir_explore::{Explorer, Settings, Shared, explore};
+use ganzir_explore::{Settings, Shared, Trial, explore};
 use release_check::{CheckReport, Msg, ReleaseCommand, ReleaseGate, ReleaseOutcome, Revision};
 
 const CANDIDATE: Revision = Revision("b2c4e6f");
@@ -47,12 +47,12 @@ fn application(world: Shared<World>) -> AppBuilder<Sim, Msg, impl Plugins<Sim, M
 }
 
 #[ganzir_explore::test]
-fn a_passing_check_releases_the_candidate(sim: Explorer) {
+fn a_passing_check_releases_the_candidate(trial: Trial) {
     let world = World {
         report: CheckReport::Passed(CANDIDATE),
         released: vec![],
     };
-    let end = sim.run(world, application);
+    let end = trial.run(world, application);
     assert_eq!(end.released, [CANDIDATE]);
 }
 
@@ -82,12 +82,12 @@ impl Adapter for ForgetfulService {
 /// The report of the same test on the forgetful service. An application's own
 /// test uses the attribute, which fails with this text.
 fn report(settings: &Settings) -> String {
-    explore("releases_the_candidate_once", settings, |sim| {
+    explore("releases_the_candidate_once", settings, |trial| {
         let world = World {
             report: CheckReport::Passed(CANDIDATE),
             released: vec![],
         };
-        let end = sim.run(world, |world| {
+        let end = trial.run(world, |world| {
             App::<Sim, Msg>::builder()
                 .add_plugin((ReleaseGate::new(CANDIDATE), ForgetfulService { world }))
         });
