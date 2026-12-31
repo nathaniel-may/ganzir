@@ -172,14 +172,24 @@ impl<W: Debug + Hash> Opened<W> {
     fn record(&mut self, command: u64) {
         let before = self.last.clone();
         let world = self.snapshot();
-        let changed = !before.is_some_and(|before| Rc::ptr_eq(&before.bytes, &world.bytes));
+        let changed = !before
+            .as_ref()
+            .is_some_and(|before| Rc::ptr_eq(&before.bytes, &world.bytes));
         match self.changes.last_mut().filter(|c| c.command == command) {
             Some(_) if !changed => {}
             Some(change) => {
                 let before = core::mem::replace(&mut change.world, world);
-                // The world that the Command found isn't one that it made.
-                if core::mem::replace(&mut change.changed, true) {
+                // The world that the Command found isn't one that it made,
+                // unless it came back to it.
+                if core::mem::replace(&mut change.changed, true) || !change.way.is_empty() {
                     change.way.pass(&before);
+                }
+                // Back to the world that it found: share that one, so that it
+                // takes no more memory and counts for none, as in the run loop.
+                if let Some(found) = change.found.as_ref().filter(|f| **f == change.world) {
+                    change.world = found.clone();
+                    change.changed = false;
+                    self.last = Some(found.clone());
                 }
             }
             None => {
@@ -191,6 +201,7 @@ impl<W: Debug + Hash> Opened<W> {
                 self.room = room;
                 self.changes.push(Change {
                     command,
+                    found: before,
                     changed,
                     way: Way::default(),
                     world,
@@ -212,6 +223,8 @@ impl<W: Debug + Hash> Opened<W> {
 /// What a Command did to the world, in every time that it opened it.
 pub(crate) struct Change {
     pub(crate) command: u64,
+    /// The world that the Command found.
+    found: Option<Snapshot>,
     /// Whether `world` is another one than the Command found.
     changed: bool,
     pub(crate) way: Way,
@@ -255,6 +268,9 @@ impl Way {
         } else {
             self.more = self.more.saturating_add(1);
         }
+    }
+    fn is_empty(&self) -> bool {
+        self.first.is_none()
     }
     /// How many bytes of text it holds.
     pub(crate) fn text_len(&self) -> usize {
@@ -388,6 +404,30 @@ mod tests {
         // It goes over, so that the run fails, but by one Command only.
         assert!(taken > size * 3, "{taken}");
         assert!(changes.len() <= 4, "{}", changes.len());
+    }
+
+    #[test]
+    fn a_command_that_undoes_its_change_keeps_no_copy() {
+        let kept = Kept::new(0_u64);
+        let found = kept.snapshot();
+        kept.set_room(usize::MAX);
+        for command in 0..10 {
+            let mut opened = kept.0.borrow_mut();
+            // The later Commands open it once more, and come back twice.
+            let worlds: &[u64] = if command < 5 { &[1, 0] } else { &[1, 0, 1, 0] };
+            for &world in worlds {
+                opened.world = world;
+                opened.record(command);
+            }
+        }
+        let changes = kept.take_changes();
+        assert_eq!(changes.len(), 10);
+        for change in &changes {
+            assert!(Rc::ptr_eq(&change.world.bytes, &found.bytes));
+            assert_eq!(change.size(), change.way.text_len());
+            // Coming back is a world that it made on the way, too.
+            assert_eq!(change.way.more, if change.command < 5 { 0 } else { 2 });
+        }
     }
 
     #[test]
