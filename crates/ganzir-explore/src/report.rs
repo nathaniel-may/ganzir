@@ -33,16 +33,17 @@ pub struct Coverage {
     /// The count at which a late Outcome that could have waited on was given
     /// up, if one was.
     pub(crate) stopped_at: Option<u64>,
-    /// How many runs were given up because virtual time ended. Nothing in them
-    /// counts as tried.
-    pub(crate) no_time_left: u64,
     kinds: BTreeMap<Kind, u64>,
     clock_moves: u64,
-    /// Whether a late Outcome came through before its count was reached.
-    anyway: bool,
+    /// How far the clock moved on at most for a late Outcome, once nothing else
+    /// was left to do.
+    alone: Option<VirtualDuration>,
+    /// How late at most an Outcome was that came through because the
+    /// application worked on without end.
+    worked_on: Option<VirtualDuration>,
     /// Whether an instance ended before its late Outcome arrived.
     never_arrived: bool,
-    /// Whether a late Outcome came through although it had to wait for longer.
+    /// Whether an Outcome that was late by a count came through before it.
     hurried: bool,
     commands: u64,
     /// Whether a second instance worked to its end.
@@ -70,10 +71,10 @@ impl Coverage {
             sampled: None,
             longer: false,
             stopped_at: None,
-            no_time_left: 0,
             kinds: BTreeMap::new(),
             clock_moves: 0,
-            anyway: false,
+            alone: None,
+            worked_on: None,
             never_arrived: false,
             hurried: false,
             commands: 0,
@@ -91,10 +92,15 @@ impl Coverage {
                 (Fault::PowerLoss { off }, _) => {
                     self.off.insert(off);
                 }
-                (Fault::LateOutcome { clock_moves }, Arrival::Counted) => {
-                    self.clock_moves = self.clock_moves.max(clock_moves);
+                (Fault::LateOutcome { .. }, Arrival::Counted(moves)) => {
+                    self.clock_moves = self.clock_moves.max(moves);
                 }
-                (Fault::LateOutcome { .. }, Arrival::Anyway | Arrival::Early) => self.anyway = true,
+                (Fault::LateOutcome { .. }, Arrival::Alone(moved)) => {
+                    self.alone = self.alone.max(Some(moved));
+                }
+                (Fault::LateOutcome { .. }, Arrival::Hurried(late)) => {
+                    self.worked_on = self.worked_on.max(Some(late));
+                }
                 (Fault::LateOutcome { .. }, Arrival::NotYet) => self.never_arrived = true,
                 _ => {}
             }
@@ -129,7 +135,9 @@ impl Coverage {
     }
     /// The largest number of clock moves that an Outcome was late by.
     ///
-    /// One that had not arrived when its instance ended doesn't count.
+    /// It counts only those that came through because the clock had moved so
+    /// often. So it leaves out one that was as late as it could be, and one that
+    /// had not arrived when its instance ended.
     #[must_use]
     pub fn largest_clock_moves(&self) -> u64 {
         self.clock_moves
@@ -178,8 +186,7 @@ impl fmt::Display for Coverage {
         let s = &self.settings;
         let faults = u64::from(s.faults);
         let orders = count(s.orders, "order");
-        let passed = self.runs.saturating_sub(self.no_time_left);
-        write!(f, "{}: {} passed, ", self.test, count(passed, "run"))?;
+        write!(f, "{}: {} passed, ", self.test, count(self.runs, "run"))?;
         match self.sampled {
             Some(Sampled {
                 runs,
@@ -225,8 +232,6 @@ impl fmt::Display for Coverage {
                     "the test asks for no faults"
                 } else if self.sampled.is_some() {
                     "the sample has none"
-                } else if self.no_time_left > 0 {
-                    "or not in full, see below"
                 } else if kind == Kind::Power && self.skipped > 0 {
                     "each was skipped, see below"
                 } else {
@@ -247,20 +252,32 @@ impl fmt::Display for Coverage {
             ruled_out(f, "late Outcome", "OutcomesOnTime")?;
         } else {
             let mut how = Vec::new();
-            match self.clock_moves {
-                0 if self.anyway && self.hurried => {
-                    how.push(
-                        "until nothing else was left to do, or it came through early".to_owned(),
-                    );
+            if self.clock_moves > 0 {
+                how.push(format!(
+                    "by up to {}",
+                    count(self.clock_moves, "clock move")
+                ));
+            }
+            match self.alone {
+                Some(VirtualDuration(0)) => {
+                    how.push("until nothing else was left to do".to_owned());
                 }
-                0 if self.anyway => how.push("until nothing else was left to do".to_owned()),
-                0 => {}
-                n => how.push(format!("by up to {}", count(n, "clock move"))),
+                Some(moved) => how.push(format!(
+                    "until {} after nothing else was left to do",
+                    length(moved)
+                )),
+                None => {}
+            }
+            if let Some(late) = self.worked_on {
+                how.push(format!(
+                    "by up to {} while the application took many steps",
+                    length(late)
+                ));
             }
             if self.never_arrived {
                 how.push("not arrived when its instance ended".to_owned());
             }
-            let how = format!(", {}", how.join(" or "));
+            let how = format!(", {}", how.join(", or "));
             line(f, "late Outcome", Kind::Late, how)?;
         }
         if s.never_stopped {
@@ -283,19 +300,11 @@ impl fmt::Display for Coverage {
             line(f, "second instance", Kind::Second, how)?;
         }
 
-        if self.no_time_left > 0 {
-            writeln!(
-                f,
-                "  not tried in full: {} given up, because virtual time ended too soon for \
-                 an instance. An earlier `start = ..` leaves more time",
-                count(self.no_time_left, "run")
-            )?;
-        }
         if self.longer {
             writeln!(
                 f,
-                "  not tried: higher counts of a late Outcome or a second instance, which weigh \
-                 two faults"
+                "  not tried: higher counts of a second instance, or of a late Outcome that is \
+                 not as late as it can be, which weigh two faults"
             )?;
         }
         if self.hurried {
@@ -309,7 +318,8 @@ impl fmt::Display for Coverage {
             writeln!(
                 f,
                 "  not tried: an Outcome late by more than {}, although the application had more \
-                 to do. `clock_moves = ..` sets how many",
+                 to do, except as late as it can be and as the only fault. `clock_moves = ..` \
+                 sets how many",
                 count(most, "clock move")
             )?;
         }
@@ -345,7 +355,8 @@ impl fmt::Display for Coverage {
 pub enum FailureKind {
     /// The test's body panicked, such as in an `assert!`.
     Body,
-    /// An instance panicked, or ended in a way it must not.
+    /// An instance panicked or ended in a way it must not, or virtual time
+    /// ended.
     Instance,
     /// A run didn't repeat the part it shares with an earlier one: it went
     /// another way, or failed, before its new fault.
@@ -457,19 +468,31 @@ fn words(hit: &Hit) -> String {
                  `{what}` and before its Outcome arrived. The power came back {back}, and a fresh instance started."
             )
         }
-        Fault::LateOutcome { .. } if hit.arrival == Arrival::NotYet => format!(
-            "At {at} ms an Outcome of `{what}` was due for {by} of instance {instance}, but it was \
-             late, and it had not arrived when that instance ended."
-        ),
-        Fault::LateOutcome { .. } if hit.arrival == Arrival::Early => format!(
-            "At {at} ms an Outcome of `{what}` was due for {by} of instance {instance}, but it \
-             arrived late: after the instance had taken many steps while it waited."
-        ),
-        Fault::LateOutcome { clock_moves } => format!(
-            "At {at} ms an Outcome of `{what}` was due for {by} of instance {instance}, but it \
-             arrived late: after {}, or once nothing else was left to do.",
-            count(clock_moves, "more clock move")
-        ),
+        Fault::LateOutcome { .. } => {
+            let how = match hit.arrival {
+                Arrival::NotYet => {
+                    "was late, and it had not arrived when that instance ended".to_owned()
+                }
+                Arrival::Counted(moves) => {
+                    format!("arrived late: after {}", count(moves, "more clock move"))
+                }
+                Arrival::Alone(VirtualDuration(0)) => {
+                    "arrived late: once nothing else was left to do".to_owned()
+                }
+                Arrival::Alone(moved) => format!(
+                    "arrived late: {} after nothing else was left to do",
+                    length(moved)
+                ),
+                Arrival::Hurried(late) => format!(
+                    "arrived late: after {}, in which the instance had taken many steps",
+                    length(late)
+                ),
+            };
+            format!(
+                "At {at} ms an Outcome of `{what}` was due for {by} of instance {instance}, but \
+                 it {how}."
+            )
+        }
         Fault::Stop => format!(
             "At {at} ms the operator stopped instance {instance}, after it had handled {what}. A \
              fresh instance started once it had ended."

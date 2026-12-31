@@ -150,7 +150,9 @@ impl Settings {
     /// Says that the power is never off for longer than `longest`
     /// (`assume(BackWithin(longest))`), instead of [`TEN_YEARS`].
     ///
-    /// For a program that rightly gives up after a while.
+    /// For a program that rightly gives up after a while. It is only about the
+    /// power. An Outcome can still be ten years late, unless
+    /// [`outcomes_on_time`](Self::outcomes_on_time) rules that out.
     #[must_use]
     pub fn back_within(mut self, longest: VirtualDuration) -> Self {
         self.longest_off = longest.min(TEN_YEARS);
@@ -177,9 +179,9 @@ impl Settings {
     /// Skips a restart that differs from an earlier one only in its time
     /// (`assume(TimeDoesNotMatter)`), and with it the long time off.
     ///
-    /// Off by default, because it hides bugs with leases and deadlines. In the
-    /// later half of virtual time it skips nothing more, because an instance can
-    /// run out of time there.
+    /// The clock also stays where it is before a late Outcome that nothing else
+    /// is left to wait for. Off by default, because it hides bugs with leases
+    /// and deadlines.
     #[must_use]
     pub fn time_does_not_matter(mut self) -> Self {
         self.time_does_not_matter = true;
@@ -188,9 +190,9 @@ impl Settings {
 
     /// Starts the first instance at `start`.
     ///
-    /// Leave time after it. A run with a fault is given up if virtual time ends
-    /// before a fresh instance could start, or no later than a phase deadline
-    /// that an instance misses. The [`Coverage`](crate::Coverage) says so.
+    /// Leave time after it: the test fails if the clock of any run would reach
+    /// or pass the largest [`VirtualTime`]. Each long time off, and each late
+    /// Outcome that nothing else is left to wait for, takes [`TEN_YEARS`].
     #[must_use]
     pub fn start(mut self, start: VirtualTime) -> Self {
         self.start = start;
@@ -215,8 +217,12 @@ impl Settings {
     /// fault in between, share one limit. So a world on which no instance can
     /// start ends the run.
     ///
-    /// Leave room for the faults: an application that polls takes steps while
-    /// an Outcome is late, up to a share of this limit.
+    /// Leave room for the faults: an application that works on while an Outcome
+    /// is as late as it can be takes a share of this limit, once for each of
+    /// its Outcomes. So a lower limit makes such a test faster, and that Outcome
+    /// less late. Each Outcome that waits behind it counts as four steps of the
+    /// share. A program that needs many more for each of them, once they come
+    /// through, can still reach the limit: say `assume(OutcomesOnTime)` then.
     #[must_use]
     pub fn max_steps(mut self, steps: u64) -> Self {
         self.max_steps = steps;
@@ -228,8 +234,13 @@ impl Settings {
     /// Each count is tried as long as the application still has something to
     /// do. An application that polls until the Outcome arrives always has, so
     /// there has to be a largest one. By default it is 20, or two more than the
-    /// clock moves in the run without a fault if that is more. The
-    /// [`Coverage`](crate::Coverage) says when the largest one stopped it.
+    /// clock moves in the run without a fault if that is more.
+    ///
+    /// Beyond the largest one, one more run makes the Outcome as late as it can
+    /// be, whatever this setting: see
+    /// [`Fault::LateOutcome`](crate::Fault::LateOutcome). That run has no other
+    /// fault from then on, and no count in between is tried. The
+    /// [`Coverage`](crate::Coverage) says when that left something out.
     #[must_use]
     pub fn clock_moves(mut self, moves: u64) -> Self {
         self.clock_moves = Some(moves.max(1));

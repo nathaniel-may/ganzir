@@ -95,14 +95,15 @@
 //! | Fault | Where | Ruled out by |
 //! | --- | --- | --- |
 //! | The power goes after a Command was carried out, before its Outcome arrives. It is back at once, and in another run [ten years](TEN_YEARS) later. | after each Command | `PowerStaysOn`. `BackWithin(longest)` lowers the ten years. |
-//! | An Outcome arrives late: once due, it waits until the virtual clock has moved k more times and the work of that moment is done, or until nothing else is left to do. Later Outcomes of the same adapter wait behind it. | each Outcome, once it is due | `OutcomesOnTime` |
+//! | An Outcome arrives late: once due, it waits until the virtual clock has moved k more times and the work of that moment is done. In another run it is [as late as it can be](Fault::LateOutcome): it waits until nothing else is left to do, and [ten years](TEN_YEARS) more, or until its share of the steps is used up. Later Outcomes of the same adapter wait behind it. | each Outcome, once it is due | `OutcomesOnTime` |
 //! | The operator stops the instance. | after each delivery, until a shutdown has begun | `NeverStopped` |
 //! | A second instance works on the same world, to its end or until its power goes after k Commands. | before each batch of Commands | `OneInstance` |
 //!
 //! After a power loss, a stop, or a phase deadline that a fault made an
 //! instance miss, a fresh instance is built on the same world. It has an
 //! instance id of its own, and the clock never goes back. That repeats until
-//! an instance ends by itself.
+//! an instance ends by itself. A second instance is different: missing a phase
+//! deadline is its end, and no fresh one follows it.
 //!
 //! The first instance stands still while a second one works. So a program that
 //! polls for a lock with no end to it never sees the lock come free, and fails
@@ -122,10 +123,10 @@
 //! | `max_runs = 1_000_000` | 100,000 | The test fails rather than do more runs. It estimates them before it starts each number of faults. |
 //! | `over_limit = run_all` | | Does every run, whatever the limit. |
 //! | `over_limit = sample(1_000, seed = 1)` | | Draws so many runs from the first number of faults that goes over the limit. |
-//! | `assume(..)` | | Rules faults out, with the names in the table above. `TimeDoesNotMatter` also skips a restart that differs from an earlier one only in its time. That hides bugs with leases and deadlines. |
+//! | `assume(..)` | | Rules faults out, with the names in the table above. `TimeDoesNotMatter` also skips a restart that differs from an earlier one only in its time. The clock then stays where it is before an Outcome that is as late as it can be. That hides bugs with leases and deadlines. |
 //! | `thorough` | | Skips nothing. |
-//! | `clock_moves = 50` | 20, or more if the run without a fault is longer | The most moves of the clock that an Outcome is late by, where the application [still has something to do](Settings::clock_moves). |
-//! | `start = VirtualTime(5)` | 0 ms | When the first instance starts. |
+//! | `clock_moves = 50` | 20, or more if the run without a fault is longer | The most moves of the clock that are counted for a late Outcome, where the application [still has something to do](Settings::clock_moves). After that comes only as late as it can be. |
+//! | `start = VirtualTime(5)` | 0 ms | When the first instance starts. The test fails if the clock of a run [reaches the end of virtual time](Settings::start). |
 //! | `starting_deadline = ..`, `stopping_deadline = ..` | as in [`ganzir_sim`] | A `VirtualDuration`, or `None`. |
 //! | `max_steps = 1_000` | as in [`ganzir_sim`] | The most driver steps one instance may take. Instances that miss a phase deadline one after another, with no new fault in between, share one limit. |
 //!
@@ -137,6 +138,7 @@
 //! - The body panics, or an instance does.
 //! - An instance reaches the step limit, or ends with an error that the
 //!   application reports.
+//! - The clock of a run would reach the end of virtual time.
 //! - After a fault, an instance waits with nothing left to do, although it
 //!   exits without one.
 //! - A run differs from an earlier one before its new fault. See

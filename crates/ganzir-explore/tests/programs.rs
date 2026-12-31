@@ -54,7 +54,15 @@ fn a_program_that_gives_up_after_a_day_passes_when_the_power_is_back_within_one(
     let settings = Settings::default()
         .faults(2)
         .back_within(VirtualDuration(DAY / 2));
-    check(rules, 1, &settings).unwrap_or_else(|f| panic!("{f}"));
+    // That says nothing about an Outcome, which can still be ten years late.
+    let failure = check(rules, 1, &settings).expect_err("so is an Outcome");
+    assert!(
+        failure
+            .to_string()
+            .contains("say so: `assume(OutcomesOnTime)`"),
+        "{failure}"
+    );
+    check(rules, 1, &settings.outcomes_on_time()).unwrap_or_else(|f| panic!("{f}"));
 }
 
 #[test]
@@ -68,9 +76,14 @@ fn a_bug_with_a_lease_hides_when_time_does_not_matter() {
     check(rules, 1, &settings.time_does_not_matter()).unwrap_or_else(|f| panic!("{f}"));
 }
 
+/// Fewer than by default, because a program that repeats its payment while the
+/// bank's Outcome is late uses up its share of them in many runs here.
+const STEPS: u64 = 10_000;
+
 /// The worlds that a program can end in.
 fn ends(rules: Rules, bills: u32, settings: &Settings) -> (BTreeSet<String>, Coverage) {
     let ends = Mutex::new(BTreeSet::new());
+    let settings = &settings.clone().max_steps(STEPS);
     let covered = explore("ends", settings, |trial| {
         let end = trial.run(open_bills(bills), |w| with_time(rules, w));
         ends.lock().expect("one thread").insert(format!("{end:?}"));
@@ -105,6 +118,7 @@ fn an_estimate_is_within_a_factor_of_three() {
             // Enough for the runs before, also by their own estimate.
             let limited = Settings::default()
                 .faults(faults)
+                .max_steps(STEPS)
                 .max_runs(before.runs() * 2);
             let failure = explore("ends", &limited, |trial| {
                 trial.run(open_bills(1), |w| with_time(rules, w));

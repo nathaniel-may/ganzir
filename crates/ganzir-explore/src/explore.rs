@@ -11,7 +11,7 @@ use std::panic::catch_unwind;
 
 use ganzir_ecosystem_sim::VirtualTime;
 
-use crate::fault::{Fault, Plan, PlannedFault};
+use crate::fault::{FAR_END, Fault, Plan, PlannedFault};
 use crate::report::{Coverage, Failure, FailureKind, Sampled, count};
 use crate::run::{
     Base, Cause, Event, Halt, Last, Point, Restart, Seen, Session, Trial, What, message,
@@ -98,9 +98,10 @@ struct Node {
 ///
 /// That is a new fault, or a higher count for one that is already there: the
 /// power of a second instance goes, or a late Outcome waits for one more move
-/// of the clock. A count is raised only at the moment when the run could go
-/// either way. So each plan is reached once, through runs that are already
-/// done, also when another fault is what makes the higher count possible.
+/// of the clock, or, from a count of one, for as long as it can. A count is
+/// raised only at the moment when the run could go either way. So each plan is
+/// reached once, through runs that are already done, also when another fault is
+/// what makes the higher count possible.
 struct Child {
     plan: Plan,
     last: Last,
@@ -287,6 +288,10 @@ impl<B: Fn(Trial<'_>)> Exploration<'_, B> {
         let mut points: Vec<&Point> = node.points.iter().collect();
         points.sort_by_key(|p| (p.step, p.what.fault_kind(), p.place));
         let mut children = Vec::new();
+        let last_move = node
+            .events
+            .iter()
+            .rposition(|event| matches!(**event, Event::Moved { .. }));
         for point in points {
             let mut push = |plan: Plan, last, restart, likely| {
                 if plan.weight() == weight {
@@ -318,7 +323,7 @@ impl<B: Fn(Trial<'_>)> Exploration<'_, B> {
                 What::Carried { restart } if !settings.power_stays_on => {
                     for off in settings.times_off() {
                         // Without one the run goes past the last virtual time,
-                        // and is cut there.
+                        // and fails there.
                         let at = restart.at.0.checked_add(off.0).map(VirtualTime);
                         let restart = at.map(|at| Restart {
                             at,
@@ -339,33 +344,41 @@ impl<B: Fn(Trial<'_>)> Exploration<'_, B> {
                 // Whether another Outcome overtakes it shows only in the run
                 // itself: the application may do more while it waits.
                 What::Due if !settings.outcomes_on_time => {
+                    // One for a count of one, and one for as late as it can
+                    // be, which is the same if the clock moves no more.
+                    let moves_on = last_move.is_some_and(|last| last >= point.after);
                     push(
                         new(Fault::LateOutcome { clock_moves: 1 }),
                         Last::New,
                         None,
-                        1,
+                        if moves_on { 2 } else { 1 },
                     );
-                }
-                // A program that polls while it waits would allow any count.
-                What::Waited { moves, .. } if *moves >= most => {
-                    let least = self.coverage.stopped_at.map_or(most, |at| at.min(most));
-                    self.coverage.stopped_at = Some(least);
                 }
                 What::Waited {
                     fault,
                     moves,
+                    far_end,
+                    one_more,
                     likely,
                 } => {
-                    let clock_moves = moves.saturating_add(1);
-                    push(
-                        raised(*fault, Fault::LateOutcome { clock_moves }),
-                        Last::Wait {
-                            fault: *fault,
-                            beyond: *moves,
-                        },
-                        None,
-                        (*likely).min(most.saturating_sub(*moves)),
-                    );
+                    let last = Last::Wait {
+                        fault: *fault,
+                        beyond: *moves,
+                    };
+                    let late = |clock_moves| raised(*fault, Fault::LateOutcome { clock_moves });
+                    let now = node.plan.faults.get(*fault).map(|planned| planned.fault);
+                    if *one_more && *moves < most {
+                        let likely = (*likely).min(most.saturating_sub(*moves));
+                        push(late(moves.saturating_add(1)), last, None, likely);
+                    } else if *one_more {
+                        // A program that polls while it waits would allow any
+                        // count.
+                        let least = self.coverage.stopped_at.map_or(most, |at| at.min(most));
+                        self.coverage.stopped_at = Some(least);
+                    }
+                    if *far_end && now == Some(Fault::LateOutcome { clock_moves: 1 }) {
+                        push(late(FAR_END), last, None, 1);
+                    }
                 }
                 What::Delivered if !settings.never_stopped => {
                     push(new(Fault::Stop), Last::New, None, 1);
@@ -496,11 +509,6 @@ impl<B: Fn(Trial<'_>)> Exploration<'_, B> {
                 self.coverage.tried(&session);
                 return Ok(session);
             }
-            (Some(Halt::NoTimeLeft), _) => {
-                self.seen.undo(core::mem::take(&mut session.inserted));
-                self.coverage.no_time_left = self.coverage.no_time_left.saturating_add(1);
-                return Ok(session);
-            }
             (Some(Halt::Failed(cause)), _) => cause_text(cause),
             (None, Err(text)) => (FailureKind::Body, text),
             (None, Ok(())) if !session.called => (
@@ -537,6 +545,7 @@ fn cause_text(cause: Cause) -> (FailureKind, String) {
             FailureKind::Instance,
             format!("The application failed: {text}"),
         ),
+        Cause::TimeEnded(text) => (FailureKind::Instance, text),
         Cause::Preflight(text) => (FailureKind::Preflight, text),
         Cause::WorldKept => (
             FailureKind::WorldKept,

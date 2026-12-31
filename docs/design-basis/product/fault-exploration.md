@@ -15,6 +15,14 @@ evidence:
     tier: test
     at: crates/ganzir-explore/tests/programs.rs::correct_programs_pass_with_one_and_with_two_faults
     asserts: "Correct programs, one with a timer and one whose bank refuses a lease that has run out, pass with one and with two faults."
+  - claim: far-end
+    tier: test
+    at: crates/ganzir-explore/tests/lease.rs::a_read_that_takes_longer_than_the_lease_is_found
+    asserts: "A program that never looks at its lease again fails under the default settings, by one late Outcome, with and without a heartbeat every second."
+  - claim: end-of-time
+    tier: test
+    at: crates/ganzir-explore/tests/faults.rs::a_test_fails_when_virtual_time_ends
+    asserts: "A start and a timer near the end of virtual time each fail the test, with a fault and without, and the report says that virtual time ended."
   - claim: missed-deadline
     tier: test
     at: crates/ganzir-explore/tests/faults.rs::a_late_outcome_may_make_a_program_miss_its_starting_deadline
@@ -74,11 +82,16 @@ An author writes one ordinary example test: a World to start from, the applicati
 There are four Faults.
 
 - The power goes after a Command was carried out and before its Outcome arrives. The rest of the batch is never carried out. The power is back at once, and in another run ten years later, which is longer than every lease, login and deadline.
-- An Outcome arrives late. Once due, it waits for a number of clock moves, or until nothing else is left to do. Every Outcome is tried, because only the run itself shows what the application does while it waits, and so what overtakes it. It is late by one clock move, and by one more as long as the application still has something to do, up to a largest number that a test can set. Without one, an application that polls until the Outcome arrives would never be done. Once its number is reached, it goes in after the work of that moment. It also goes in when the application has worked on for very long while it waited, because in the world outside time would pass. The coverage says when that happened. If its instance ends first, it never arrives, and the report and the coverage say that. Every later Outcome of the same adapter waits behind it, because adapters promise their own order.
+- An Outcome arrives late. Every Outcome is tried, because only the run itself shows what the application does while it waits, and so what overtakes it. Every later Outcome of the same adapter waits behind it, because adapters promise their own order. If its instance ends first, it never arrives. The report and the coverage say how late it was, or that it never arrived.
+  - **By a count.** It is late by one clock move, and by one more as long as the application still has something to do, up to a largest number that a test can set. Without one, an application that polls until the Outcome arrives would never be done. Once its number is reached, it goes in after the work of that moment.
+  - **As late as it can be.** One more run makes it later than every lease, login and deadline. It waits until nothing else is left to do, and then the clock moves on by ten years before it goes in. If the application works on without end, it goes in once a fixed share of the steps that an instance may take is used up, with some kept for the Outcomes that wait behind it. Such a wait is long, so it is tried only without another Fault: beside one, the Outcome waits for the largest number at most. The coverage says that nothing between the largest number and this far end was tried.
+  - **After too much work.** An Outcome also goes in before its number, or before the far end, when the application has worked on for very long at one moment while it waited, because in the world outside time would pass. One that is late by a count does so too when its share of the steps is used up. The coverage says when that happened.
 - The operator stops the instance.
-- A second instance works on the same World, to its end or until its power goes. The first one stands still meanwhile, so a program that polls for a lock with no end fails at the step limit. It goes on at the virtual time at which the second one ended.
+- A second instance works on the same World, to its end or until its power goes. The first one stands still meanwhile, so a program that polls for a lock with no end fails at the step limit. It goes on at the virtual time at which the second one ended. A second instance that misses a phase deadline has ended, and no fresh one follows it.
 
-The clock never goes back. After a power loss, a stop, or a phase deadline that follows a Fault, a fresh instance with its own instance id starts on the same World, until an instance ends by itself. If virtual time ends before that instance could start, or no later than a phase deadline that an instance misses, the run is given up. It doesn't count as tried, and the coverage says so.
+The clock never goes back. After a power loss, a stop, or a phase deadline that follows a Fault, a fresh instance with its own instance id starts on the same World, until an instance ends by itself. Only a second instance has no successor.
+
+Virtual time has an end. When the clock of any run would reach or pass it, by a time off, a timer, a late Outcome or the start, the test fails and says so, also if the application is right. A `start` or a timer is too far ahead then. A test that fails for a stated limit is better than one that passes without evidence.
 
 A test fails when its body or an instance panics, when an instance reaches the step limit or ends with an error that the application reports, when it stalls after a Fault although it exits without one, and when a run doesn't repeat what an earlier run did before its new Fault. The last one means that the application or a simulated adapter isn't repeatable, and the report shows the first difference. The plugins and the Messages they handle, deliveries, the Commands that logic gave, the Outcomes that each one reported, virtual times and Worlds are compared, Messages and Commands by their `Debug` text. Each is compared before a Fault can happen at that place, so a Fault isn't blamed for what had already differed. A failure without a Fault is reported as an ordinary failing test.
 
@@ -131,6 +144,8 @@ Can a correct program fail through something that can't happen in the world desc
 - **Planted bugs** (test). Each of six programs with a planted bug fails under the default settings, by one fault. [Source](../../../crates/ganzir-explore/tests/programs.rs)
 - **Every combination** (test). An exploration does exactly the different runs that a plain enumeration of every plan does. [Source](../../../crates/ganzir-explore/src/explore/tests.rs)
 - **Correct programs** (test). Correct programs, one with a timer and one whose bank refuses a lease that has run out, pass with one and with two faults. [Source](../../../crates/ganzir-explore/tests/programs.rs)
+- **Far end** (test). A program that never looks at its lease again fails under the default settings, by one late Outcome, with and without a heartbeat every second. [Source](../../../crates/ganzir-explore/tests/lease.rs)
+- **End of time** (test). A start and a timer near the end of virtual time each fail the test, with a fault and without, and the report says that virtual time ended. [Source](../../../crates/ganzir-explore/tests/faults.rs)
 - **Missed deadline** (test). A program under a Starting Hold passes, although a late Outcome makes it miss its deadline. [Source](../../../crates/ganzir-explore/tests/faults.rs)
 - **Power loss in a batch** (test). The final worlds include the one where the second of two Commands was never carried out by that instance. [Source](../../../crates/ganzir-explore/tests/faults.rs)
 - **Skipping** (test). Every program ends in the same set of worlds with and without skipping, in fewer runs with it. [Source](../../../crates/ganzir-explore/tests/programs.rs)

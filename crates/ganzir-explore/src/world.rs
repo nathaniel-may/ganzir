@@ -74,9 +74,10 @@ impl<W> Shared<W> {
     /// Panics if `f` runs another simulation whose adapters open the same
     /// world, or if `f` does.
     ///
-    /// Also panics if the world's [`Hash`] or `Debug` does. Both run after each
-    /// call, once `f` has returned, so what `f` changed stays changed. That is
-    /// so even if `f` only looked at the world.
+    /// Also panics if the world's [`Hash`] or `Debug` does. Both run once `f` has
+    /// returned, so what `f` changed stays changed. That is so even if `f` only
+    /// looked at the world. They run after each call, except in the later part of
+    /// a run that nothing repeats.
     ///
     /// # Examples
     ///
@@ -123,11 +124,13 @@ impl<W> Shared<W> {
     {
         let mut opened = self.cell.borrow_mut();
         let result = f(&mut opened.world);
-        let change = Change {
-            command: cx.command(),
-            world: Snapshot::of(&opened.world),
-        };
-        opened.changes.push(change);
+        if opened.recording {
+            let change = Change {
+                command: cx.command(),
+                world: Snapshot::of(&opened.world),
+            };
+            opened.changes.push(change);
+        }
         result
     }
 }
@@ -153,6 +156,8 @@ impl<W> Debug for Shared<W> {
 
 struct Opened<W> {
     world: W,
+    /// Whether `changes` is kept.
+    recording: bool,
     changes: Vec<Change>,
 }
 
@@ -205,6 +210,7 @@ impl<W: Debug + Hash> Kept<W> {
     pub(crate) fn new(world: W) -> Self {
         Self(Rc::new(Cell::new(Opened {
             world,
+            recording: true,
             changes: Vec::new(),
         })))
     }
@@ -220,6 +226,11 @@ impl<W: Debug + Hash> Kept<W> {
     }
     pub(crate) fn text(&self) -> String {
         format!("{:#?}", self.0.borrow().world)
+    }
+    /// Keeps no more changes. Each one holds the whole world, so a world that
+    /// grows would take ever more time and memory.
+    pub(crate) fn stop_recording(&self) {
+        self.0.borrow_mut().recording = false;
     }
     pub(crate) fn take_changes(&self) -> Vec<Change> {
         core::mem::take(&mut self.0.borrow_mut().changes)

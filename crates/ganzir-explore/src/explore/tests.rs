@@ -313,8 +313,8 @@ fn exploration<B: Fn(Trial<'_>)>(settings: &Settings, body: B) -> Exploration<'_
     }
 }
 
-/// Tries every plan in the plain way: each count is chosen together with its
-/// fault, whether or not the run gets that far.
+/// Tries every plan in the plain way: each count, and the far end, is chosen
+/// together with its fault, whether or not the run gets that far.
 fn plainly<B: Fn(Trial<'_>)>(naive: &mut Exploration<'_, B>, plan: &Plan, most: u64) {
     let run = naive
         .run(plan.clone(), Last::None, Vec::new())
@@ -331,6 +331,7 @@ fn plainly<B: Fn(Trial<'_>)>(naive: &mut Exploration<'_, B>, plan: &Plan, most: 
                 .map(|off| Fault::PowerLoss { off })
                 .collect(),
             What::Due if !settings.outcomes_on_time => (1..=most)
+                .chain([FAR_END])
                 .map(|clock_moves| Fault::LateOutcome { clock_moves })
                 .collect(),
             What::Delivered if !settings.never_stopped => vec![Fault::Stop],
@@ -366,9 +367,9 @@ fn assert_nothing_is_missed<B: Fn(Trial<'_>)>(settings: &Settings, body: B) {
     // Further than any of these programs goes while an Outcome waits, unless
     // it is told to stop before.
     let most = settings.clock_moves.unwrap_or(12);
-    assert_eq!(
-        explored.coverage.stopped_at.is_some(),
-        settings.clock_moves.is_some()
+    assert!(
+        explored.coverage.stopped_at.is_none() || settings.clock_moves.is_some(),
+        "it goes further than the plain plans"
     );
     plainly(&mut naive, &Plan::default(), most);
     let plain: BTreeSet<Vec<String>> = naive.logs.iter().map(text).collect();
@@ -505,15 +506,26 @@ fn stops_ticking(
 
 #[test]
 fn no_run_is_missed_when_work_goes_on_only_while_an_outcome_waits() {
+    // A lower step limit, because each wait to the far end uses up its share.
     let settings = Settings::default()
         .faults(3)
         .never_stopped()
         .power_stays_on()
-        .one_instance();
+        .one_instance()
+        .max_steps(2_000);
     // The clock never moves without a fault.
     assert_nothing_is_missed(&settings, |trial| {
         trial.run(0, |ticks| stops_ticking(&ticks, 6));
     });
+    // The clock stops before the largest count, at it, and after it.
+    for most in 1..=8 {
+        assert_nothing_is_missed(&settings.clone().clock_moves(most), |trial| {
+            trial.run(0, |ticks| stops_ticking(&ticks, 4));
+        });
+        assert_nothing_is_missed(&settings.clone().clock_moves(most), |trial| {
+            trial.run(0, |jobs| two_workers(&jobs, 1, [1, 2]));
+        });
+    }
     assert_nothing_is_missed(&settings.clone().clock_moves(4), |trial| {
         trial.run(0, |ticks| stops_ticking(&ticks, u32::MAX));
     });
