@@ -20,6 +20,13 @@ use crate::plugin::LogicDefinition;
 /// and its Command and Outcome must be the ones the logic declares
 /// ([`AdapterFor`]).
 ///
+/// An adapter for simulation must be repeatable: the same Commands give the
+/// same Outcomes at the same virtual times. Take the time from the simulation's
+/// `cx.now()`, take random numbers from a seeded generator in the adapter's
+/// state, and use ordered collections such as `BTreeMap`. An adapter around
+/// something real, such as a database server or a subprocess, isn't a simulated
+/// adapter: test it on the Tokio runtime.
+///
 /// # Examples
 ///
 /// ```

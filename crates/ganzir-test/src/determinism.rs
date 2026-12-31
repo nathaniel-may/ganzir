@@ -152,9 +152,13 @@ impl DeterminismReport {
 
 /// What a within-seed mismatch means, for whoever reads the failure.
 const OUTSIDE_WORLD: &str = "\
-This is the application's logic depending on something outside its Messages \
-(a clock, randomness, `HashMap` iteration, threads, files or the environment), \
-not a flaky test. It may not fail on every run, so a passing rerun proves \
+This is the application's logic, or one of its simulated adapters, depending on \
+something it was not given (a real clock, randomness, `HashMap` iteration, \
+threads, files or the environment), not a flaky test. Logic takes the time from \
+Messages, and a simulated adapter from `cx.now()`. Take random numbers from a \
+seeded generator, and use ordered collections such as `BTreeMap`. An adapter \
+around something real, such as a database server, is not a simulated adapter: \
+test it on the Tokio runtime. It may not fail on every run, so a passing rerun proves \
 nothing: rerun the command a few times to watch it fail, then remove the source.";
 
 impl fmt::Display for DeterminismReport {
@@ -477,6 +481,12 @@ where
 /// - `runs_per_seed = N` overrides how many times each seed runs. The
 ///   default, [`DEFAULT_RUNS_PER_SEED`], is right for almost every application;
 ///   lower it only when the test is measurably slow.
+///
+/// It covers the simulated adapters as well as the logic, so they must be
+/// repeatable too. Take the time from `cx.now()`, take random numbers from a
+/// seeded generator in the adapter's state, and use ordered collections such as
+/// `BTreeMap`. An adapter around something real, such as a database server or a
+/// subprocess, isn't a simulated adapter: test it on the Tokio runtime.
 ///
 /// ```text
 /// ganzir_test::determinism_test!(the_application_is_deterministic, application(), cfg());
