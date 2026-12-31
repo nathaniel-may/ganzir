@@ -4,7 +4,7 @@ use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
-use core::fmt::{self, Debug};
+use core::fmt::{self, Debug, Write};
 use core::hash::{Hash, Hasher};
 use core::panic::AssertUnwindSafe;
 use std::hash::DefaultHasher;
@@ -80,8 +80,9 @@ impl<W> Shared<W> {
     ///
     /// Also panics if the world's [`Hash`] or `Debug` does. Both run once `f` has
     /// returned or panicked, so what `f` changed stays changed. That is so even
-    /// if `f` only looked at the world. They run after each call, except in the
-    /// later part of a run that nothing repeats. The test fails even if the
+    /// if `f` only looked at the world. They run after each call. In the later
+    /// part of a run that nothing repeats only [`Hash`] runs, to measure the
+    /// world, and not after each call. The test fails even if the
     /// adapter catches such a panic, because the world can't be compared then.
     ///
     /// # Examples
@@ -131,11 +132,14 @@ impl<W> Shared<W> {
         // An adapter may catch the panic and go on, so what `f` changed until
         // then is recorded like any other change.
         let result = catch_unwind(AssertUnwindSafe(|| f(&mut opened.world)));
-        let mut recorded = Ok(());
-        if opened.recording {
-            recorded = catch_unwind(AssertUnwindSafe(|| opened.record(cx.command())));
-            opened.missed |= recorded.is_err();
-        }
+        let recorded = catch_unwind(AssertUnwindSafe(|| {
+            if opened.recording {
+                opened.record(cx.command());
+            } else {
+                opened.measure();
+            }
+        }));
+        opened.missed |= recorded.is_err();
         match (result, recorded) {
             (Ok(result), Ok(())) => result,
             (Ok(_), Err(payload)) | (Err(payload), Ok(())) => resume_unwind(payload),
@@ -176,6 +180,11 @@ struct Opened<W> {
     /// Whether `changes` lacks one, because the world's `Hash` or `Debug`
     /// panicked.
     missed: bool,
+    /// How many bytes the world gave to a `Hasher` when it was last measured.
+    /// That is done only while `changes` isn't kept.
+    size: usize,
+    /// How many more calls go by before it is measured again.
+    unmeasured: usize,
     /// How many more bytes `changes` may take.
     room: usize,
     /// What the world was when it was last looked at.
@@ -229,6 +238,19 @@ impl<W: Debug + Hash> Opened<W> {
             }
         }
     }
+    /// Measures the world, but a large one only now and then: that takes time
+    /// with every part of it, and a wait can have hundreds of thousands of
+    /// Commands.
+    fn measure(&mut self) {
+        if let Some(fewer) = self.unmeasured.checked_sub(1) {
+            self.unmeasured = fewer;
+            return;
+        }
+        let mut count = Count::default();
+        self.world.hash(&mut count);
+        self.size = count.bytes;
+        self.unmeasured = (count.writes / WRITES_PER_CALL).min(MOST_UNMEASURED);
+    }
     /// The world as it is now. One that hasn't changed shares its text and
     /// bytes with the last one, so it takes no more memory.
     fn snapshot(&mut self) -> Snapshot {
@@ -239,6 +261,14 @@ impl<W: Debug + Hash> Opened<W> {
         }
     }
 }
+
+/// How many writes to a `Hasher` measuring the world may cost for each call, on
+/// average. A world of up to so many parts is measured after every call.
+const WRITES_PER_CALL: usize = 256;
+
+/// The most calls in a row after which the world isn't measured. A world that
+/// starts to grow by 4 MiB with each goes over a limit by 1 GiB at most.
+const MOST_UNMEASURED: usize = 255;
 
 /// What a Command did to the world, in every time that it opened it.
 pub(crate) struct Change {
@@ -349,6 +379,52 @@ impl Hasher for Collect {
     }
 }
 
+/// A [`Hasher`] that only counts what it is given.
+#[derive(Default)]
+struct Count {
+    bytes: usize,
+    writes: usize,
+}
+
+impl Hasher for Count {
+    fn finish(&self) -> u64 {
+        0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        self.bytes = self.bytes.saturating_add(bytes.len());
+        self.writes = self.writes.saturating_add(1);
+    }
+}
+
+/// The most bytes of the world's text that a report shows: 1 MiB.
+///
+/// Nobody reads more, and the text of a world can take many times the memory
+/// that the world does.
+const MOST_SHOWN: usize = 1 << 20;
+
+/// Text up to [`MOST_SHOWN`]. Whatever writes more gets an error, and so ends.
+struct Cut {
+    text: String,
+    full: bool,
+}
+
+impl Write for Cut {
+    fn write_str(&mut self, more: &str) -> fmt::Result {
+        let room = MOST_SHOWN.saturating_sub(self.text.len());
+        if self.full || more.len() > room {
+            if !self.full {
+                let ends = (0..=room).rev().find(|end| more.is_char_boundary(*end));
+                let shown = ends.and_then(|end| more.get(..end));
+                self.text.push_str(shown.unwrap_or_default());
+                self.full = true;
+            }
+            return Err(fmt::Error);
+        }
+        self.text.push_str(more);
+        Ok(())
+    }
+}
+
 /// The world as the run loop holds it. The adapters get [`Shared`] handles.
 pub(crate) struct Kept<W>(Rc<Cell<W>>);
 
@@ -359,6 +435,8 @@ impl<W: Debug + Hash> Kept<W> {
             recording: true,
             changes: Vec::new(),
             missed: false,
+            size: 0,
+            unmeasured: 0,
             room: 0,
             last: None,
         })))
@@ -372,11 +450,31 @@ impl<W: Debug + Hash> Kept<W> {
     pub(crate) fn snapshot(&self) -> Snapshot {
         self.0.borrow_mut().snapshot()
     }
+    /// Its `Debug` text for a report, cut after [`MOST_SHOWN`] bytes.
     pub(crate) fn text(&self) -> String {
-        format!("{:#?}", self.0.borrow().world)
+        let mut cut = Cut {
+            text: String::new(),
+            full: false,
+        };
+        // An error says that it was cut, or comes from the author's `Debug`.
+        let whole = write!(cut, "{:#?}", self.0.borrow().world).is_ok() && !cut.full;
+        if !whole {
+            cut.text.push_str(if cut.full {
+                "\n... (cut here, after 1 MiB)"
+            } else {
+                "\n... (its `Debug` returned an error here)"
+            });
+        }
+        cut.text
+    }
+    /// How many bytes the world took when it was last measured, which is only
+    /// after [`stop_recording`](Self::stop_recording).
+    pub(crate) fn size(&self) -> usize {
+        self.0.borrow().size
     }
     /// Keeps no more changes. Each one holds the whole world, so a world that
-    /// grows would take ever more time and memory.
+    /// grows would take ever more time and memory. The world is measured
+    /// instead.
     pub(crate) fn stop_recording(&self) {
         self.0.borrow_mut().recording = false;
     }
@@ -409,6 +507,8 @@ impl<W: Debug + Hash> Kept<W> {
 
 #[cfg(test)]
 mod tests {
+    use alloc::borrow::ToOwned;
+
     use super::*;
 
     #[test]
@@ -453,6 +553,30 @@ mod tests {
             // Coming back is a world that it made on the way, too.
             assert_eq!(change.way.more, if change.command < 5 { 0 } else { 2 });
         }
+    }
+
+    #[test]
+    fn a_world_is_measured_once_nothing_is_recorded() {
+        let kept = Kept::new(Vec::<u64>::new());
+        kept.stop_recording();
+        for parts in 1..=100_000_usize {
+            let mut opened = kept.0.borrow_mut();
+            opened.world.push(0);
+            opened.measure();
+            // The last measure is at most so many calls old.
+            let least = parts.saturating_sub(MOST_UNMEASURED) * size_of::<u64>();
+            assert!(opened.size >= least, "{parts}: {}", opened.size);
+        }
+    }
+
+    #[test]
+    fn a_long_text_is_cut_between_characters() {
+        let whole = Kept::new("é".to_owned());
+        assert_eq!(whole.text(), "\"é\"");
+        let text = Kept::new("é".repeat(MOST_SHOWN)).text();
+        let shown = text.strip_suffix("\n... (cut here, after 1 MiB)");
+        // After the quote each character takes two bytes, so one byte is left.
+        assert_eq!(shown.map(str::len), Some(MOST_SHOWN - 1));
     }
 
     #[test]

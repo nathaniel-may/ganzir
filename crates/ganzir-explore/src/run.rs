@@ -803,6 +803,21 @@ impl Session {
         Ok(())
     }
 
+    /// Fails if `size` is over the recording limit, in a wait in which nothing
+    /// is recorded. The application works on there for a share of its steps, so
+    /// what it piles up could fill the memory.
+    fn in_bounds(&mut self, instance: u32, size: usize) -> Result<(), Cut> {
+        if size <= MOST_RECORDED {
+            return Ok(());
+        }
+        Err(self.failed(format!(
+            "instance {instance} went on while an Outcome was as late as it can be, until the \
+             world and the Outcomes that hadn't arrived took more than 1 GiB (the recording \
+             limit). If that can't happen, say so: `assume(OutcomesOnTime)`. Otherwise keep less \
+             in the world and in Outcomes, or lower `max_steps`, which makes the wait shorter"
+        )))
+    }
+
     /// `now`, or the same world as the last event holds it, if there is one.
     ///
     /// The part that a run repeats is kept once, by the earlier run. With its
@@ -955,6 +970,9 @@ impl Session {
         let mut carried: Vec<(Rc<str>, Rc<str>)> = Vec::new();
         let unread: Rc<str> = "".into();
         let mut held = Held::default();
+        // How much `Debug` text the Outcomes have that were reported and
+        // haven't come through. Late ones are among them.
+        let mut pending: usize = 0;
         // The Outcomes that the instance gets in its next step after a wait,
         // and how the late ones among them came through.
         let mut ready = (Vec::new(), Vec::new());
@@ -1003,17 +1021,19 @@ impl Session {
                     .and_then(|i| carried.get(i))
                     .cloned()
                     .unwrap_or_else(|| ("an adapter".into(), "a Command".into()));
+                let outcome: Rc<str> = format!("{:?}", due.outcome).into();
+                let len = outcome.len();
                 self.event(Event::Due {
                     instance,
                     by: Rc::clone(&by),
                     command: Rc::clone(&what),
                     number: due.command,
-                    outcome: format!("{:?}", due.outcome).into(),
+                    outcome,
                     at: hub.now(),
                 })?;
-                due_now.push((due, by, what));
+                due_now.push((due, by, what, len));
             }
-            for (due, by, what) in due_now {
+            for (due, by, what, len) in due_now {
                 let place = self.place(step, What::Due);
                 let until = match self.planned(place, Kind::Late)? {
                     Some(Fault::LateOutcome { clock_moves }) => {
@@ -1049,6 +1069,7 @@ impl Session {
                         outcomes: vec![(number, due.outcome)],
                     });
                 } else if let Some(outcome) = held.behind(due.owner, due.outcome) {
+                    pending = pending.saturating_sub(len);
                     arrived.push((due.owner, outcome));
                 }
             }
@@ -1085,6 +1106,9 @@ impl Session {
                             .collect(),
                         at: hub.now(),
                     })?;
+                    if self.beyond {
+                        self.in_bounds(instance, log.envelope.len())?;
+                    }
                     if let Some((plugin, command)) = given.first() {
                         let (by, what) = (log.name(*plugin), Rc::clone(command));
                         loop {
@@ -1156,11 +1180,15 @@ impl Session {
                             } else {
                                 (Rc::clone(&by), Rc::clone(&command))
                             });
+                            let reported = reports.remove(&number).unwrap_or_default();
+                            for (_, outcome) in &reported {
+                                pending = pending.saturating_add(outcome.len());
+                            }
                             self.event(Event::Carried {
                                 instance,
                                 by,
                                 command,
-                                reported: reports.remove(&number).unwrap_or_default(),
+                                reported,
                                 at: hub.now(),
                                 way,
                                 world: snapshot.clone(),
@@ -1177,6 +1205,9 @@ impl Session {
                                 },
                             };
                             self.place(step, what);
+                        }
+                        if self.beyond {
+                            self.in_bounds(instance, world.size().saturating_add(pending))?;
                         }
                         if let Some(nth) = loss {
                             let place = first.saturating_add(nth);

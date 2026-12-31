@@ -227,6 +227,11 @@ impl Settings {
     /// A run also fails once it has recorded more than 1 GiB of worlds and
     /// Messages, whatever this setting. With the default step limit, that is what
     /// ends an application that goes on without end while its world grows.
+    ///
+    /// While an Outcome is as late as it can be nothing is recorded. The run
+    /// fails there once the world and the Outcomes that haven't arrived take
+    /// more than 1 GiB at one time. What plugins and adapters keep in their own
+    /// state never counts, because Ganzir can't see it.
     #[must_use]
     pub fn max_steps(mut self, steps: u64) -> Self {
         self.max_steps = steps;
