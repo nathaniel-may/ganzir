@@ -309,6 +309,8 @@ fn exploration<B: Fn(Trial<'_>)>(settings: &Settings, body: B) -> Exploration<'_
         seen: Seen::default(),
         bases: Vec::new(),
         coverage: Coverage::new("every_run", settings),
+        kept: 0,
+        most_kept: MOST_KEPT,
         logs: Vec::new(),
     }
 }
@@ -593,4 +595,31 @@ fn a_later_stop_can_let_an_outcome_be_overtaken() {
             if asked.contains("asks") && closed.contains("closes") && noted.contains("asks"))
     });
     assert!(overtaken, "the answer was never late enough");
+}
+
+#[test]
+fn runs_are_kept_only_while_others_can_repeat_them() {
+    let body = |trial: Trial<'_>| {
+        trial.run(0, |jobs| two_workers(&jobs, 1, [3, 2]));
+    };
+    for faults in 0..=2 {
+        let settings = Settings::default().faults(faults);
+        let mut explored = exploration(&settings, body);
+        explored.all().unwrap_or_else(|failure| panic!("{failure}"));
+        assert_eq!(explored.kept, 0, "with {faults} faults");
+    }
+
+    // Room for the run without a fault, but not for all with one.
+    let settings = Settings::default().faults(2);
+    let mut explored = exploration(&settings, body);
+    explored.most_kept = 20_000;
+    let failure = explored
+        .all()
+        .map_or_else(|failure| failure, |()| panic!("it had room"));
+    assert_eq!(failure.kind(), FailureKind::OverLimit, "{failure}");
+    assert!(failure.runs() > 1, "{failure}");
+    assert!(
+        failure.to_string().contains("keep less in the world"),
+        "{failure}"
+    );
 }

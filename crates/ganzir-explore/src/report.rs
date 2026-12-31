@@ -361,7 +361,8 @@ pub enum FailureKind {
     /// A run didn't repeat the part it shares with an earlier one: it went
     /// another way, or failed, before its new fault.
     NotRepeatable,
-    /// The runs go over [`Settings::max_runs`].
+    /// The runs go over [`Settings::max_runs`], or those that others repeat
+    /// take more than 2 GiB of memory.
     OverLimit,
     /// The application's plugins don't fit together.
     Preflight,
@@ -432,7 +433,7 @@ impl Failure {
         self.0.plan.as_ref()
     }
     /// About how many runs the exploration needs in all, up to the number of
-    /// faults it stopped at, for [`FailureKind::OverLimit`].
+    /// faults it stopped at, if they go over [`Settings::max_runs`].
     #[must_use]
     pub fn estimate(&self) -> Option<u64> {
         self.0.estimate

@@ -457,7 +457,17 @@ impl Restart {
 /// The restarts already explored, each with the weight of faults that was
 /// left for what follows it.
 #[derive(Debug, Default)]
-pub(crate) struct Seen(BTreeMap<(u64, Restart), u32>);
+pub(crate) struct Seen {
+    restarts: BTreeMap<(u64, Restart), u32>,
+    /// How many bytes their worlds take.
+    size: usize,
+}
+
+/// The most bytes that the worlds of restarts already explored may take: 1 GiB.
+///
+/// Past it no more are noted. The runs that could have been skipped are done
+/// then, so an exploration takes longer but finds the same.
+const MOST_SEEN: usize = 1 << 30;
 
 impl Seen {
     fn key(settings: &Settings, order: u64, restart: &Restart) -> (u64, Restart) {
@@ -477,14 +487,25 @@ impl Seen {
     ) -> bool {
         !settings.thorough
             && self
-                .0
+                .restarts
                 .get(&Self::key(settings, order, restart))
                 .is_some_and(|known| *known >= left)
     }
-    /// Notes `restart` as explored.
+    /// Notes `restart` as explored, if there is room.
     pub(crate) fn insert(&mut self, settings: &Settings, order: u64, restart: &Restart, left: u32) {
-        if !settings.thorough {
-            self.0.insert(Self::key(settings, order, restart), left);
+        if settings.thorough {
+            return;
+        }
+        let key = Self::key(settings, order, restart);
+        if let Some(known) = self.restarts.get_mut(&key) {
+            *known = left;
+            return;
+        }
+        let taken = restart.world.len().saturating_add(restart.text.len());
+        let size = self.size.saturating_add(taken);
+        if size <= MOST_SEEN {
+            self.size = size;
+            self.restarts.insert(key, left);
         }
     }
 }
@@ -558,6 +579,8 @@ pub(crate) struct Session {
     pub(crate) events: Vec<Rc<Event>>,
     /// How many bytes `events` hold, up to [`MOST_RECORDED`].
     pub(crate) recorded: usize,
+    /// How many of those the run shares with the one that it repeats.
+    pub(crate) repeated: usize,
     /// The bytes of the last world that `recorded` counts.
     pub(crate) counted: Option<Rc<[u8]>>,
     pub(crate) points: Vec<Point>,
@@ -753,8 +776,7 @@ impl Session {
         if let Some(world) = event.world()
             && !(self.counted.as_ref()).is_some_and(|last| Rc::ptr_eq(last, &world.bytes))
         {
-            let size = world.bytes.len().saturating_add(world.text.len());
-            self.recorded = self.recorded.saturating_add(size);
+            self.recorded = self.recorded.saturating_add(world.size());
             self.counted = Some(Rc::clone(&world.bytes));
         }
         let instance = event.instance();
@@ -823,6 +845,7 @@ impl Session {
             return Err(self.ended_early());
         }
         self.settled = true;
+        self.repeated = self.recorded;
         Ok(())
     }
 
@@ -1087,6 +1110,7 @@ impl Session {
                         }
                         let before = hub.carried_out();
                         log.chosen.clear();
+                        world.set_room(MOST_RECORDED.saturating_sub(self.recorded));
                         driver.execute(&mut hub, &mut log, &mut scheduler);
                         let count = hub.carried_out().saturating_sub(before);
                         let mut reports = reports(&hub, before);

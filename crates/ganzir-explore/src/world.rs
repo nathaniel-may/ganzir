@@ -156,12 +156,19 @@ struct Opened<W> {
     /// Whether `changes` is kept.
     recording: bool,
     changes: Vec<Change>,
+    /// How many more bytes `changes` may take.
+    room: usize,
     /// What the world was when it was last looked at.
     last: Option<Snapshot>,
 }
 
 impl<W: Debug + Hash> Opened<W> {
-    /// Keeps the world as `command` has just left it.
+    /// Keeps the world as `command` has just left it, while there is room.
+    ///
+    /// One batch can hold any number of Commands, and the run loop sees what
+    /// they changed only after the last. So this stops after the Command that
+    /// takes more than the room. Counting what is kept then fails the run
+    /// before it gets to a Command whose change is missing.
     fn record(&mut self, command: u64) {
         let before = self.last.clone();
         let world = self.snapshot();
@@ -175,12 +182,20 @@ impl<W: Debug + Hash> Opened<W> {
                     change.way.pass(&before);
                 }
             }
-            None => self.changes.push(Change {
-                command,
-                changed,
-                way: Way::default(),
-                world,
-            }),
+            None => {
+                // The Command before is done, so what it takes is known.
+                let taken = self.changes.last().map_or(0, Change::size);
+                let Some(room) = self.room.checked_sub(taken) else {
+                    return;
+                };
+                self.room = room;
+                self.changes.push(Change {
+                    command,
+                    changed,
+                    way: Way::default(),
+                    world,
+                });
+            }
         }
     }
     /// The world as it is now. One that hasn't changed shares its text and
@@ -202,6 +217,14 @@ pub(crate) struct Change {
     pub(crate) way: Way,
     /// The world after it.
     pub(crate) world: Snapshot,
+}
+
+impl Change {
+    /// How many bytes it takes that the world before it doesn't.
+    fn size(&self) -> usize {
+        let world = if self.changed { self.world.size() } else { 0 };
+        world.saturating_add(self.way.text_len())
+    }
 }
 
 /// The worlds that one Command made on the way to its last one.
@@ -261,6 +284,10 @@ pub(crate) struct Snapshot {
 }
 
 impl Snapshot {
+    /// How many bytes it takes.
+    pub(crate) fn size(&self) -> usize {
+        self.bytes.len().saturating_add(self.text.len())
+    }
     fn of<W: Debug + Hash>(world: &W) -> Self {
         let mut bytes = Collect(Vec::new());
         world.hash(&mut bytes);
@@ -295,6 +322,7 @@ impl<W: Debug + Hash> Kept<W> {
             world,
             recording: true,
             changes: Vec::new(),
+            room: 0,
             last: None,
         })))
     }
@@ -315,6 +343,10 @@ impl<W: Debug + Hash> Kept<W> {
     pub(crate) fn stop_recording(&self) {
         self.0.borrow_mut().recording = false;
     }
+    /// Sets how many bytes the changes may take until they are taken.
+    pub(crate) fn set_room(&self, room: usize) {
+        self.0.borrow_mut().room = room;
+    }
     pub(crate) fn take_changes(&self) -> Vec<Change> {
         core::mem::take(&mut self.0.borrow_mut().changes)
     }
@@ -329,6 +361,26 @@ impl<W: Debug + Hash> Kept<W> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_batch_keeps_no_more_than_there_is_room_for() {
+        let kept = Kept::new(0_u64);
+        let size = kept.snapshot().size();
+        kept.set_room(size * 3);
+        for command in 0..1_000 {
+            let mut opened = kept.0.borrow_mut();
+            // One on the way, too: its text counts.
+            for _ in 0..2 {
+                opened.world += 1;
+                opened.record(command);
+            }
+        }
+        let changes = kept.take_changes();
+        let taken: usize = changes.iter().map(Change::size).sum();
+        // It goes over, so that the run fails, but by one Command only.
+        assert!(taken > size * 3, "{taken}");
+        assert!(changes.len() <= 4, "{}", changes.len());
+    }
 
     #[test]
     fn writes_never_run_into_each_other() {
