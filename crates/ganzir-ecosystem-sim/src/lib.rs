@@ -13,6 +13,20 @@
 //! only through [`SimCx`]. It must never access files, sockets, threads, the
 //! real clock, randomness, or the environment.
 //!
+//! So it is repeatable: the same Commands give the same Outcomes at the same
+//! virtual times. Take the time from [`SimCx::now`]. Take random numbers from a
+//! generator with a fixed seed, kept in the adapter's state. Keep anything
+//! whose order can show in a `BTreeMap`, a `BTreeSet` or a `Vec`: a `HashMap`
+//! iterates in another order each time. An adapter around something real, such
+//! as a database server or a subprocess, isn't a simulated adapter. Test it on
+//! the Tokio runtime.
+//!
+//! There is one more thing an adapter may use: the world of a
+//! `ganzir-explore` test, which several adapters and instances share. That
+//! doesn't weaken replay, because an exploration never replays a recorded
+//! trace over it. Each of its runs builds the world anew and carries out every
+//! Command again.
+//!
 //! Put simulated adapters in a `#![no_std]` crate with `no_std` dependencies,
 //! as Ganzir does, to keep standard-library effect APIs out of their reach.
 //! Running replay on adapters with effects is unsupported and could lead
@@ -121,14 +135,25 @@ impl<M: 'static> Executes<M> for Sim {
         A: Adapter<Ecosystem = Self>,
         M: Contains<A::Outcome>,
     {
+        if hub.power_is_cut() {
+            return;
+        }
+        let command = hub.carried_out;
         let mut cx = SimCx {
             now: hub.now,
+            command,
             scheduled: Vec::new(),
         };
         tracing::trace_span!(target: "ganzir::ecosystem", "adapter", plugin = owner.index() as u64)
             .in_scope(|| adapter.execute(cmd, &mut cx));
+        hub.carried_out = command.saturating_add(1);
         for (at, o) in cx.scheduled {
-            hub.timeline.insert((at, hub.next), (owner, M::inject(o)));
+            let due = DueOutcome {
+                owner,
+                command,
+                outcome: M::inject(o),
+            };
+            hub.timeline.insert((at, hub.next), due);
             hub.next = hub.next.wrapping_add(1);
         }
     }
@@ -149,12 +174,12 @@ impl DriverDefaults for Sim {
 }
 
 /// A point on the simulation's virtual clock, in milliseconds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub struct VirtualTime(pub u64);
 
 /// A length of virtual time, in milliseconds: the [`Sim`] Ecosystem's
 /// [`Duration`](Ecosystem::Duration).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub struct VirtualDuration(pub u64);
 
 /// What a simulation adapter gets for one Command: the virtual clock, and a
@@ -168,6 +193,7 @@ pub struct VirtualDuration(pub u64);
 /// See the [crate example](crate#examples) for reporting an Outcome from an adapter.
 pub struct SimCx<O> {
     now: VirtualTime,
+    command: u64,
     scheduled: Vec<(VirtualTime, O)>,
 }
 impl<O> SimCx<O> {
@@ -175,6 +201,16 @@ impl<O> SimCx<O> {
     #[must_use]
     pub fn now(&self) -> VirtualTime {
         self.now
+    }
+    /// The number of this Command among those the instance's adapters have
+    /// carried out, counted from 0.
+    ///
+    /// It lets a test kit tell which Command did what, as `ganzir-explore`
+    /// does for a world that several adapters share. An adapter's own
+    /// behavior has no use for it. [`DueOutcome::command`] is the same number.
+    #[must_use]
+    pub fn command(&self) -> u64 {
+        self.command
     }
     /// Schedules `o` to arrive at `at`, or now if `at` has passed.
     pub fn schedule_at(&mut self, at: VirtualTime, o: O) {
@@ -187,16 +223,55 @@ impl<O> SimCx<O> {
     }
 }
 
+/// An Outcome that is due, with where it came from:
+/// [`SimHub::take_due_outcomes`].
+///
+/// `#[non_exhaustive]`: only the Hub builds one, so a later release may add a
+/// field.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct DueOutcome<M> {
+    /// The plugin whose adapter reported it.
+    pub owner: PluginId,
+    /// The number of the Command it was reported for, as
+    /// [`SimCx::command`] gave it.
+    pub command: u64,
+    /// The Outcome, in the application's enum.
+    pub outcome: M,
+}
+
 /// The simulation runtime's side: the virtual clock, and one timeline of
 /// every adapter's Outcomes.
 ///
 /// Outcomes are already in the application's enum `M`, each with the plugin that
 /// owns it. Outcomes due at the same time leave in the order they were
 /// scheduled. The clock never moves backwards.
+///
+/// # Simulating a fault
+///
+/// A runtime that tests what happens when an instance is cut short uses
+/// [`cut_power_after`](Self::cut_power_after), and one that delays an Outcome
+/// takes them with [`take_due_outcomes`](Self::take_due_outcomes). Only the
+/// holder of the Hub can do either, so no fault reaches a run whose runtime
+/// didn't ask for one: an adapter never sees the Hub, and `ganzir-sim` calls
+/// neither.
+///
+/// ```
+/// use ganzir_ecosystem_sim::{SimHub, VirtualTime};
+///
+/// let mut hub = SimHub::<()>::new(VirtualTime(0));
+/// assert!(!hub.power_is_cut());
+/// hub.cut_power_after(0);
+/// assert!(hub.power_is_cut());
+/// assert_eq!(hub.carried_out(), 0);
+/// ```
 pub struct SimHub<M> {
     now: VirtualTime,
-    timeline: BTreeMap<(VirtualTime, u64), (PluginId, M)>,
+    timeline: BTreeMap<(VirtualTime, u64), DueOutcome<M>>,
     next: u64,
+    carried_out: u64,
+    /// The value of `carried_out` at which the power goes, if it does.
+    power_until: Option<u64>,
 }
 impl<M> SimHub<M> {
     /// An empty timeline with the clock at `start`.
@@ -206,7 +281,32 @@ impl<M> SimHub<M> {
             now: start,
             timeline: BTreeMap::new(),
             next: 0,
+            carried_out: 0,
+            power_until: None,
         }
+    }
+    /// How many Commands the adapters have carried out.
+    #[must_use]
+    pub fn carried_out(&self) -> u64 {
+        self.carried_out
+    }
+    /// Cuts the power once the adapters have carried out `commands` more
+    /// Commands.
+    ///
+    /// From then on [`Driver::execute`](ganzir::Driver::execute) drops each
+    /// Command without running its adapter, even in the middle of a batch.
+    /// The runtime checks [`power_is_cut`](Self::power_is_cut) after each
+    /// `execute` and ends the instance: nothing else stops. A second call
+    /// replaces the first.
+    pub fn cut_power_after(&mut self, commands: u64) {
+        self.power_until = Some(self.carried_out.saturating_add(commands));
+    }
+    /// Whether the power that [`cut_power_after`](Self::cut_power_after) cuts
+    /// has gone.
+    #[must_use]
+    pub fn power_is_cut(&self) -> bool {
+        self.power_until
+            .is_some_and(|until| self.carried_out >= until)
     }
     /// The current virtual time.
     #[must_use]
@@ -223,6 +323,14 @@ impl<M> SimHub<M> {
     /// its owner, in the order they arrive: the `arrived` a runtime passes
     /// to [`Driver::step`](ganzir::Driver::step).
     pub fn take_due(&mut self) -> Vec<(PluginId, M)> {
+        self.take_due_outcomes()
+            .into_iter()
+            .map(|due| (due.owner, due.outcome))
+            .collect()
+    }
+    /// [`take_due`](Self::take_due), with the Command each Outcome was
+    /// reported for.
+    pub fn take_due_outcomes(&mut self) -> Vec<DueOutcome<M>> {
         let mut due = Vec::new();
         while let Some(entry) = self.timeline.first_entry() {
             if entry.key().0 > self.now {
@@ -240,7 +348,7 @@ impl<M> SimHub<M> {
     pub fn pop_next(&mut self) -> Option<(PluginId, M)> {
         let ((at, _), next) = self.timeline.pop_first()?;
         self.advance_to(at);
-        Some(next)
+        Some((next.owner, next.outcome))
     }
     /// Moves the clock to `t`, or leaves it if `t` has passed.
     pub fn advance_to(&mut self, t: VirtualTime) {
@@ -319,10 +427,50 @@ mod tests {
         assert!(matches!(popped, Some((owner, Msg::Rang(Rang))) if owner.index() == 0));
     }
 
+    /// A driver whose Bell has just been given its Command, and the Hub.
+    fn rung(hub: &mut SimHub<Msg>) {
+        let mut driver = App::<Sim, Msg>::builder()
+            .add_plugin((Bell, RingAtFive))
+            .add_plugin((Bell, RingAtFive))
+            .build()
+            .expect("two Bells pass Preflight")
+            .into_driver();
+        driver.start(&mut NoWitness, Sim::default_settings());
+        driver.step(hub.now(), hub.take_due(), &mut NoWitness, &mut PluginOrder);
+        driver.execute(hub, &mut NoWitness, &mut PluginOrder);
+    }
+
+    #[test]
+    fn a_power_cut_drops_the_rest_of_the_batch() {
+        let mut hub = SimHub::new(VirtualTime(0));
+        hub.cut_power_after(1);
+        assert!(!hub.power_is_cut());
+        rung(&mut hub);
+        assert!(hub.power_is_cut());
+        assert_eq!(hub.carried_out(), 1);
+        hub.advance_to(VirtualTime(5));
+        assert_eq!(hub.take_due().len(), 1);
+    }
+
+    #[test]
+    fn a_due_outcome_names_its_command() {
+        let mut hub = SimHub::new(VirtualTime(0));
+        rung(&mut hub);
+        assert!(!hub.power_is_cut());
+        hub.advance_to(VirtualTime(5));
+        let due: Vec<_> = hub
+            .take_due_outcomes()
+            .iter()
+            .map(|due| (due.owner.index(), due.command))
+            .collect();
+        assert_eq!(due, [(0, 0), (1, 1)]);
+    }
+
     #[test]
     fn scheduling_in_the_past_uses_the_current_time() {
         let mut cx = SimCx {
             now: VirtualTime(10),
+            command: 0,
             scheduled: Vec::new(),
         };
         for at in [5, 10, 15] {
