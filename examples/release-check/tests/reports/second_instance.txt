@@ -1,0 +1,28 @@
+releases_the_candidate_once failed with 1 fault:
+
+    assertion `left == right` failed
+      left: [Revision("b2c4e6f"), Revision("b2c4e6f")]
+     right: [Revision("b2c4e6f")]
+
+What went wrong around it:
+  1. At 0 ms, before `#0 release-gate` of instance 1 carried out `ReadCheck`, a second instance worked on the same world to its end.
+     If this can't happen, say so: `assume(OneInstance)`.
+
+The world at the end:
+    World {
+        report: Passed(
+            Revision(
+                "b2c4e6f",
+            ),
+        ),
+        released: [
+            Revision(
+                "b2c4e6f",
+            ),
+            Revision(
+                "b2c4e6f",
+            ),
+        ],
+    }
+
+Found on run 2, under order 0 (the seed of Ganzir's own choices). Running the test again gives the same report.

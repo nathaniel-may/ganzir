@@ -1,0 +1,691 @@
+//! What each fault does to a run, which correct programs survive it, and how
+//! each kind of failure is reported.
+#![allow(clippy::expect_used, clippy::panic, reason = "tests")]
+
+extern crate alloc;
+
+use alloc::borrow::Cow;
+use alloc::collections::BTreeSet;
+use std::collections::HashSet;
+use std::sync::Mutex;
+use std::time::SystemTime;
+
+use ganzir::{
+    Adapter, App, AppBuilder, HoldKey, Logic, LogicDefinition, Out, Plugins, ShutdownRequested,
+    Started, Starting, Wiring,
+};
+use ganzir_ecosystem_sim::{Sim, SimCx, VirtualDuration, VirtualTime};
+use ganzir_explore::{
+    Coverage, Explorer, Failure, FailureKind, Fault, Settings, Shared, TEN_YEARS, explore,
+};
+
+/// The outcome of a [`Write`], back from the adapter.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Wrote(pub u32);
+ganzir_macros::outcome!(Wrote);
+ganzir_macros::messages! { pub enum Msg { Wrote(Wrote) } }
+
+/// Tells the adapter to write a number, and to answer after a while.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Write {
+    number: u32,
+    takes: u64,
+}
+
+/// What was written, and when.
+type Notes = Vec<(u32, u64)>;
+
+struct Notebook(Shared<Notes>);
+
+impl Adapter for Notebook {
+    type Ecosystem = Sim;
+    type Command = Write;
+    type Outcome = Wrote;
+    fn execute(&mut self, Write { number, takes }: Write, cx: &mut SimCx<Wrote>) {
+        let now = cx.now().0;
+        self.0.change(cx, |notes| notes.push((number, now)));
+        cx.schedule_at(VirtualTime(now + takes), Wrote(number));
+    }
+}
+
+/// Logic given as plain functions, so each test shows its own.
+struct Script {
+    started: fn(&mut Out<Msg, Self>),
+    wrote: fn(u32, &mut Out<Msg, Self>),
+    /// Starts under a Hold, which the Outcome of a Write of 0 releases.
+    hold: bool,
+    held: Option<HoldKey>,
+}
+
+impl LogicDefinition for Script {
+    type Command = Write;
+    type Outcome = Wrote;
+    fn name() -> Cow<'static, str> {
+        "script".into()
+    }
+}
+
+impl Logic<Msg> for Script {
+    fn wire(w: &mut Wiring<Self, Msg>) {
+        w.on(|this: &mut Self, _: &Starting, out: &mut Out<Msg, Self>| {
+            if this.hold {
+                this.held = out.hold("open the notebook");
+                out.command(write(0, 0));
+            }
+        })
+        .on(|this: &mut Self, _: &Started, out: &mut Out<Msg, Self>| (this.started)(out))
+        .on(|this: &mut Self, wrote: &Wrote, out: &mut Out<Msg, Self>| {
+            if let Some(key) = this.held.take_if(|_| wrote.0 == 0) {
+                out.release(key);
+            } else {
+                (this.wrote)(wrote.0, out);
+            }
+        });
+    }
+}
+
+fn write(number: u32, takes: u64) -> Write {
+    Write { number, takes }
+}
+
+fn script(started: fn(&mut Out<Msg, Script>), wrote: fn(u32, &mut Out<Msg, Script>)) -> Script {
+    Script {
+        started,
+        wrote,
+        hold: false,
+        held: None,
+    }
+}
+
+/// Writes 1, and stops once that is done.
+fn write_and_stop() -> Script {
+    script(
+        |out| out.command(write(1, 0)),
+        |_, out| out.send(ShutdownRequested),
+    )
+}
+
+/// Ignores everything.
+fn idle() -> Script {
+    script(|_| {}, |_, _| {})
+}
+
+fn one(script: Script, world: Shared<Notes>) -> AppBuilder<Sim, Msg, impl Plugins<Sim, Msg>> {
+    App::builder().add_plugin((script, Notebook(world)))
+}
+
+fn two(a: Script, b: Script, world: Shared<Notes>) -> AppBuilder<Sim, Msg, impl Plugins<Sim, Msg>> {
+    App::builder()
+        .add_plugin((a, Notebook(world.clone())))
+        .add_plugin((b, Notebook(world)))
+}
+
+/// Explores `application` and returns every world it ended in.
+fn ends<P: Plugins<Sim, Msg>>(
+    settings: &Settings,
+    application: impl Fn(Shared<Notes>) -> AppBuilder<Sim, Msg, P>,
+) -> (BTreeSet<Notes>, Result<Coverage, Failure>) {
+    let ends = Mutex::new(BTreeSet::new());
+    let result = explore("the_test", settings, |sim| {
+        let end = sim.run(vec![], &application);
+        ends.lock().expect("one thread").insert(end);
+    });
+    (ends.into_inner().expect("one thread"), result)
+}
+
+fn only_power() -> Settings {
+    Settings::default()
+        .one_instance()
+        .never_stopped()
+        .outcomes_on_time()
+}
+
+fn only_late() -> Settings {
+    Settings::default()
+        .one_instance()
+        .never_stopped()
+        .power_stays_on()
+}
+
+fn only_stop() -> Settings {
+    Settings::default()
+        .one_instance()
+        .power_stays_on()
+        .outcomes_on_time()
+}
+
+fn only_second() -> Settings {
+    Settings::default().never_stopped().outcomes_on_time()
+}
+
+#[test]
+fn a_power_loss_in_a_batch_leaves_the_rest_of_it_undone() {
+    let (ends, result) = ends(&only_power(), |w| {
+        let both = script(
+            |out| {
+                out.command(write(1, 0));
+                out.command(write(2, 0));
+            },
+            |n, out| {
+                if n == 2 {
+                    out.send(ShutdownRequested);
+                }
+            },
+        );
+        one(both, w)
+    });
+    result.unwrap_or_else(|f| panic!("{f}"));
+    let late = TEN_YEARS.0;
+    let expected: BTreeSet<Notes> = [
+        vec![(1, 0), (2, 0)],
+        // The power went after the first of the two.
+        vec![(1, 0), (1, 0), (2, 0)],
+        vec![(1, 0), (1, late), (2, late)],
+        vec![(1, 0), (2, 0), (1, 0), (2, 0)],
+        vec![(1, 0), (2, 0), (1, late), (2, late)],
+    ]
+    .into();
+    assert_eq!(ends, expected);
+}
+
+#[test]
+fn a_late_outcome_is_overtaken_by_another_adapters() {
+    // Each plugin writes its next number once the one before is done. The run
+    // stops when 13 is done.
+    let application = |w| {
+        let a = script(
+            |out| out.command(write(1, 10)),
+            |n, out| {
+                if n == 1 {
+                    out.command(write(2, 0));
+                }
+            },
+        );
+        let b = script(
+            |out| out.command(write(11, 20)),
+            |n, out| match n {
+                11 | 12 => out.command(write(n + 1, 20)),
+                _ => out.send(ShutdownRequested),
+            },
+        );
+        two(a, b, w)
+    };
+    let (ends, result) = ends(&only_late().faults(2), application);
+    let covered = result.unwrap_or_else(|f| panic!("{f}"));
+    let second_write: BTreeSet<Option<u64>> = ends
+        .iter()
+        .map(|notes| notes.iter().find(|(n, _)| *n == 2).map(|(_, at)| *at))
+        .collect();
+    // On time at 10, after one more move at 20, and after two at 40.
+    assert!(second_write.contains(&Some(10)), "{ends:?}");
+    assert!(second_write.contains(&Some(20)), "{ends:?}");
+    assert!(second_write.contains(&Some(40)), "{ends:?}");
+    assert!(covered.largest_clock_moves() >= 2, "{covered}");
+}
+
+#[test]
+fn an_outcome_that_nothing_overtakes_changes_nothing() {
+    let (ends, result) = ends(&only_late(), |w| one(write_and_stop(), w));
+    let covered = result.unwrap_or_else(|f| panic!("{f}"));
+    assert_eq!(ends, [vec![(1, 0)]].into());
+    assert_eq!(covered.largest_clock_moves(), 0, "{covered}");
+    let text = covered.to_string();
+    assert!(text.contains("until nothing else was left to do"), "{text}");
+}
+
+#[test]
+fn a_stop_is_followed_by_a_fresh_instance() {
+    let (ends, result) = ends(&only_stop(), |w| one(write_and_stop(), w));
+    result.unwrap_or_else(|f| panic!("{f}"));
+    // Stopped before it wrote, the first instance leaves all to the second.
+    assert_eq!(ends, [vec![(1, 0)], vec![(1, 0), (1, 0)]].into());
+}
+
+#[test]
+fn the_first_instance_goes_on_when_the_second_one_ended() {
+    // It writes at once, and is done 7 ms later.
+    let (ends, result) = ends(&only_second(), |w| {
+        let slow = script(
+            |out| out.command(write(1, 7)),
+            |_, out| out.send(ShutdownRequested),
+        );
+        one(slow, w)
+    });
+    result.unwrap_or_else(|f| panic!("{f}"));
+    assert!(ends.contains(&vec![(1, 0), (1, 7)]), "{ends:?}");
+    // The second one's power went after its Command, before any time passed.
+    assert!(ends.contains(&vec![(1, 0), (1, 0)]), "{ends:?}");
+}
+
+#[test]
+fn a_late_outcome_may_make_a_program_miss_its_starting_deadline() {
+    // Both release a Hold once their first Outcome is there. Either one can
+    // be late, and the deadline is the next thing the clock moves to.
+    let application = |w| {
+        let holding = Script {
+            hold: true,
+            ..write_and_stop()
+        };
+        let slow = Script {
+            hold: true,
+            ..idle()
+        };
+        two(holding, slow, w)
+    };
+    for faults in [1, 2] {
+        let (ends, result) = ends(&Settings::default().faults(faults), application);
+        let covered = result.unwrap_or_else(|f| panic!("{f}"));
+        assert_eq!(covered.largest_clock_moves(), 1, "{covered}");
+        // A fresh instance started after the deadline, with nothing off.
+        let late = |at| at > 0 && at < TEN_YEARS.0;
+        assert!(ends.iter().flatten().any(|(_, at)| late(*at)), "{ends:?}");
+    }
+}
+
+#[test]
+fn a_service_that_waits_for_a_signal_passes() {
+    ganzir_macros::messages! {
+        enum Service { SignalOutcome(ganzir_signal::SignalOutcome) }
+    }
+    for faults in [1, 2] {
+        explore(
+            "service",
+            &Settings::default().faults(faults),
+            |sim: Explorer| {
+                sim.run((), |_| {
+                    App::<Sim, Service>::builder()
+                        .add_plugin(ganzir_signal::plugin(ganzir_signal_sim::SimSignal::never()))
+                });
+            },
+        )
+        .unwrap_or_else(|f| panic!("{f}"));
+    }
+}
+
+#[test]
+fn a_program_that_stalls_only_after_a_fault_fails() {
+    // It takes a note as a sign that all is done, and forgets to stop.
+    struct Look(Shared<Notes>);
+    impl Adapter for Look {
+        type Ecosystem = Sim;
+        type Command = Write;
+        type Outcome = Wrote;
+        fn execute(&mut self, _: Write, cx: &mut SimCx<Wrote>) {
+            let first = self.0.change(cx, |notes| {
+                notes.push((1, 0));
+                notes.len() == 1
+            });
+            if first {
+                cx.submit_now(Wrote(1));
+            }
+        }
+    }
+    let (_, result) = ends(&only_power(), |w| {
+        App::builder().add_plugin((write_and_stop(), Look(w)))
+    });
+    let failure = result.expect_err("the fresh instance waits for ever");
+    assert_eq!(failure.kind(), FailureKind::Instance);
+    let plan = failure.plan().expect("a run failed");
+    assert!(matches!(plan.faults[..], [f] if matches!(f.fault, Fault::PowerLoss { .. })));
+    assert!(
+        failure.to_string().contains("instance 2 stalled at 0 ms"),
+        "{failure}"
+    );
+}
+
+#[test]
+fn an_instance_that_fails_without_a_fault_is_an_ordinary_failure() {
+    let busy = |out: &mut Out<Msg, Script>| out.command(write(1, 0));
+    let (_, endless) = ends(&Settings::default().max_steps(500), |w| {
+        one(script(busy, |_, out| out.command(write(1, 0))), w)
+    });
+    let endless = endless.expect_err("it never exits").to_string();
+    assert!(
+        endless.starts_with("the_test failed without a fault:"),
+        "{endless}"
+    );
+    assert!(endless.contains("took 500 steps"), "{endless}");
+
+    let (_, panics) = ends(&Settings::default(), |w| {
+        one(script(|_| panic!("a bug in a handler"), |_, _| {}), w)
+    });
+    let panics = panics.expect_err("it panics").to_string();
+    assert!(
+        panics.contains("The application panicked: a bug in a handler"),
+        "{panics}"
+    );
+
+    let (_, late) = ends(&Settings::default(), |w| {
+        let stuck = Script {
+            hold: true,
+            ..idle()
+        };
+        // Nothing carries out its Command in time.
+        struct Slow(#[expect(dead_code, reason = "keeps the handle")] Shared<Notes>);
+        impl Adapter for Slow {
+            type Ecosystem = Sim;
+            type Command = Write;
+            type Outcome = Wrote;
+            fn execute(&mut self, _: Write, _: &mut SimCx<Wrote>) {}
+        }
+        App::builder().add_plugin((stuck, Slow(w)))
+    });
+    let late = late.expect_err("it never starts").to_string();
+    assert!(late.contains("Starting's deadline passed"), "{late}");
+}
+
+#[test]
+fn a_world_on_which_no_instance_can_start_ends_the_run() {
+    // A number that was written before gets no Outcome.
+    struct Once(Shared<Notes>);
+    impl Adapter for Once {
+        type Ecosystem = Sim;
+        type Command = Write;
+        type Outcome = Wrote;
+        fn execute(&mut self, w: Write, cx: &mut SimCx<Wrote>) {
+            let first = self.0.change(cx, |notes| {
+                let first = notes.iter().all(|(n, _)| *n != w.number);
+                notes.push((w.number, 0));
+                first
+            });
+            if first {
+                cx.submit_now(Wrote(w.number));
+            }
+        }
+    }
+    let (_, result) = ends(&only_power().max_steps(200), |w| {
+        let holding = Script {
+            hold: true,
+            ..write_and_stop()
+        };
+        App::builder().add_plugin((holding, Once(w)))
+    });
+    let failure = result.expect_err("it can't start again").to_string();
+    assert!(
+        failure.contains("kept missing a phase deadline"),
+        "{failure}"
+    );
+}
+
+#[test]
+fn a_program_that_does_not_repeat_fails() {
+    let causes = "A `HashSet` or `HashMap` whose order shows, a real clock, and a random number";
+    let causes = causes.to_lowercase();
+
+    let unordered = |out: &mut Out<Msg, Script>| {
+        for number in (0..20).collect::<HashSet<u32>>() {
+            out.command(write(number, 0));
+        }
+    };
+    let (_, result) = ends(&Settings::default(), |w| {
+        one(
+            script(unordered, |n, out| {
+                if n == 7 {
+                    out.send(ShutdownRequested);
+                }
+            }),
+            w,
+        )
+    });
+    let failure = result.expect_err("the order differs");
+    assert_eq!(failure.kind(), FailureKind::NotRepeatable, "{failure}");
+    assert!(
+        failure.to_string().to_lowercase().contains(&causes),
+        "{failure}"
+    );
+
+    struct RealClock(Shared<Notes>);
+    impl Adapter for RealClock {
+        type Ecosystem = Sim;
+        type Command = Write;
+        type Outcome = Wrote;
+        fn execute(&mut self, w: Write, cx: &mut SimCx<Wrote>) {
+            let real = SystemTime::now()
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .expect("after 1970")
+                .as_nanos();
+            let real = u64::try_from(real).expect("before 2554");
+            self.0.change(cx, |notes| notes.push((w.number, real)));
+            cx.submit_now(Wrote(w.number));
+        }
+    }
+    let (_, result) = ends(&Settings::default(), |w| {
+        App::builder().add_plugin((write_and_stop(), RealClock(w)))
+    });
+    let failure = result.expect_err("the time differs");
+    assert_eq!(failure.kind(), FailureKind::NotRepeatable, "{failure}");
+    assert!(
+        failure.to_string().to_lowercase().contains(&causes),
+        "{failure}"
+    );
+}
+
+#[test]
+fn misuse_says_what_to_do() {
+    let failure = explore("never", &Settings::default(), |_| {}).expect_err("no run");
+    assert_eq!(failure.kind(), FailureKind::NeverRan);
+    assert!(
+        failure
+            .to_string()
+            .contains("Call `sim.run(world, application)`"),
+        "{failure}"
+    );
+
+    let kept = Mutex::new(vec![]);
+    // A handle isn't `Send`, so it can't leave the thread, but it can leave
+    // the application.
+    let (_, result) = ends(&Settings::default(), |w| {
+        kept.lock().expect("one thread").push(w.clone());
+        one(write_and_stop(), w)
+    });
+    let failure = result.expect_err("a handle is alive");
+    assert_eq!(failure.kind(), FailureKind::WorldKept);
+    assert!(
+        failure
+            .to_string()
+            .contains("Keep each `Shared` only in the adapters"),
+        "{failure}"
+    );
+
+    let failure = explore("wiring", &Settings::default(), |sim: Explorer| {
+        ganzir_macros::messages! { enum Two { Wrote(Wrote) } }
+        struct Deaf;
+        impl LogicDefinition for Deaf {
+            type Command = Write;
+            type Outcome = Wrote;
+            fn name() -> Cow<'static, str> {
+                "deaf".into()
+            }
+        }
+        impl Logic<Two> for Deaf {
+            fn wire(_: &mut Wiring<Self, Two>) {}
+        }
+        sim.run(vec![], |w| {
+            App::<Sim, Two>::builder().add_plugin((Deaf, Notebook(w)))
+        });
+    })
+    .expect_err("an unhandled Outcome");
+    assert_eq!(failure.kind(), FailureKind::Preflight, "{failure}");
+}
+
+#[test]
+fn a_sample_is_drawn_by_its_seed_and_says_so() {
+    let sampled = |seed| {
+        let settings = Settings::default().faults(3).max_runs(100).sample(20, seed);
+        let (_, result) = ends(&settings, |w| one(write_and_stop(), w));
+        result.unwrap_or_else(|f| panic!("{f}"))
+    };
+    let covered = sampled(1);
+    let (runs, about) = covered.sampled().expect("it was sampled");
+    assert_eq!(runs, 20);
+    assert!(about > 100, "{covered}");
+    let text = covered.to_string();
+    assert!(
+        text.contains(&format!("sampled 20 of about {about}")),
+        "{text}"
+    );
+    assert_eq!(sampled(1), covered);
+}
+
+#[test]
+fn a_sample_claims_no_more_than_it_tried() {
+    let covered = |settings: &Settings| {
+        let (_, result) = ends(settings, |w| one(write_and_stop(), w));
+        result.unwrap_or_else(|f| panic!("{f}")).to_string()
+    };
+    let text = covered(&Settings::default().faults(4).max_runs(30).sample(5, 1));
+    assert!(
+        text.contains("every run for up to 1 fault, then sampled 5 of"),
+        "{text}"
+    );
+    assert!(text.contains("with 2 faults"), "{text}");
+    assert!(
+        text.contains("not tried: more than 2 faults at once"),
+        "{text}"
+    );
+
+    // One run can't have covered every fault, nor both times off.
+    let text = covered(&Settings::default().max_runs(2).sample(1, 1));
+    assert!(text.contains("not tried, the sample has none"), "{text}");
+    assert!(!text.contains("no place for it"), "{text}");
+    assert!(!text.contains("at once or"), "{text}");
+
+    for seed in 0..12 {
+        let text = covered(&only_second().max_runs(2).sample(1, seed));
+        assert!(!text.contains("to its end or until"), "{text}");
+    }
+
+    let text = covered(&Settings::default().faults(0));
+    assert!(
+        text.contains("not tried, the test asks for no faults"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_second_instance_inside_another_loses_its_power_after_each_command() {
+    /// Counts down, and tells who did.
+    struct Counter(Shared<Countdown>, u32);
+    /// Which instance counted, and how much is left.
+    type Countdown = (Vec<u32>, u32);
+    impl Adapter for Counter {
+        type Ecosystem = Sim;
+        type Command = Write;
+        type Outcome = Wrote;
+        fn execute(&mut self, _: Write, cx: &mut SimCx<Wrote>) {
+            let left = self.0.change(cx, |(log, left)| {
+                log.push(self.1);
+                *left = left.saturating_sub(1);
+                *left
+            });
+            cx.submit_now(Wrote(left));
+        }
+    }
+    let ends = Mutex::new(BTreeSet::new());
+    let settings = Settings::default()
+        .faults(3)
+        .never_stopped()
+        .outcomes_on_time();
+    explore("countdown", &settings, |sim| {
+        let instances = Mutex::new(0);
+        let end = sim.run((vec![], 3), |w| {
+            let mut instance = instances.lock().expect("one thread");
+            *instance += 1;
+            let count = script(
+                |out| out.command(write(0, 0)),
+                |left, out| match left {
+                    0 => out.send(ShutdownRequested),
+                    _ => out.command(write(0, 0)),
+                },
+            );
+            App::<Sim, Msg>::builder().add_plugin((count, Counter(w, *instance)))
+        });
+        ends.lock().expect("one thread").insert(end.0);
+    })
+    .unwrap_or_else(|f| panic!("{f}"));
+    let ends = ends.into_inner().expect("one thread");
+    // The third one, inside the second, after one Command and after two.
+    assert!(ends.contains(&vec![3, 2, 2, 1]), "{ends:?}");
+    assert!(ends.contains(&vec![3, 3, 2, 1]), "{ends:?}");
+}
+
+#[test]
+fn the_limit_fails_with_the_choices() {
+    let settings = Settings::default().max_runs(3);
+    let (_, result) = ends(&settings, |w| one(write_and_stop(), w));
+    let failure = result.expect_err("over the limit");
+    assert_eq!(
+        (failure.kind(), failure.runs()),
+        (FailureKind::OverLimit, 1)
+    );
+    let text = failure.to_string();
+    for choice in [
+        "max_runs = ..",
+        "faults = ..",
+        "assume(",
+        "run_all",
+        "sample(",
+    ] {
+        assert!(text.contains(choice), "{text}");
+    }
+    let (_, all) = ends(&settings.run_all(), |w| one(write_and_stop(), w));
+    assert!(all.unwrap_or_else(|f| panic!("{f}")).runs() > 3);
+}
+
+#[test]
+fn each_statement_rules_its_fault_out() {
+    let run = |settings: &Settings| {
+        let (_, result) = ends(settings, |w| two(write_and_stop(), idle(), w));
+        result.unwrap_or_else(|f| panic!("{f}")).to_string()
+    };
+    let all = Settings::default()
+        .power_stays_on()
+        .outcomes_on_time()
+        .never_stopped()
+        .one_instance();
+    let text = run(&all);
+    assert!(text.contains(": 1 run passed"), "{text}");
+    for statement in [
+        "PowerStaysOn",
+        "OutcomesOnTime",
+        "NeverStopped",
+        "OneInstance",
+    ] {
+        assert!(
+            text.contains(&format!("ruled out by `assume({statement})`")),
+            "{text}"
+        );
+    }
+    // A second instance still works to its end when no power goes.
+    let text = run(&Settings::default().power_stays_on());
+    assert!(
+        text.contains("second instance") && text.contains("to its end\n"),
+        "{text}"
+    );
+    // The long time off goes with the time.
+    let text = run(&only_power().time_does_not_matter());
+    assert!(text.contains("power back at once\n"), "{text}");
+    let text = run(&only_power().back_within(VirtualDuration(30)));
+    assert!(text.contains("back at once or 30 ms later\n"), "{text}");
+}
+
+#[test]
+fn orders_and_a_start_time_reach_each_run() {
+    let settings = only_power().faults(0).orders(3).start(VirtualTime(40));
+    let (ends, result) = ends(&settings, |w| one(write_and_stop(), w));
+    assert_eq!(result.unwrap_or_else(|f| panic!("{f}")).runs(), 3);
+    assert_eq!(ends, [vec![(1, 40)]].into());
+}
+
+#[test]
+fn a_failure_is_the_same_every_time() {
+    let report = || {
+        explore("twice", &Settings::default(), |sim| {
+            let end = sim.run(vec![], |w| one(write_and_stop(), w));
+            assert_eq!(end.len(), 1, "written more than once");
+        })
+        .expect_err("a second instance writes again")
+        .to_string()
+    };
+    assert_eq!(report(), report());
+}

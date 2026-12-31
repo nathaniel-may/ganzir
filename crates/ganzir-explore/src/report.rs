@@ -1,0 +1,471 @@
+//! What an exploration says when it passes and when it fails.
+
+use alloc::borrow::ToOwned;
+use alloc::boxed::Box;
+use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+use core::fmt;
+
+use ganzir_ecosystem_sim::VirtualDuration;
+
+use crate::fault::{DAY_MS, Fault, Kind, Plan, TEN_YEARS};
+use crate::run::{Hit, Session};
+use crate::settings::Settings;
+
+/// What a passing exploration covered.
+///
+/// Its [`Display`](fmt::Display) is the text that a passing test prints. It
+/// names the largest count that was tried for each counted fault, and says so
+/// when something was left out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Coverage {
+    pub(crate) test: String,
+    settings: Settings,
+    pub(crate) runs: u64,
+    pub(crate) cut: u64,
+    pub(crate) skipped: u64,
+    pub(crate) sampled: Option<Sampled>,
+    /// Whether a counted fault could have gone on for longer.
+    pub(crate) longer: bool,
+    kinds: BTreeMap<Kind, u64>,
+    clock_moves: u64,
+    commands: u64,
+    /// Whether a second instance worked to its end.
+    to_end: bool,
+    /// How long the power was off, in the runs that were done.
+    off: BTreeSet<VirtualDuration>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Sampled {
+    pub(crate) runs: u64,
+    pub(crate) about: u64,
+    /// The number of faults that the sample was drawn from.
+    pub(crate) faults: u32,
+}
+
+impl Coverage {
+    pub(crate) fn new(test: &str, settings: &Settings) -> Self {
+        Self {
+            test: test.to_owned(),
+            settings: settings.clone(),
+            runs: 0,
+            cut: 0,
+            skipped: 0,
+            sampled: None,
+            longer: false,
+            kinds: BTreeMap::new(),
+            clock_moves: 0,
+            commands: 0,
+            to_end: false,
+            off: BTreeSet::new(),
+        }
+    }
+
+    /// Notes a run that passed.
+    pub(crate) fn tried(&mut self, run: &Session) {
+        for hit in &run.hits {
+            let runs = self.kinds.entry(hit.fault.kind()).or_default();
+            *runs = runs.saturating_add(1);
+            if let Fault::PowerLoss { off } = hit.fault {
+                self.off.insert(off);
+            }
+        }
+        self.clock_moves = self.clock_moves.max(run.waited);
+        self.commands = self.commands.max(run.cut_after);
+        self.to_end |= run.to_end;
+    }
+
+    /// How many runs were started, with those that were cut short.
+    #[must_use]
+    pub fn runs(&self) -> u64 {
+        self.runs
+    }
+    /// How many of the runs were cut short, because an earlier run had
+    /// already restarted in the same state.
+    #[must_use]
+    pub fn cut_short(&self) -> u64 {
+        self.cut
+    }
+    /// How many power losses were left out before their run started, for the
+    /// same reason.
+    #[must_use]
+    pub fn skipped(&self) -> u64 {
+        self.skipped
+    }
+    /// The number of runs drawn and about how many there were to draw from,
+    /// if the last number of faults was sampled.
+    #[must_use]
+    pub fn sampled(&self) -> Option<(u64, u64)> {
+        self.sampled.map(|s| (s.runs, s.about))
+    }
+    /// The largest number of clock moves that an Outcome was late by.
+    #[must_use]
+    pub fn largest_clock_moves(&self) -> u64 {
+        self.clock_moves
+    }
+    /// The largest number of Commands after which a second instance lost its
+    /// power.
+    #[must_use]
+    pub fn largest_commands(&self) -> u64 {
+        self.commands
+    }
+}
+
+/// `1 fault`, `2 faults`, `2 power losses`.
+pub(crate) fn count(n: u64, one: &str) -> String {
+    let plural = if one.ends_with('s') { "es" } else { "s" };
+    if n == 1 {
+        format!("1 {one}")
+    } else {
+        format!("{n} {one}{plural}")
+    }
+}
+
+/// A length of time, in days when it is a whole number of them.
+fn length(VirtualDuration(ms): VirtualDuration) -> String {
+    match ms.checked_div(DAY_MS) {
+        Some(days) if days > 0 && days.saturating_mul(DAY_MS) == ms => count(days, "day"),
+        _ => format!("{ms} ms"),
+    }
+}
+
+/// When the power is back after a time off of `off`.
+fn back(off: VirtualDuration) -> String {
+    if off.0 == 0 {
+        "at once".to_owned()
+    } else {
+        format!("{} later", length(off))
+    }
+}
+
+impl fmt::Display for Coverage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let s = &self.settings;
+        let faults = u64::from(s.faults);
+        let orders = count(s.orders, "order");
+        write!(f, "{}: {} passed, ", self.test, count(self.runs, "run"))?;
+        match self.sampled {
+            Some(Sampled {
+                runs,
+                about,
+                faults: drawn,
+            }) => {
+                let drawn = u64::from(drawn);
+                writeln!(
+                    f,
+                    "{}, then sampled {runs} of about {about} with {}, in {orders} \
+                     of Ganzir's own choices",
+                    match drawn {
+                        0 | 1 => "every run without a fault".to_owned(),
+                        n => format!(
+                            "every run for up to {}",
+                            count(n.saturating_sub(1), "fault")
+                        ),
+                    },
+                    count(drawn, "fault")
+                )?;
+                if drawn < faults {
+                    writeln!(
+                        f,
+                        "  not tried: more than {} at once",
+                        count(drawn, "fault")
+                    )?;
+                }
+            }
+            None => writeln!(
+                f,
+                "for up to {} at once, in {orders} of Ganzir's own choices",
+                count(faults, "fault")
+            )?,
+        }
+
+        let ruled_out = |f: &mut fmt::Formatter<'_>, name: &str, by: &str| {
+            writeln!(f, "  {name}: ruled out by `assume({by})`")
+        };
+        let tried = |kind| self.kinds.get(&kind).copied().unwrap_or_default();
+        let line = |f: &mut fmt::Formatter<'_>, name: &str, kind, how: String| match tried(kind) {
+            0 => {
+                let why = if faults == 0 {
+                    "the test asks for no faults"
+                } else if self.sampled.is_some() {
+                    "the sample has none"
+                } else if kind == Kind::Power && self.skipped > 0 {
+                    "each was skipped, see below"
+                } else {
+                    "no place for it"
+                };
+                writeln!(f, "  {name}: not tried, {why}")
+            }
+            n => writeln!(f, "  {name}: {}{how}", count(n, "time")),
+        };
+        if s.power_stays_on {
+            ruled_out(f, "power loss", "PowerStaysOn")?;
+        } else {
+            let back: Vec<String> = self.off.iter().copied().map(back).collect();
+            let how = format!(", with the power back {}", back.join(" or "));
+            line(f, "power loss", Kind::Power, how)?;
+        }
+        if s.outcomes_on_time {
+            ruled_out(f, "late Outcome", "OutcomesOnTime")?;
+        } else {
+            let how = match self.clock_moves {
+                0 => ", until nothing else was left to do".to_owned(),
+                n => format!(", by up to {}", count(n, "clock move")),
+            };
+            line(f, "late Outcome", Kind::Late, how)?;
+        }
+        if s.never_stopped {
+            ruled_out(f, "stop by the operator", "NeverStopped")?;
+        } else {
+            line(f, "stop by the operator", Kind::Stop, String::new())?;
+        }
+        if s.one_instance {
+            ruled_out(f, "second instance", "OneInstance")?;
+        } else {
+            let mut how = Vec::new();
+            if self.to_end {
+                how.push("to its end".to_owned());
+            }
+            if self.commands > 0 {
+                let commands = count(self.commands, "Command");
+                how.push(format!("until its power went after up to {commands}"));
+            }
+            let how = format!(", {}", how.join(" or "));
+            line(f, "second instance", Kind::Second, how)?;
+        }
+
+        if self.longer {
+            writeln!(
+                f,
+                "  not tried: higher counts of a late Outcome or a second instance, which weigh \
+                 two faults or go past the largest count for this test"
+            )?;
+        }
+        if s.thorough {
+            writeln!(f, "  nothing was skipped (`thorough`)")?;
+        } else {
+            let same = if s.time_does_not_matter {
+                "the same world and instance id (`assume(TimeDoesNotMatter)` ignores the time)"
+            } else {
+                "the same world, virtual time and instance id"
+            };
+            writeln!(
+                f,
+                "  skipped: {}, and {} cut short, because a restart with {same} was explored \
+                 before",
+                count(self.skipped, "power loss"),
+                count(self.cut, "run")
+            )?;
+        }
+        write!(
+            f,
+            "  This doesn't replace `ganzir_test::determinism_test!`, which covers several orders."
+        )
+    }
+}
+
+/// What kind of failure ended an exploration.
+///
+/// `#[non_exhaustive]`: a later release may add a variant, so a `match` on it
+/// needs a `_` arm.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum FailureKind {
+    /// The test's body panicked, such as in an `assert!`.
+    Body,
+    /// An instance panicked, or ended in a way it must not.
+    Instance,
+    /// A run didn't repeat the part it shares with an earlier one.
+    NotRepeatable,
+    /// The runs go over [`Settings::max_runs`].
+    OverLimit,
+    /// The application's plugins don't fit together.
+    Preflight,
+    /// The body never called [`Explorer::run`](crate::Explorer::run).
+    NeverRan,
+    /// A handle to the world outlived the application.
+    WorldKept,
+    /// The settings ask for something impossible.
+    Settings,
+}
+
+/// Why an explored test failed.
+///
+/// Its [`Display`](fmt::Display) is the report. It is the same on every
+/// machine and every time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Failure(Box<Inner>);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Inner {
+    test: String,
+    runs: u64,
+    kind: FailureKind,
+    text: String,
+    estimate: Option<u64>,
+    plan: Option<Plan>,
+    /// Each fault that hit in words, and what would rule it out.
+    faults: Vec<(String, String)>,
+    world: Option<String>,
+}
+
+impl Failure {
+    pub(crate) fn new(test: &str, runs: u64, kind: FailureKind, text: String) -> Self {
+        Self(Box::new(Inner {
+            test: test.to_owned(),
+            runs,
+            kind,
+            text,
+            estimate: None,
+            plan: None,
+            faults: Vec::new(),
+            world: None,
+        }))
+    }
+    pub(crate) fn set_estimate(&mut self, runs: u64) {
+        self.0.estimate = Some(runs);
+    }
+    pub(crate) fn set_run(&mut self, plan: Plan, hits: Vec<Hit>, world: Option<String>) {
+        self.0.plan = Some(plan);
+        self.0.faults = hits.iter().map(|hit| (words(hit), rule_out(hit))).collect();
+        self.0.world = world;
+    }
+
+    /// What kind of failure it is.
+    #[must_use]
+    pub fn kind(&self) -> FailureKind {
+        self.0.kind
+    }
+    /// How many runs it took to find it, with the one that failed.
+    #[must_use]
+    pub fn runs(&self) -> u64 {
+        self.0.runs
+    }
+    /// The plan of the run that failed, or `None` if it isn't about one run.
+    #[must_use]
+    pub fn plan(&self) -> Option<&Plan> {
+        self.0.plan.as_ref()
+    }
+    /// About how many runs the exploration needs in all, up to the number of
+    /// faults it stopped at, for [`FailureKind::OverLimit`].
+    #[must_use]
+    pub fn estimate(&self) -> Option<u64> {
+        self.0.estimate
+    }
+}
+
+fn words(hit: &Hit) -> String {
+    let Hit {
+        at, instance, by, ..
+    } = hit;
+    let at = at.0;
+    let what = &hit.what;
+    match hit.fault {
+        Fault::PowerLoss { off } => {
+            let back = back(off);
+            format!(
+                "At {at} ms the power of instance {instance} went, after {by} had carried out \
+                 `{what}` and before its Outcome arrived. The power came back {back}, and a fresh instance started."
+            )
+        }
+        Fault::LateOutcome { clock_moves } => format!(
+            "At {at} ms an Outcome of `{what}` was due for {by} of instance {instance}, but it \
+             arrived late: after {}, or once nothing else was left to do.",
+            count(clock_moves, "more clock move")
+        ),
+        Fault::Stop => format!(
+            "At {at} ms the operator stopped instance {instance}, after it had handled \
+             `{what}`. A fresh instance started once it had ended."
+        ),
+        Fault::SecondInstance { commands } => {
+            let until = match commands {
+                None => "to its end".to_owned(),
+                Some(n) => format!("until its power went after {}", count(n, "Command")),
+            };
+            format!(
+                "At {at} ms, before {by} of instance {instance} carried out `{what}`, a second \
+                 instance worked on the same world {until}."
+            )
+        }
+    }
+}
+
+fn rule_out(hit: &Hit) -> String {
+    match hit.fault {
+        Fault::PowerLoss {
+            off: VirtualDuration(0),
+        } => "`assume(PowerStaysOn)`".to_owned(),
+        Fault::PowerLoss { .. } => {
+            "`assume(BackWithin(..))` with the longest time the power is off, or \
+             `assume(PowerStaysOn)`"
+                .to_owned()
+        }
+        Fault::LateOutcome { .. } => "`assume(OutcomesOnTime)`".to_owned(),
+        Fault::Stop => "`assume(NeverStopped)`".to_owned(),
+        Fault::SecondInstance { commands: None } => "`assume(OneInstance)`".to_owned(),
+        Fault::SecondInstance { .. } => {
+            "`assume(OneInstance)`, or `assume(PowerStaysOn)`".to_owned()
+        }
+    }
+}
+
+/// `text` with every line indented.
+fn indented(text: &str) -> String {
+    text.lines()
+        .map(|line| {
+            if line.is_empty() {
+                "\n".to_string()
+            } else {
+                format!("    {line}\n")
+            }
+        })
+        .collect()
+}
+
+impl fmt::Display for Failure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Inner {
+            test,
+            runs,
+            text,
+            plan,
+            faults,
+            world,
+            ..
+        } = &*self.0;
+        let Some(plan) = plan else {
+            writeln!(f, "{test} could not be explored:\n")?;
+            return write!(f, "{}", indented(text).trim_end_matches('\n'));
+        };
+        if faults.is_empty() {
+            writeln!(f, "{test} failed without a fault:\n")?;
+        } else {
+            let n = u64::try_from(faults.len()).unwrap_or(u64::MAX);
+            writeln!(f, "{test} failed with {}:\n", count(n, "fault"))?;
+        }
+        writeln!(f, "{}", indented(text))?;
+        if !faults.is_empty() {
+            writeln!(f, "What went wrong around it:")?;
+            for (i, (words, rule_out)) in faults.iter().enumerate() {
+                writeln!(f, "  {}. {words}", i.saturating_add(1))?;
+                writeln!(f, "     If this can't happen, say so: {rule_out}.")?;
+            }
+            writeln!(f)?;
+        }
+        if let Some(world) = world {
+            writeln!(f, "The world at the end:\n{}", indented(world))?;
+        }
+        write!(
+            f,
+            "Found on run {runs}, under order {} (the seed of Ganzir's own choices). Running the \
+             test again gives the same report.",
+            plan.order
+        )
+    }
+}
+
+// The reports print it in days.
+const _: () = assert!(TEN_YEARS.0.is_multiple_of(DAY_MS));

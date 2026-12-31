@@ -169,6 +169,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "ganzir-explore"
+version = "0.5.0"
+dependencies = [
+ "ganzir",
+ "ganzir-ecosystem-sim",
+ "ganzir-explore-macros",
+ "ganzir-macros",
+ "ganzir-run",
+ "ganzir-signal",
+ "ganzir-signal-sim",
+ "ganzir-sim",
+ "ganzir-time",
+ "ganzir-time-sim",
+]
+
+[[package]]
+name = "ganzir-explore-macros"
+version = "0.5.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "ganzir-macros"
 version = "0.5.0"
 dependencies = [
@@ -181,6 +206,8 @@ name = "ganzir-macros-renamed"
 version = "0.5.0"
 dependencies = [
  "ganzir",
+ "ganzir-ecosystem-sim",
+ "ganzir-explore",
  "ganzir-macros",
 ]
 
@@ -547,6 +574,7 @@ version = "0.0.0"
 dependencies = [
  "ganzir",
  "ganzir-ecosystem-sim",
+ "ganzir-explore",
  "ganzir-macros",
  "ganzir-sim",
  "ganzir-test",

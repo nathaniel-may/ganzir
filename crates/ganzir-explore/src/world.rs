@@ -1,0 +1,245 @@
+//! The world that the simulated adapters of every instance share.
+
+use alloc::format;
+use alloc::rc::Rc;
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::fmt::{self, Debug};
+use core::hash::{Hash, Hasher};
+
+use ganzir_ecosystem_sim::SimCx;
+use ganzir_run::InstanceId;
+
+/// The one `RefCell` that Ganzir allows itself.
+// design-basis:fault-exploration
+#[expect(
+    clippy::disallowed_types,
+    reason = "design-basis:fault-exploration grants this one use: simulated adapters share a world"
+)]
+type Cell<W> = core::cell::RefCell<Opened<W>>;
+
+/// One instance's handle to the world, for its simulated adapters.
+///
+/// The world is a type of your own that holds everything outside the
+/// application, such as a bank's payments or a lease. It lives longer than an
+/// instance. Each adapter that needs it keeps a clone of the handle, and opens
+/// it with [`change`](Self::change) while it carries out a Command.
+///
+/// Logic can hold a handle but can't look inside, because it never has a
+/// [`SimCx`]:
+///
+/// ```compile_fail,E0308
+/// use ganzir::Out;
+/// use ganzir_explore::Shared;
+/// # use std::{borrow::Cow, convert::Infallible};
+/// # ganzir_macros::messages! { enum Msg {} }
+///
+/// struct Peek { world: Shared<Vec<u8>> }
+/// # impl ganzir::LogicDefinition for Peek {
+/// #     type Command = Infallible;
+/// #     type Outcome = Infallible;
+/// #     fn name() -> Cow<'static, str> { "peek".into() }
+/// # }
+///
+/// impl Peek {
+///     fn on_started(&mut self, out: &mut Out<Msg, Self>) {
+///         self.world.change(out, |w| w.push(1));
+///     }
+/// }
+/// ```
+pub struct Shared<W> {
+    cell: Rc<Cell<W>>,
+    instance: InstanceId,
+}
+
+impl<W> Shared<W> {
+    /// The id that this instance starts with.
+    ///
+    /// Give it to a constructor that needs one, such as the owner of a lease.
+    /// In production `main` passes the same id.
+    #[must_use]
+    pub fn instance(&self) -> InstanceId {
+        self.instance
+    }
+
+    /// Opens the world while a Command is carried out, and returns what `f`
+    /// returns.
+    ///
+    /// Use it to look at the world as well as to change it. `cx` is what the
+    /// adapter got for the Command. Take what you need from it before, such as
+    /// [`SimCx::now`], and report Outcomes after.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `f` runs another simulation whose adapters open the same
+    /// world.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use ganzir::Adapter;
+    /// use ganzir_ecosystem_sim::{Sim, SimCx};
+    /// use ganzir_explore::Shared;
+    ///
+    /// #[derive(Debug, Hash)]
+    /// struct World { released: Vec<&'static str> }
+    ///
+    /// struct SimReleases { world: Shared<World> }
+    ///
+    /// impl Adapter for SimReleases {
+    ///     type Ecosystem = Sim;
+    ///     type Command = &'static str;
+    ///     type Outcome = Released;
+    ///     fn execute(&mut self, candidate: &'static str, cx: &mut SimCx<Released>) {
+    ///         self.world.change(cx, |w| w.released.push(candidate));
+    ///         cx.submit_now(Released);
+    ///     }
+    /// }
+    /// # #[derive(Debug, Clone, PartialEq, Eq)]
+    /// # struct Released;
+    /// # ganzir_macros::outcome!(Released);
+    /// ```
+    ///
+    /// Opening it twice at once doesn't compile, because `cx` is in use:
+    ///
+    /// ```compile_fail,E0501
+    /// use ganzir_ecosystem_sim::SimCx;
+    /// use ganzir_explore::Shared;
+    ///
+    /// fn twice(world: &Shared<Vec<u8>>, cx: &mut SimCx<()>) {
+    ///     world.change(cx, |w| {
+    ///         world.change(cx, |again| again.push(1));
+    ///         w.push(2);
+    ///     });
+    /// }
+    /// ```
+    pub fn change<O, R>(&self, cx: &mut SimCx<O>, f: impl FnOnce(&mut W) -> R) -> R
+    where
+        W: Debug + Hash,
+    {
+        let mut opened = self.cell.borrow_mut();
+        let result = f(&mut opened.world);
+        let change = Change {
+            command: cx.command(),
+            world: Snapshot::of(&opened.world),
+        };
+        opened.changes.push(change);
+        result
+    }
+}
+
+impl<W> Clone for Shared<W> {
+    fn clone(&self) -> Self {
+        Self {
+            cell: Rc::clone(&self.cell),
+            instance: self.instance,
+        }
+    }
+}
+
+/// Shows only the instance, so logic that holds a handle can't look at the
+/// world through it.
+impl<W> Debug for Shared<W> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Shared")
+            .field("instance", &self.instance)
+            .finish_non_exhaustive()
+    }
+}
+
+struct Opened<W> {
+    world: W,
+    changes: Vec<Change>,
+}
+
+/// The world as it was after a Command opened it.
+pub(crate) struct Change {
+    pub(crate) command: u64,
+    pub(crate) world: Snapshot,
+}
+
+/// What a world was at one moment.
+#[derive(Debug, Clone)]
+pub(crate) struct Snapshot {
+    /// Everything it gives to a [`Hasher`]. Worlds are compared by this.
+    pub(crate) bytes: Rc<[u8]>,
+    /// Its `Debug` text, for a run that doesn't repeat.
+    pub(crate) text: Rc<str>,
+}
+
+impl Snapshot {
+    fn of<W: Debug + Hash>(world: &W) -> Self {
+        let mut bytes = Collect(Vec::new());
+        world.hash(&mut bytes);
+        Self {
+            bytes: bytes.0.into(),
+            text: format!("{world:?}").into(),
+        }
+    }
+}
+
+/// A [`Hasher`] that keeps every byte, so two worlds that differ can't pass
+/// for one as they could under a digest.
+struct Collect(Vec<u8>);
+
+impl Hasher for Collect {
+    fn finish(&self) -> u64 {
+        0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        // Each write keeps its length, so writes can't run into each other.
+        self.0.extend_from_slice(&bytes.len().to_le_bytes());
+        self.0.extend_from_slice(bytes);
+    }
+}
+
+/// The world as the run loop holds it. The adapters get [`Shared`] handles.
+pub(crate) struct Kept<W>(Rc<Cell<W>>);
+
+impl<W: Debug + Hash> Kept<W> {
+    pub(crate) fn new(world: W) -> Self {
+        Self(Rc::new(Cell::new(Opened {
+            world,
+            changes: Vec::new(),
+        })))
+    }
+    pub(crate) fn handle(&self, instance: InstanceId) -> Shared<W> {
+        Shared {
+            cell: Rc::clone(&self.0),
+            instance,
+        }
+    }
+    pub(crate) fn snapshot(&self) -> Snapshot {
+        let opened = self.0.borrow();
+        Snapshot::of(&opened.world)
+    }
+    pub(crate) fn text(&self) -> String {
+        format!("{:#?}", self.0.borrow().world)
+    }
+    pub(crate) fn take_changes(&self) -> Vec<Change> {
+        core::mem::take(&mut self.0.borrow_mut().changes)
+    }
+    /// The world itself, or `None` while a handle to it is still alive.
+    pub(crate) fn into_world(self) -> Option<W> {
+        Rc::try_unwrap(self.0)
+            .ok()
+            .map(|cell| cell.into_inner().world)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn writes_never_run_into_each_other() {
+        let bytes = |world: &(&[u8], &[u8])| {
+            let mut all = Collect(Vec::new());
+            all.write(world.0);
+            all.write(world.1);
+            all.0
+        };
+        assert_ne!(bytes(&(&[1], &[2, 3])), bytes(&(&[1, 2], &[3])));
+        assert_eq!(bytes(&(&[1], &[2, 3])), bytes(&(&[1], &[2, 3])));
+    }
+}

@@ -10,7 +10,6 @@ extern crate alloc;
 use alloc::collections::BTreeSet;
 use alloc::rc::Rc;
 use alloc::vec::Vec;
-use core::cell::RefCell;
 
 use ganzir::{
     Adapter, App, AppBuilder, ChoicePoint, ExitReason, Logic, LogicDefinition, Out, Pick, Plugins,
@@ -32,7 +31,11 @@ ganzir_macros::messages! { pub enum Msg { Wrote(Wrote) } }
 
 /// The shared store: who wrote, in order. Shared only between the two
 /// adapters, which are test code, not logic.
-type Store = Rc<RefCell<Vec<usize>>>;
+#[expect(
+    clippy::disallowed_types,
+    reason = "two adapters of one test contend for it"
+)]
+type Store = Rc<core::cell::RefCell<Vec<usize>>>;
 
 /// On Starting, tells its adapter to write.
 struct Writer;

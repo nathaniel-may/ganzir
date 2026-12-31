@@ -1,0 +1,142 @@
+---
+kind: product
+parents: [write-and-test-a-plugin, connect-a-plugin-to-the-outside-world]
+related: [simulation-replay, pure-logic]
+evidence:
+  - claim: planted-bugs
+    tier: test
+    at: crates/ganzir-explore/tests/programs.rs::every_planted_bug_is_found_with_the_default_settings
+    asserts: "Each of six programs with a planted bug fails under the default settings, by one fault."
+  - claim: every-combination
+    tier: test
+    at: crates/ganzir-explore/src/explore/tests.rs::no_run_is_missed_with_every_fault
+    asserts: "An exploration does exactly the different runs that a plain enumeration of every plan does."
+  - claim: correct-programs
+    tier: test
+    at: crates/ganzir-explore/tests/programs.rs::correct_programs_pass_with_one_and_with_two_faults
+    asserts: "Correct programs, one with a timer and one whose bank refuses a lease that has run out, pass with one and with two faults."
+  - claim: missed-deadline
+    tier: test
+    at: crates/ganzir-explore/tests/faults.rs::a_late_outcome_may_make_a_program_miss_its_starting_deadline
+    asserts: "A program under a Starting Hold passes, although a late Outcome makes it miss its deadline."
+  - claim: power-loss-in-a-batch
+    tier: test
+    at: crates/ganzir-explore/tests/faults.rs::a_power_loss_in_a_batch_leaves_the_rest_of_it_undone
+    asserts: "The final worlds include the one where the power went after the first of two Commands and the second was never carried out by that instance."
+  - claim: skipping
+    tier: test
+    at: crates/ganzir-explore/tests/programs.rs::skipping_loses_no_final_world
+    asserts: "Every program ends in the same set of worlds with and without skipping, in fewer runs with it."
+  - claim: not-repeatable
+    tier: test
+    at: crates/ganzir-explore/tests/faults.rs::a_program_that_does_not_repeat_fails
+    asserts: "Commands in the order of a HashSet, and a real clock read into the world, each fail as not repeatable, naming the usual causes."
+  - claim: limit
+    tier: test
+    at: crates/ganzir-explore/tests/programs.rs::an_estimate_is_within_a_factor_of_three
+    asserts: "A test over its limit fails before a third of the runs it would need."
+  - claim: bounded
+    tier: test
+    at: crates/ganzir-explore/tests/programs.rs::three_and_four_faults_end
+    asserts: "Explorations with three and with four faults end."
+  - claim: same-report
+    tier: test
+    at: crates/ganzir-explore/tests/faults.rs::a_failure_is_the_same_every_time
+    asserts: "A failing test that is started twice gives the same report, byte for byte."
+  - claim: report-text
+    tier: test
+    at: examples/release-check/tests/every_fault.rs::so_does_a_power_loss
+    asserts: "The report names the test, the assert's message, the fault in words, what rules it out, the world at the end and the run."
+  - claim: world-access
+    tier: compiler
+    at: crates/ganzir-explore/src/world.rs
+    asserts: "Opening the world from a handler, or inside another change, doesn't compile."
+  - claim: comparable-world
+    tier: compiler
+    at: crates/ganzir-explore/src/run.rs
+    asserts: "A world that holds a HashSet, and a second call of run, don't compile."
+  - claim: one-refcell
+    tier: ci
+    at: clippy.toml
+    asserts: "The Clippy job refuses core::cell::RefCell and core::cell::Cell without an #[expect]."
+---
+
+# An example test runs again under every fault
+
+## Scope
+
+Covers `ganzir-explore`, its attribute, and the [Faults](../glossary.md#testing) that it can cause in a simulated application. The simulation itself is under [simulation reproduces a run](simulation-replay.md). A run in that page's sense is one instance. A run of an explored test can hold several, one after another or one inside another, that share one [World](../glossary.md#testing).
+
+## Decision
+
+An author writes one ordinary example test: a World to start from, the application, and asserts about the World at the end. The test runs once without a Fault, then again with every combination of up to a chosen number of Faults, each in every place where it can happen. The author declares no Fault. They rule out one that can't happen, in words, and the report of a failure names the words.
+
+There are four Faults.
+
+- The power goes after a Command was carried out and before its Outcome arrives. The rest of the batch is never carried out. The power is back at once, and in another run ten years later, which is longer than every lease, login and deadline.
+- An Outcome arrives late. Once due, it waits for a number of clock moves, or until nothing else is left to do. Every Outcome is tried, because only the run itself shows what the application does while it waits, and so what overtakes it. Every later Outcome of the same adapter waits behind it, because adapters promise their own order.
+- The operator stops the instance.
+- A second instance works on the same World, to its end or until its power goes. The first one stands still meanwhile, so a program that polls for a lock with no end fails at the step limit. It goes on at the virtual time at which the second one ended.
+
+The clock never goes back. After a power loss, a stop, or a phase deadline that follows a Fault, a fresh instance with its own instance id starts on the same World, until an instance ends by itself.
+
+A test fails when its body or an instance panics, when an instance reaches the step limit or ends with an error that the application reports, when it stalls after a Fault although it exits without one, and when a run doesn't repeat what an earlier run did before its new Fault. The last one means that the application or a simulated adapter isn't repeatable, and the report shows the first difference. A failure without a Fault is reported as an ordinary failing test.
+
+An [Exploration](../glossary.md#testing) always ends. It leaves out a restart only when a fresh instance would see the same World, virtual time and instance id as one already explored. A test states its limit of runs, and fails before the bulk of them when an estimate goes over it. A passing test prints what it covered, and says so when it left something out or drew a sample. Under one release a test gives the same result and the same report on every machine.
+
+Misuse surfaces as follows. A World that can't be compared, logic that opens the World, a World opened twice at once, and a second application in one test are compile errors. An application that doesn't fit together, one that keeps the World alive, and a body that never runs its application fail the test with what to change.
+
+## The one shared cell
+
+[Pure logic](../principles.md#pure-logic) keeps `std` and interior mutability out of the simulation crates. This is a permanent exception to it.
+
+- **Decision.** `ganzir-explore` uses `std`, to catch panics, and one private `RefCell`, to share a World between simulated adapters.
+- **Authority.** Nathaniel May, 2026-12-30.
+- **Scope.** That crate and that one `RefCell`. Nothing in production depends on the crate. It is no precedent: any further use needs a new decision.
+
+## Not promised
+
+- That a passing test means the program is right. It says what was tried, and against which model of the outside world.
+- Work half done inside one Command. A simulated adapter carries out a Command whole.
+- That another release explores in the same order or with the same number of runs.
+- The wording of reports and of the coverage text.
+- That one order of Ganzir's own choices is enough. It doesn't replace the determinism check, which covers several.
+
+## Stability
+
+A release may add a Fault only if a test asks for it or the release is breaking, since a new Fault can fail a test that passed. A release may not try a Fault that a test ruled out, turn the clock back, hold back an Outcome while a later one of the same adapter arrives, or let a passing test claim more than it tried.
+
+## Rejected
+
+- A World carried by the Ecosystem, `Sim<World>`. An ordinary adapter can't be written for every World (E0207), so each would need a type parameter or a wrapper, and the simulation's public functions would change.
+- Faults that the author lists for each test. A bug hides where the author didn't look.
+- Comparing Worlds by a digest. Two different Worlds could pass for one.
+- Asserts about the steps on the way. A correct retry changes them.
+
+## Test
+
+Can a correct program fail through something that can't happen in the world described above, or can a passing test claim to have covered something that it didn't? Either fails.
+
+## Cases
+
+- Pass — A due timer's Outcomes stay in their adapter's order when the first of them is late.
+- Pass — A service that waits for a signal is still waiting at the end of its run.
+- Fail — A second instance ends an hour later, and the first one goes on an hour earlier.
+- Fail — A sample of the runs with two Faults prints that every pair was tried.
+
+## Evidence
+
+- **Planted bugs** (test). Each of six programs with a planted bug fails under the default settings, by one fault. [Source](../../../crates/ganzir-explore/tests/programs.rs)
+- **Every combination** (test). An exploration does exactly the different runs that a plain enumeration of every plan does. [Source](../../../crates/ganzir-explore/src/explore/tests.rs)
+- **Correct programs** (test). Correct programs, one with a timer and one whose bank refuses a lease that has run out, pass with one and with two faults. [Source](../../../crates/ganzir-explore/tests/programs.rs)
+- **Missed deadline** (test). A program under a Starting Hold passes, although a late Outcome makes it miss its deadline. [Source](../../../crates/ganzir-explore/tests/faults.rs)
+- **Power loss in a batch** (test). The final worlds include the one where the second of two Commands was never carried out by that instance. [Source](../../../crates/ganzir-explore/tests/faults.rs)
+- **Skipping** (test). Every program ends in the same set of worlds with and without skipping, in fewer runs with it. [Source](../../../crates/ganzir-explore/tests/programs.rs)
+- **Not repeatable** (test). Commands in the order of a `HashSet`, and a real clock read into the world, each fail as not repeatable, naming the usual causes. [Source](../../../crates/ganzir-explore/tests/faults.rs)
+- **Limit** (test). A test over its limit fails before a third of the runs it would need. [Source](../../../crates/ganzir-explore/tests/programs.rs)
+- **Bounded** (test). Explorations with three and with four faults end. [Source](../../../crates/ganzir-explore/tests/programs.rs)
+- **Same report** (test). A failing test that is started twice gives the same report, byte for byte. [Source](../../../crates/ganzir-explore/tests/faults.rs)
+- **Report text** (test). The report names the test, the assert's message, the fault in words, what rules it out, the world at the end and the run. [Source](../../../examples/release-check/tests/every_fault.rs)
+- **World access** (compiler). Opening the world from a handler, or inside another change, doesn't compile. [Source](../../../crates/ganzir-explore/src/world.rs)
+- **Comparable world** (compiler). A world that holds a `HashSet`, and a second call of `run`, don't compile. [Source](../../../crates/ganzir-explore/src/run.rs)
+- **One RefCell** (ci). The Clippy job refuses `core::cell::RefCell` and `core::cell::Cell` without an `#[expect]`. [Source](../../../clippy.toml)
