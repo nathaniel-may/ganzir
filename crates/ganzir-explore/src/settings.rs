@@ -223,6 +223,10 @@ impl Settings {
     /// less late. Each Outcome that waits behind it counts as four steps of the
     /// share. A program that needs many more for each of them, once they come
     /// through, can still reach the limit: say `assume(OutcomesOnTime)` then.
+    ///
+    /// A run also fails once it has recorded more than 1 GiB of worlds and
+    /// Messages, whatever this setting. An application that goes on without end
+    /// while its world grows gets there first.
     #[must_use]
     pub fn max_steps(mut self, steps: u64) -> Self {
         self.max_steps = steps;

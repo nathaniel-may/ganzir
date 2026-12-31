@@ -1686,3 +1686,34 @@ fn a_failure_is_the_same_every_time() {
     };
     assert_eq!(report(), report());
 }
+
+#[test]
+fn a_world_that_grows_without_end_fails_the_test() {
+    /// Refuses every number, and logs each request.
+    struct Refusing(Shared<Vec<String>>);
+    impl Adapter for Refusing {
+        type Ecosystem = Sim;
+        type Command = Write;
+        type Outcome = Wrote;
+        fn execute(&mut self, w: Write, cx: &mut SimCx<Wrote>) {
+            let entry = "x".repeat(100_000);
+            self.0.change(cx, |log| log.push(entry));
+            cx.schedule_at(VirtualTime(cx.now().0 + 1_000), Wrote(w.number));
+        }
+    }
+    // It asks again and again. The default step limit is far too high to stop
+    // it: the worlds after each Command would fill the memory first.
+    let result = explore("the_test", &Settings::default(), |trial| {
+        trial.run(vec![], |world| {
+            let again = script(
+                |out| out.command(write(1, 0)),
+                |number, out| out.command(write(number + 1, 0)),
+            );
+            App::builder().add_plugin((again, Refusing(world)))
+        });
+    });
+    let failure = result.expect_err("the recording limit");
+    assert_eq!(failure.kind(), FailureKind::Instance);
+    let text = failure.to_string();
+    assert!(text.contains("(the recording limit)"), "{text}");
+}

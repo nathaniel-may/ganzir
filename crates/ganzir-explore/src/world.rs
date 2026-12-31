@@ -127,7 +127,7 @@ impl<W> Shared<W> {
         if opened.recording {
             let change = Change {
                 command: cx.command(),
-                world: Snapshot::of(&opened.world),
+                world: opened.snapshot(),
             };
             opened.changes.push(change);
         }
@@ -159,6 +159,20 @@ struct Opened<W> {
     /// Whether `changes` is kept.
     recording: bool,
     changes: Vec<Change>,
+    /// What the world was when it was last looked at.
+    last: Option<Snapshot>,
+}
+
+impl<W: Debug + Hash> Opened<W> {
+    /// The world as it is now. One that hasn't changed shares its text and
+    /// bytes with the last one, so it takes no more memory.
+    fn snapshot(&mut self) -> Snapshot {
+        let now = Snapshot::of(&self.world);
+        match &self.last {
+            Some(last) if *last == now => last.clone(),
+            _ => self.last.insert(now).clone(),
+        }
+    }
 }
 
 /// The world as it was after a Command opened it.
@@ -212,6 +226,7 @@ impl<W: Debug + Hash> Kept<W> {
             world,
             recording: true,
             changes: Vec::new(),
+            last: None,
         })))
     }
     pub(crate) fn handle(&self, instance: InstanceId) -> Shared<W> {
@@ -221,8 +236,7 @@ impl<W: Debug + Hash> Kept<W> {
         }
     }
     pub(crate) fn snapshot(&self) -> Snapshot {
-        let opened = self.0.borrow();
-        Snapshot::of(&opened.world)
+        self.0.borrow_mut().snapshot()
     }
     pub(crate) fn text(&self) -> String {
         format!("{:#?}", self.0.borrow().world)

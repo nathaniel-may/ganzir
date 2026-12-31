@@ -138,6 +138,8 @@
 //! - The body panics, or an instance does.
 //! - An instance reaches the step limit, or ends with an error that the
 //!   application reports.
+//! - A run records more than 1 GiB of worlds and Messages, as a program does
+//!   that never ends while its world grows.
 //! - The clock of a run would reach the end of virtual time.
 //! - After a fault, an instance waits with nothing left to do, although it
 //!   exits without one.

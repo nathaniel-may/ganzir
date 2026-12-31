@@ -23,6 +23,10 @@ evidence:
     tier: test
     at: crates/ganzir-explore/tests/faults.rs::a_test_fails_when_virtual_time_ends
     asserts: "A start and a timer near the end of virtual time each fail the test, with a fault and without, and the report says that virtual time ended."
+  - claim: recording-limit
+    tier: test
+    at: crates/ganzir-explore/tests/faults.rs::a_world_that_grows_without_end_fails_the_test
+    asserts: "A program that never ends while its world grows fails with a report under the default settings."
   - claim: missed-deadline
     tier: test
     at: crates/ganzir-explore/tests/faults.rs::a_late_outcome_may_make_a_program_miss_its_starting_deadline
@@ -93,7 +97,7 @@ The clock never goes back. After a power loss, a stop, or a phase deadline that 
 
 Virtual time has an end. When the clock of any run would reach or pass it, by a time off, a timer, a late Outcome or the start, the test fails and says so, also if the application is right. A `start` or a timer is too far ahead then. A test that fails for a stated limit is better than one that passes without evidence.
 
-A test fails when its body or an instance panics, when an instance reaches the step limit or ends with an error that the application reports, when it stalls after a Fault although it exits without one, and when a run doesn't repeat what an earlier run did before its new Fault. The last one means that the application or a simulated adapter isn't repeatable, and the report shows the first difference. The plugins and the Messages they handle, deliveries, the Commands that logic gave, the Outcomes that each one reported, virtual times and Worlds are compared, Messages and Commands by their `Debug` text. Each is compared before a Fault can happen at that place, so a Fault isn't blamed for what had already differed. A failure without a Fault is reported as an ordinary failing test.
+A test fails when its body or an instance panics, when an instance reaches the step limit or ends with an error that the application reports, when a run records more than 1 GiB of Worlds and Messages, when it stalls after a Fault although it exits without one, and when a run doesn't repeat what an earlier run did before its new Fault. The last one means that the application or a simulated adapter isn't repeatable, and the report shows the first difference. The plugins and the Messages they handle, deliveries, the Commands that logic gave, the Outcomes that each one reported, virtual times and Worlds are compared, Messages and Commands by their `Debug` text. Each is compared before a Fault can happen at that place, so a Fault isn't blamed for what had already differed. A failure without a Fault is reported as an ordinary failing test.
 
 An [Exploration](../glossary.md#testing) always ends. It leaves out a restart only when a fresh instance would see the same World, virtual time and instance id as one already explored, with as many steps left. The World's `Hash` and `Debug` together must show whatever matters in it. A test states its limit of runs, and fails before the bulk of them when an estimate goes over it. A passing test prints what it covered, and says so when it left something out or drew a sample. Under one release a repeatable test gives the same result and the same report on every machine.
 
@@ -146,6 +150,7 @@ Can a correct program fail through something that can't happen in the world desc
 - **Correct programs** (test). Correct programs, one with a timer and one whose bank refuses a lease that has run out, pass with one and with two faults. [Source](../../../crates/ganzir-explore/tests/programs.rs)
 - **Far end** (test). A program that never looks at its lease again fails under the default settings, by one late Outcome, with and without a heartbeat every second. [Source](../../../crates/ganzir-explore/tests/lease.rs)
 - **End of time** (test). A start and a timer near the end of virtual time each fail the test, with a fault and without, and the report says that virtual time ended. [Source](../../../crates/ganzir-explore/tests/faults.rs)
+- **Recording limit** (test). A program that never ends while its world grows fails with a report under the default settings. [Source](../../../crates/ganzir-explore/tests/faults.rs)
 - **Missed deadline** (test). A program under a Starting Hold passes, although a late Outcome makes it miss its deadline. [Source](../../../crates/ganzir-explore/tests/faults.rs)
 - **Power loss in a batch** (test). The final worlds include the one where the second of two Commands was never carried out by that instance. [Source](../../../crates/ganzir-explore/tests/faults.rs)
 - **Skipping** (test). Every program ends in the same set of worlds with and without skipping, in fewer runs with it. [Source](../../../crates/ganzir-explore/tests/programs.rs)

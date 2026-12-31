@@ -243,6 +243,30 @@ pub(crate) enum Event {
 }
 
 impl Event {
+    /// The world after it, if it recorded one.
+    fn world(&self) -> Option<&Snapshot> {
+        match self {
+            Self::Started { world, .. } | Self::Carried { world, .. } => Some(world),
+            Self::Moved { .. } | Self::Due { .. } | Self::Delivered { .. } => None,
+        }
+    }
+    /// How many bytes of text it holds, without the world.
+    fn text_len(&self) -> usize {
+        match self {
+            Self::Started { .. } | Self::Moved { .. } => 0,
+            Self::Due {
+                command, outcome, ..
+            } => command.len().saturating_add(outcome.len()),
+            Self::Delivered { envelope, gave, .. } => gave
+                .iter()
+                .fold(envelope.len(), |sum, (_, c)| sum.saturating_add(c.len())),
+            Self::Carried {
+                command, reported, ..
+            } => reported
+                .iter()
+                .fold(command.len(), |sum, (_, o)| sum.saturating_add(o.len())),
+        }
+    }
     /// What happened, and the world after it.
     pub(crate) fn describe(&self) -> String {
         let (what, world) = match self {
@@ -524,6 +548,10 @@ pub(crate) struct Session {
     pub(crate) halt: Option<Halt>,
     pub(crate) world: Option<String>,
     pub(crate) events: Vec<Rc<Event>>,
+    /// How many bytes `events` hold, up to [`MOST_RECORDED`].
+    pub(crate) recorded: usize,
+    /// The bytes of the last world that `recorded` counts.
+    pub(crate) counted: Option<Rc<[u8]>>,
     pub(crate) points: Vec<Point>,
     pub(crate) hits: Vec<Hit>,
     pub(crate) stalled: bool,
@@ -560,6 +588,15 @@ enum Role {
         commands: Option<u64>,
     },
 }
+
+/// The most text and bytes that one run may record: 1 GiB.
+///
+/// Every Command records the whole world after it. In a program that goes on
+/// without end while its world or its Messages grow, that adds up with the
+/// square of the steps, and memory would run out long before the step limit.
+/// A program that ends stays far below. Each of its Commands costs several
+/// more runs that record about as much, so its test would take hours.
+const MOST_RECORDED: usize = 1 << 30;
 
 /// How one instance ended.
 enum How {
@@ -698,10 +735,19 @@ impl Session {
     }
 
     /// Records `event`, and compares it with the one that the run must
-    /// repeat.
+    /// repeat. Fails when the run has recorded too much.
     fn event(&mut self, event: Event) -> Result<(), Cut> {
         if self.beyond {
             return Ok(());
+        }
+        self.recorded = self.recorded.saturating_add(event.text_len());
+        // A world that didn't change is shared, and counts once.
+        if let Some(world) = event.world()
+            && !(self.counted.as_ref()).is_some_and(|last| Rc::ptr_eq(last, &world.bytes))
+        {
+            let size = world.bytes.len().saturating_add(world.text.len());
+            self.recorded = self.recorded.saturating_add(size);
+            self.counted = Some(Rc::clone(&world.bytes));
         }
         let event = match self.known.get(self.events.len()) {
             Some(known) if **known == event => Rc::clone(known),
@@ -715,6 +761,15 @@ impl Session {
             None => Rc::new(event),
         };
         self.events.push(event);
+        if self.recorded > MOST_RECORDED {
+            return Err(self.failed(format!(
+                "instance {} hadn't exited when the run had recorded more than 1 GiB of worlds \
+                 and Messages (the recording limit). Each Command records the whole world after \
+                 it, so one that keeps growing adds up. If the application does end, keep less in \
+                 the world and in its Messages",
+                self.started
+            )));
+        }
         Ok(())
     }
 
