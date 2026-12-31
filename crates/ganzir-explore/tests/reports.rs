@@ -443,10 +443,9 @@ fn a_step_limit_after_a_late_answer_names_what_to_do() {
     ganzir_macros::fact!(Turn);
     ganzir_macros::messages! { enum Turns { Added(Added), Turn(Turn) } }
 
-    /// Takes a turn until its answer is there, and then so many more.
+    /// Takes a turn, in no virtual time, until its answer is there.
     struct Poller {
         answered: bool,
-        more: u32,
     }
     impl LogicDefinition for Poller {
         type Command = Add;
@@ -464,9 +463,6 @@ fn a_step_limit_after_a_late_answer_names_what_to_do() {
             .on(|this: &mut Self, _: &Added, _: &mut Out<Turns, Self>| this.answered = true)
             .on(|this: &mut Self, _: &Turn, out: &mut Out<Turns, Self>| {
                 if this.answered {
-                    this.more = this.more.saturating_sub(1);
-                }
-                if this.more == 0 {
                     out.send(ShutdownRequested);
                 } else {
                     out.send(Turn);
@@ -475,7 +471,6 @@ fn a_step_limit_after_a_late_answer_names_what_to_do() {
         }
     }
 
-    // Enough steps on time, and too few once ten are spent on the wait.
     let settings = Settings::default()
         .one_instance()
         .power_stays_on()
@@ -483,18 +478,15 @@ fn a_step_limit_after_a_late_answer_names_what_to_do() {
         .max_steps(100);
     let failure = explore("it", &settings, |trial| {
         trial.run(0, |w: Shared<u32>| {
-            let poller = Poller {
-                answered: false,
-                more: 88,
-            };
+            let poller = Poller { answered: false };
             App::<Sim, Turns>::builder().add_plugin((poller, Rows(w)))
         });
     })
-    .expect_err("too few steps are left");
+    .expect_err("the answer never comes");
     assert_eq!(failure.kind(), FailureKind::Instance, "{failure}");
     let text = failure.to_string();
     for told in [
-        "it fails when an answer arrives late.",
+        "it fails when an answer doesn't arrive before the application ends.",
         "took 100 steps without exiting, the most that `max_steps` allows.",
         "Let it run.",
         "If this can't happen, use `assume(OutcomesOnTime)`.",

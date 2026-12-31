@@ -23,7 +23,7 @@ use ganzir_ecosystem_sim::{Sim, SimHub, VirtualDuration, VirtualTime};
 use ganzir_run::{InstanceId, RunStart, RunWitness, start_run};
 use ganzir_sim::{Seeded, SimConfig};
 
-use crate::fault::{FAR_END, Fault, Kind, PlannedFault, TEN_YEARS};
+use crate::fault::{Fault, Kind, PlannedFault, TEN_YEARS};
 use crate::report::length;
 use crate::settings::Settings;
 use crate::story::{Past, Story, ms};
@@ -514,8 +514,6 @@ pub(crate) enum Arrival {
     Counted(u64),
     /// When nothing else was left to do, and the clock had moved on by so much.
     Alone(VirtualDuration),
-    /// So long after it was due, because the application worked on.
-    Hurried(VirtualDuration),
 }
 
 /// One run while it goes on, and what it left behind.
@@ -545,9 +543,6 @@ pub(crate) struct Session {
     pub(crate) clock_moves: u64,
     /// The most Commands after which a second instance lost its power.
     pub(crate) cut_after: u64,
-    /// Whether an Outcome that was late by a count came through before it,
-    /// because the application worked on for too long.
-    pub(crate) hurried: bool,
     /// Whether a second instance worked to its end.
     pub(crate) to_end: bool,
 
@@ -557,11 +552,6 @@ pub(crate) struct Session {
     pub(crate) next_step: u64,
     pub(crate) next_fault: usize,
     pub(crate) started: u32,
-    /// Whether an Outcome has waited for more clock moves than the largest
-    /// count, on its way to the far end. No fault is added from then on, so no
-    /// run repeats what follows, and it isn't recorded: that wait can take a
-    /// hundred thousand steps, each with a copy of the world.
-    pub(crate) beyond: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -727,9 +717,6 @@ impl Session {
     /// Records `event`, and compares it with the one that the run must
     /// repeat.
     fn event(&mut self, event: Event) -> Result<(), Cut> {
-        if self.beyond {
-            return Ok(());
-        }
         let event = match self.known.get(self.events.len()) {
             Some(known) if **known == event => Rc::clone(known),
             Some(known) => {
@@ -760,9 +747,7 @@ impl Session {
     fn place(&mut self, step: u64, what: What) -> u64 {
         let place = self.next_place;
         self.next_place = place.saturating_add(1);
-        if !self.beyond {
-            self.point(place, step, what);
-        }
+        self.point(place, step, what);
         place
     }
 
@@ -808,14 +793,8 @@ impl Session {
     }
 
     /// Notes how the late Outcomes of these faults came through, and tells it.
-    /// Every fault that happened has one hit, in the order of the plan. `place`
-    /// says in words where the instance is now.
-    fn arrive(
-        &mut self,
-        through: &[(usize, Arrival)],
-        place: impl Fn() -> String,
-        at: VirtualTime,
-    ) {
+    /// Every fault that happened has one hit, in the order of the plan.
+    fn arrive(&mut self, through: &[(usize, Arrival)], at: VirtualTime) {
         for (nth, &(fault, arrival)) in through.iter().enumerate() {
             let when = match arrival {
                 Arrival::NotYet => continue,
@@ -831,7 +810,6 @@ impl Session {
                 Arrival::Alone(moved) => {
                     format!("{} after nothing else is left to do", length(moved))
                 }
-                Arrival::Hurried(_) => place(),
             };
             if let Some(hit) = self.hits.get_mut(fault) {
                 hit.arrival = arrival;
@@ -919,10 +897,6 @@ impl Session {
         let most = self
             .settings
             .most_clock_moves(self.base.map_or(0, |base| base.clock_moves));
-        // So many steps an Outcome waits at most while the application works on.
-        let longest = self.settings.max_steps / 10;
-        // Whether the clock has just moved.
-        let mut just_moved = false;
 
         let how = loop {
             if steps >= limit {
@@ -944,14 +918,8 @@ impl Session {
             }
             steps = steps.saturating_add(1);
             let step = self.step();
-            if !self.beyond && self.plan.len() == 1 && held.waits_beyond(most, moves) {
-                self.beyond = true;
-                // A restart from here on is explored without another fault.
-                self.left = 0;
-                world.stop_recording();
-            }
 
-            let (mut arrived, mut through) = core::mem::take(&mut ready);
+            let (mut arrived, through) = core::mem::take(&mut ready);
             // Everything that is due is compared before a fault can hit any
             // of it.
             let mut due_now = Vec::new();
@@ -979,10 +947,9 @@ impl Session {
                             ..Hit::new(Fault::LateOutcome { clock_moves }, copy)
                         });
                         Some(Until {
-                            due: due_at,
                             since: moves,
                             moves: clock_moves,
-                            most: (self.plan.len() > 1).then_some(most),
+                            most,
                             fault: self.next_fault.saturating_sub(1),
                         })
                     }
@@ -993,7 +960,6 @@ impl Session {
                     held.waiting.push_back(Waiting {
                         owner: due.owner,
                         until,
-                        since: steps,
                         outcomes: vec![(number, due.outcome)],
                     });
                 } else if let Some(outcome) = held.behind(due.owner, due.outcome) {
@@ -1001,33 +967,9 @@ impl Session {
                 }
             }
 
-            // Time passes in the real world, so work without end can't overtake
-            // an Outcome for ever. Without this, an application that polls for
-            // it would fail at the step limit.
-            if held
-                .first()
-                .is_some_and(|first| steps.saturating_sub(first.since) > longest)
-            {
-                let more = self.let_go(&mut held, moves, step, Rest::Nothing, &mut let_go)?;
-                arrived.extend(more.outcomes);
-                for Late { until, .. } in more.late {
-                    self.hurried |= until.moves != FAR_END;
-                    let late = VirtualDuration(hub.now().0.saturating_sub(until.due.0));
-                    through.push((until.fault, Arrival::Hurried(late)));
-                }
-            }
             // Before the step, because a handler can panic on one.
             let told = self.story.steps.len();
-            let others = self.started > 1;
-            let place = || {
-                if just_moved {
-                    format!("as soon as the clock is at {} ms", hub.now().0)
-                } else {
-                    past.now(hub.now(), others)
-                }
-            };
-            self.arrive(&through, place, hub.now());
-            just_moved = false;
+            self.arrive(&through, hub.now());
 
             match driver.step(hub.now(), arrived, &mut log, &mut scheduler) {
                 Progress::Delivered { .. } => {
@@ -1225,7 +1167,6 @@ impl Session {
                     )?;
                     hub.advance_to(to);
                     moves = moves.saturating_add(1);
-                    just_moved = true;
                     self.moved(instance, to)?;
                     if next.is_none() {
                         let last =
@@ -1303,8 +1244,7 @@ impl Session {
                     Rest::Time => held.waiting.iter().any(|w| w.owner != late.owner),
                     Rest::Nothing => held.waits_before(fault),
                 };
-            let bounded = rest == Rest::Work
-                && (late.until.most).is_some_and(|most| late.until.waited(moves) >= most);
+            let bounded = rest == Rest::Work && late.until.waited(moves) >= late.until.most;
             let far_end = !bounded && (one_more || rest == Rest::Time);
             if !(one_more || far_end) || decided.contains(&fault) {
                 continue;
@@ -1464,8 +1404,6 @@ struct Held<M> {
 struct Waiting<M> {
     owner: PluginId,
     until: Until,
-    /// The instance's step in which it began to wait.
-    since: u64,
     /// The Outcome, and the later ones of its adapter up to the next late one,
     /// each with its number among all that have waited.
     outcomes: Vec<(u64, M)>,
@@ -1473,15 +1411,12 @@ struct Waiting<M> {
 
 #[derive(Clone, Copy)]
 struct Until {
-    /// When it was due.
-    due: VirtualTime,
     /// The count of clock moves when it began to wait.
     since: u64,
     /// How many more to wait for.
     moves: u64,
-    /// How many it waits for at most while something else is scheduled, in a
-    /// run with another fault.
-    most: Option<u64>,
+    /// How many it waits for at most while something else is scheduled.
+    most: u64,
     /// The number of the fault that makes it wait.
     fault: usize,
 }
@@ -1489,8 +1424,11 @@ struct Until {
 impl Until {
     /// The count of clock moves after which it comes through.
     fn count(&self, rest: Rest) -> u64 {
-        let most = self.most.filter(|_| rest == Rest::Work);
-        most.map_or(self.moves, |most| most.min(self.moves))
+        if rest == Rest::Work {
+            self.moves.min(self.most)
+        } else {
+            self.moves
+        }
     }
     /// How many clock moves it has waited for.
     fn waited(&self, moves: u64) -> u64 {
@@ -1524,8 +1462,7 @@ enum Rest {
     Work,
     /// Nothing but the late Outcomes, for which the clock can still move on.
     Time,
-    /// Nothing but the late Outcomes, and one comes through now. Also when the
-    /// instance has worked on for too long.
+    /// Nothing but the late Outcomes, and one comes through now.
     Nothing,
 }
 
@@ -1612,12 +1549,6 @@ impl<M> Held<M> {
                 goes
             })
             .collect()
-    }
-    /// Whether one on its way to the far end has waited for more than `most`
-    /// clock moves.
-    fn waits_beyond(&self, most: u64, moves: u64) -> bool {
-        let mut waiting = self.waiting.iter().map(|w| w.until);
-        waiting.any(|u| u.moves == FAR_END && u.waited(moves) > most)
     }
     /// Whether the Outcome of an earlier fault than `fault` still waits.
     fn waits_before(&self, fault: usize) -> bool {

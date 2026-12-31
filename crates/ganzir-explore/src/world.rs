@@ -131,9 +131,7 @@ impl<W> Shared<W> {
         // then is recorded like any other change.
         let result = catch_unwind(AssertUnwindSafe(|| f(&mut opened.world)));
         let recorded = catch_unwind(AssertUnwindSafe(|| {
-            if opened.recording {
-                opened.record(cx.command());
-            }
+            opened.record(cx.command());
         }));
         opened.missed |= recorded.is_err();
         match (result, recorded) {
@@ -170,8 +168,6 @@ impl<W> Debug for Shared<W> {
 
 struct Opened<W> {
     world: W,
-    /// Whether `changes` is kept.
-    recording: bool,
     /// Each new world that a Command made, after the Command's number.
     changes: Vec<(u64, Snapshot)>,
     /// Whether `changes` may lack one, because the world's `Hash` or `Debug`
@@ -244,7 +240,6 @@ impl<W: Debug + Hash> Kept<W> {
     pub(crate) fn new(world: W) -> Self {
         Self(Rc::new(Cell::new(Opened {
             world,
-            recording: true,
             changes: Vec::new(),
             missed: false,
             last: None,
@@ -262,11 +257,6 @@ impl<W: Debug + Hash> Kept<W> {
     /// Its `Debug` text for a report.
     pub(crate) fn text(&self) -> String {
         format!("{:#?}", self.0.borrow().world)
-    }
-    /// Keeps no more changes. Each one holds the whole world, so in a long wait
-    /// a world that grows would take ever more time.
-    pub(crate) fn stop_recording(&self) {
-        self.0.borrow_mut().recording = false;
     }
     /// Whether a change couldn't be recorded.
     pub(crate) fn missed(&self) -> bool {

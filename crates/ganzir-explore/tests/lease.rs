@@ -1,5 +1,5 @@
-//! An Outcome that is later than a lease lasts: while nothing else is left to
-//! do, and beside a heartbeat that never ends.
+//! An Outcome that is later than a lease lasts, once nothing else is left to
+//! do, and one that is late beside a heartbeat that never ends.
 #![deny(dead_code)]
 #![allow(clippy::expect_used, clippy::panic, reason = "tests")]
 
@@ -166,24 +166,15 @@ fn only_late() -> Settings {
 
 #[test]
 fn a_read_that_takes_longer_than_the_lease_is_found() {
-    let failures = [
-        check(false, false, &only_late()),
-        check(false, true, &only_late()),
-    ];
-    let told = [
-        "Let the answer to `TakeLease` from `counter` arrive ten years after nothing else is left to do.",
-        "Let the answer to `TakeLease` from `counter` arrive right after `Sleep",
-    ];
-    for (result, told) in failures.into_iter().zip(told) {
-        let failure = result.expect_err("the lease has run out");
-        assert_eq!(failure.kind(), FailureKind::Body, "{failure}");
-        let plan = failure.plan().expect("a run failed");
-        assert!(
-            matches!(plan.faults[..], [f] if matches!(f.fault, Fault::LateOutcome { .. })),
-            "{failure}"
-        );
-        assert!(failure.to_string().contains(told), "{failure}");
-    }
+    let failure = check(false, false, &only_late()).expect_err("the lease has run out");
+    assert_eq!(failure.kind(), FailureKind::Body, "{failure}");
+    let plan = failure.plan().expect("a run failed");
+    assert!(
+        matches!(plan.faults[..], [f] if matches!(f.fault, Fault::LateOutcome { .. })),
+        "{failure}"
+    );
+    let told = "Let the answer to `TakeLease` from `counter` arrive ten years after nothing else is left to do.";
+    assert!(failure.to_string().contains(told), "{failure}");
 }
 
 #[test]
@@ -194,23 +185,19 @@ fn a_store_that_checks_the_lease_makes_the_same_programs_pass() {
     assert!(text.contains(far), "{text}");
     assert!(!text.contains("not tried"), "{text}");
 
-    let covered = check(true, true, &only_late()).unwrap_or_else(|f| panic!("{f}"));
-    let text = covered.to_string();
-    let far = "ms while the application worked on";
-    assert!(text.contains(far), "{text}");
-    assert!(
-        text.contains("not tried: more Commands of a second copy"),
-        "{text}"
-    );
-    assert!(!text.contains("not tried in full"), "{text}");
-
-    // With a second fault the counts go up to the largest one.
-    let settings = only_late().faults(2);
-    let covered = check(true, true, &settings).unwrap_or_else(|f| panic!("{f}"));
-    let text = covered.to_string();
-    let gap = "not tried: an answer late by more than 20 clock moves";
-    assert!(text.contains(gap), "{text}");
-    assert_eq!(covered.largest_clock_moves(), 20, "{text}");
+    // Beside the heartbeat, an Outcome waits for the largest count at most.
+    for faults in [1, 2] {
+        let settings = only_late().faults(faults);
+        let covered = check(true, true, &settings).unwrap_or_else(|f| panic!("{f}"));
+        let text = covered.to_string();
+        let gap = "not tried: an answer late by more than 20 clock moves";
+        assert!(text.contains(gap), "{text}");
+        assert!(
+            text.contains("not tried: more Commands of a second copy"),
+            "{text}"
+        );
+        assert_eq!(covered.largest_clock_moves(), 20, "{text}");
+    }
 }
 
 #[test]

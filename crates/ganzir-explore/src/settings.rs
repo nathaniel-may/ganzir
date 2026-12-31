@@ -216,11 +216,9 @@ impl Settings {
     /// fault in between, share one limit. So a world on which no instance can
     /// start ends the run.
     ///
-    /// An application that works on while an Outcome is late gets it, unless its
-    /// instance ends first, once it has waited for more than a tenth of this
-    /// limit. So a lower limit makes such a test faster, and that Outcome less
-    /// late. The steps that are left must be enough for what follows. If they
-    /// aren't, the test fails: raise the limit, or say `assume(OutcomesOnTime)`.
+    /// An application that works on without any virtual time passing never gets
+    /// a late Outcome, and reaches this limit however high it is. Say
+    /// `assume(OutcomesOnTime)` then.
     #[must_use]
     pub fn max_steps(mut self, steps: u64) -> Self {
         self.max_steps = steps;

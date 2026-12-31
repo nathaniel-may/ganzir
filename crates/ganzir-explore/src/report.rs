@@ -38,13 +38,8 @@ pub struct Coverage {
     /// How far the clock moved on at most for a late Outcome, once nothing else
     /// was left to do.
     alone: Option<VirtualDuration>,
-    /// How late at most an Outcome was that came through because the
-    /// application worked on for a tenth of the step limit.
-    worked_on: Option<VirtualDuration>,
     /// Whether an instance ended before its late Outcome arrived.
     never_arrived: bool,
-    /// Whether an Outcome that was late by a count came through before it.
-    hurried: bool,
     commands: u64,
     /// Whether a second instance worked to its end.
     to_end: bool,
@@ -74,9 +69,7 @@ impl Coverage {
             kinds: BTreeMap::new(),
             clock_moves: 0,
             alone: None,
-            worked_on: None,
             never_arrived: false,
-            hurried: false,
             commands: 0,
             to_end: false,
             off: BTreeSet::new(),
@@ -98,14 +91,10 @@ impl Coverage {
                 (Fault::LateOutcome { .. }, Arrival::Alone(moved)) => {
                     self.alone = self.alone.max(Some(moved));
                 }
-                (Fault::LateOutcome { .. }, Arrival::Hurried(late)) => {
-                    self.worked_on = self.worked_on.max(Some(late));
-                }
                 (Fault::LateOutcome { .. }, Arrival::NotYet) => self.never_arrived = true,
                 _ => {}
             }
         }
-        self.hurried |= run.hurried;
         self.commands = self.commands.max(run.cut_after);
         self.to_end |= run.to_end;
     }
@@ -136,8 +125,8 @@ impl Coverage {
     /// The largest number of clock moves that an Outcome was late by.
     ///
     /// It counts only those that came through because the clock had moved so
-    /// often. So it leaves out one that was as late as it could be, and one that
-    /// had not arrived when its instance ended.
+    /// often. So it leaves out one that came through once nothing else was left to
+    /// do, and one that had not arrived when its instance ended.
     #[must_use]
     pub fn largest_clock_moves(&self) -> u64 {
         self.clock_moves
@@ -268,12 +257,6 @@ impl fmt::Display for Coverage {
                 )),
                 None => {}
             }
-            if let Some(late) = self.worked_on {
-                how.push(format!(
-                    "by up to {} while the application worked on",
-                    length(late)
-                ));
-            }
             if self.never_arrived {
                 how.push("not at all before the application ended".to_owned());
             }
@@ -303,23 +286,16 @@ impl fmt::Display for Coverage {
         if self.longer {
             writeln!(
                 f,
-                "  not tried: more Commands of a second copy before its power goes out, or more \
-                 clock moves of a late answer that is not as late as it can be, which weigh two \
-                 faults"
-            )?;
-        }
-        if self.hurried {
-            writeln!(
-                f,
-                "  not tried in full: an answer that arrived before it was as late as planned, \
-                 because the application worked on for more than a tenth of `max_steps`"
+                "  not tried: more Commands of a second copy before its power goes out, or some \
+                 numbers of clock moves between one and the latest that an answer can be, which \
+                 weigh two faults"
             )?;
         }
         if let Some(most) = self.stopped_at {
             writeln!(
                 f,
                 "  not tried: an answer late by more than {}, although the application had more \
-                 to do, except as late as it can be and as the only fault",
+                 to do",
                 count(most, "clock move")
             )?;
         }

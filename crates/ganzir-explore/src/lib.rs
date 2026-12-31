@@ -105,14 +105,21 @@
 //!   and the work of that moment is done. In another run it is
 //!   [as late as it can be](Fault::LateOutcome): until nothing else is left to
 //!   do, and [ten years](TEN_YEARS) more. With `assume(TimeDoesNotMatter)` it
-//!   comes without the ten years. If the application works on instead,
-//!   it gets the Outcome after a tenth of `max_steps`. Later Outcomes of the
-//!   same adapter wait behind it. If the instance ends first, a late Outcome
-//!   never arrives.
+//!   comes without the ten years. Later Outcomes of the same adapter wait
+//!   behind it. If the instance ends first, a late Outcome never arrives.
 //! - **Second instance.** It works to its end, or until its power goes after k
 //!   Commands. The first instance stands still meanwhile. So a program that
 //!   polls for a lock with no end to it never sees the lock come free, and fails
 //!   at the step limit. Give the lock an end, or say `assume(OneInstance)`.
+//!
+//! An application that works on by itself while an Outcome is late, such as one
+//! that polls or sends heartbeats, gets it after
+//! [the largest count of clock moves](Fault::LateOutcome). A later arrival isn't
+//! tried on it, and the coverage says so. So a bug that needs a longer wait
+//! there, such as a heartbeat that outlives a lease, can stay unseen. If it works
+//! on without any virtual time passing, it never gets the Outcome, and the test
+//! fails at the step limit, also if the application is right. The report names
+//! `assume(OutcomesOnTime)`.
 //!
 //! After a power loss, a stop, or a phase deadline that a fault made an
 //! instance miss, a fresh instance is built on the same world. It has an

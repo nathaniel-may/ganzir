@@ -41,11 +41,6 @@ pub enum Fault {
     /// [`Settings::time_does_not_matter`](crate::Settings::time_does_not_matter)
     /// it comes through without that move.
     ///
-    /// If the application works on instead, the Outcome comes through once it
-    /// has waited for more than a tenth of
-    /// [`Settings::max_steps`](crate::Settings::max_steps). The
-    /// [`Coverage`](crate::Coverage) says so.
-    ///
     /// All that holds while its instance runs. If the instance ends first, the
     /// Outcome is dropped and never arrives.
     LateOutcome {
@@ -53,11 +48,9 @@ pub enum Fault {
         ///
         /// The largest count is 20, or two more than the clock moves in the run
         /// without a fault if that is more. Beyond it there is only
-        /// [`u64::MAX`]: the Outcome is as late as it can be, and comes through
-        /// only when nothing else is left to do, or after the tenth of the
-        /// steps. In a run with another fault it waits for at most the largest
-        /// count while something else is scheduled, because every such run
-        /// would take that many steps again.
+        /// [`u64::MAX`]: the Outcome is as late as it can be. It comes through
+        /// when nothing else is left to do, or after the largest count of moves
+        /// while something else is still scheduled.
         clock_moves: u64,
     },
     /// The operator stops the instance, and a fresh one starts after it.

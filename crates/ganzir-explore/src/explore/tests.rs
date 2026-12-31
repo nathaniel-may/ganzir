@@ -506,13 +506,11 @@ fn stops_ticking(
 
 #[test]
 fn no_run_is_missed_when_work_goes_on_only_while_an_outcome_waits() {
-    // A lower step limit, because each wait to the far end takes a tenth of it.
     let settings = Settings::default()
         .faults(3)
         .never_stopped()
         .power_stays_on()
-        .one_instance()
-        .max_steps(2_000);
+        .one_instance();
     // The clock never moves without a fault.
     assert_nothing_is_missed(&settings, |trial| {
         trial.run(0, |ticks| stops_ticking(&ticks, 6));
