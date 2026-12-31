@@ -33,6 +33,7 @@ pub fn ganzir_ecosystem_sim::SimHub<M>::next_at(&self) -> core::option::Option<g
 pub fn ganzir_ecosystem_sim::SimHub<M>::now(&self) -> ganzir_ecosystem_sim::VirtualTime
 pub fn ganzir_ecosystem_sim::SimHub<M>::pop_next(&mut self) -> core::option::Option<(ganzir::envelope::PluginId, M)>
 pub fn ganzir_ecosystem_sim::SimHub<M>::power_is_cut(&self) -> bool
+pub fn ganzir_ecosystem_sim::SimHub<M>::scheduled(&self) -> impl core::iter::traits::iterator::Iterator<Item = (ganzir_ecosystem_sim::VirtualTime, &ganzir_ecosystem_sim::DueOutcome<M>)>
 pub fn ganzir_ecosystem_sim::SimHub<M>::take_due(&mut self) -> alloc::vec::Vec<(ganzir::envelope::PluginId, M)>
 pub fn ganzir_ecosystem_sim::SimHub<M>::take_due_outcomes(&mut self) -> alloc::vec::Vec<ganzir_ecosystem_sim::DueOutcome<M>>
 pub struct ganzir_ecosystem_sim::VirtualDuration(pub u64)

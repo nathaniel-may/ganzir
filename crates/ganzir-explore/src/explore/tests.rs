@@ -29,6 +29,24 @@ fn a_draw_follows_its_seed_and_stays_below_the_total() {
     assert_eq!(Draw(1).below(0), None);
 }
 
+#[test]
+fn a_due_outcome_is_told_by_the_number_of_its_command() {
+    let due = |number| Event::Due {
+        instance: 1,
+        by: "`#0 a`".into(),
+        command: "Work".into(),
+        number,
+        outcome: "Left(0)".into(),
+        at: VirtualTime(3),
+    };
+    assert_eq!(due(0), due(0));
+    assert_ne!(due(0), due(1));
+    assert_eq!(
+        due(1).describe(),
+        "the Outcome `Left(0)` of `Work`, Command 2 of instance 1, was due for `#0 a` at 3 ms"
+    );
+}
+
 /// The jobs left, after a [`Do`] was carried out.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Left(u32);

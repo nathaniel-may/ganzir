@@ -124,7 +124,7 @@
 //! | `thorough` | | Skips nothing. |
 //! | `start = VirtualTime(5)` | 0 ms | When the first instance starts. |
 //! | `starting_deadline = ..`, `stopping_deadline = ..` | as in [`ganzir_sim`] | A `VirtualDuration`, or `None`. |
-//! | `max_steps = 1_000` | as in [`ganzir_sim`] | The most driver steps one instance may take. |
+//! | `max_steps = 1_000` | as in [`ganzir_sim`] | The most driver steps one instance may take. Instances that miss a phase deadline one after another, with no new fault in between, share one limit. |
 //!
 //! One order doesn't replace `ganzir_test::determinism_test!`, which covers
 //! several. Keep both.
@@ -160,7 +160,9 @@
 //! The same goes for Messages and Commands. Runs are compared by their `Debug`
 //! text, so it must show every field that matters, in the same order in each
 //! run. A derived one does, unless a field is a `HashSet` or a `HashMap`. A
-//! difference that `Debug` doesn't show goes unnoticed.
+//! difference that `Debug` doesn't show goes unnoticed. One inside the logic or
+//! an adapter is noticed once it shows in a Command, an Outcome, a delivery or
+//! the world.
 //!
 //! An adapter around something real, such as a database server or a
 //! subprocess, isn't a simulated adapter. Test it on the Tokio runtime.

@@ -800,7 +800,10 @@ fn an_outcome_that_differs_before_a_fault_is_not_repeatable() {
     let failure = result.expect_err("the Outcome differs");
     assert_eq!(failure.kind(), FailureKind::NotRepeatable, "{failure}");
     let text = failure.to_string();
-    assert!(text.contains("the Outcome `Wrote(Wrote(0))` of"), "{text}");
+    assert!(
+        text.contains("reporting `Wrote(Wrote(0))` for 0 ms"),
+        "{text}"
+    );
     assert!(
         text.contains("The details can differ when the test runs again."),
         "{text}"
@@ -845,9 +848,195 @@ fn an_outcome_that_goes_to_another_plugin_is_not_repeatable() {
         .expect_err("another plugin gets the Outcome");
         assert_eq!(failure.kind(), FailureKind::NotRepeatable, "{failure}");
         let text = failure.to_string();
-        assert!(text.contains("was due for `#0 script`"), "{text}");
-        assert!(text.contains("was due for `#1 script`"), "{text}");
+        assert!(
+            text.contains("reporting `Wrote(Wrote(1))` for 0 ms"),
+            "{text}"
+        );
+        assert!(text.contains("reporting no Outcome"), "{text}");
     }
+}
+
+#[test]
+fn an_answer_to_the_other_of_two_identical_commands_is_not_repeatable() {
+    /// Answers only the Command with this number.
+    struct AnswersOne(Shared<Notes>, u64);
+    impl Adapter for AnswersOne {
+        type Ecosystem = Sim;
+        type Command = Write;
+        type Outcome = Wrote;
+        fn execute(&mut self, w: Write, cx: &mut SimCx<Wrote>) {
+            self.0.change(cx, |notes| notes.push((w.number, 0)));
+            if cx.command() == self.1 {
+                cx.submit_now(Wrote(w.number));
+            }
+        }
+    }
+    for settings in [only_late(), only_stop()] {
+        let runs = AtomicU32::new(0);
+        let failure = explore("turns", &settings.thorough(), |trial| {
+            let answered = runs.fetch_add(1, Ordering::Relaxed) % 2;
+            trial.run(vec![], |w| {
+                let twice = script(
+                    |out| {
+                        out.command(write(1, 0));
+                        out.command(write(1, 0));
+                    },
+                    |_, out| out.send(ShutdownRequested),
+                );
+                App::<Sim, Msg>::builder().add_plugin((twice, AnswersOne(w, answered.into())))
+            });
+        })
+        .expect_err("the other Command is answered");
+        assert_eq!(failure.kind(), FailureKind::NotRepeatable, "{failure}");
+    }
+}
+
+#[test]
+fn a_batch_that_differs_is_not_blamed_on_a_second_instance() {
+    // In every run but the first, the first instance gives another Command and
+    // the second instance panics.
+    let runs = AtomicU32::new(0);
+    let failure = explore("batch", &only_second(), |trial| {
+        let again = runs.fetch_add(1, Ordering::Relaxed) > 0;
+        let instances = AtomicU32::new(0);
+        trial.run(vec![], |w| {
+            let first = instances.fetch_add(1, Ordering::Relaxed) == 0;
+            let logic = match (again, first) {
+                (false, _) => write_and_stop(),
+                (true, true) => script(
+                    |out| out.command(write(2, 0)),
+                    |_, out| out.send(ShutdownRequested),
+                ),
+                (true, false) => script(|_| panic!("a bug in the second one"), |_, _| {}),
+            };
+            one(logic, w)
+        });
+    })
+    .expect_err("the batch differs");
+    assert_eq!(failure.kind(), FailureKind::NotRepeatable, "{failure}");
+    let text = failure.to_string();
+    assert!(
+        text.contains("gave `Write { number: 1, takes: 0 }`"),
+        "{text}"
+    );
+    assert!(
+        text.contains("gave `Write { number: 2, takes: 0 }`"),
+        "{text}"
+    );
+    assert!(!text.contains("a bug in the second one"), "{text}");
+}
+
+#[test]
+fn an_answer_time_that_differs_is_not_blamed_on_a_stop_before_it() {
+    /// Takes 1 ms longer in each run.
+    struct Slower(Shared<Notes>, u64);
+    impl Adapter for Slower {
+        type Ecosystem = Sim;
+        type Command = Write;
+        type Outcome = Wrote;
+        fn execute(&mut self, w: Write, cx: &mut SimCx<Wrote>) {
+            self.0.change(cx, |notes| notes.push((w.number, 0)));
+            cx.schedule_at(VirtualTime(cx.now().0 + self.1), Wrote(w.number));
+        }
+    }
+    let runs = AtomicU32::new(0);
+    let failure = explore("slower", &only_stop(), |trial| {
+        let takes = runs.fetch_add(1, Ordering::Relaxed);
+        let end = trial.run(vec![], |w| {
+            App::<Sim, Msg>::builder().add_plugin((write_and_stop(), Slower(w, takes.into())))
+        });
+        assert_eq!(end.len(), 1, "written more than once");
+    })
+    .expect_err("the answer comes later");
+    assert_eq!(failure.kind(), FailureKind::NotRepeatable, "{failure}");
+}
+
+/// A world that can't be shown or dropped once it is broken.
+#[derive(Hash)]
+struct Fragile {
+    broken: bool,
+}
+impl core::fmt::Debug for Fragile {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        assert!(!self.broken, "a broken world has no text");
+        f.write_str("Fragile")
+    }
+}
+impl Drop for Fragile {
+    fn drop(&mut self) {
+        assert!(!self.broken, "a broken world can't be dropped");
+    }
+}
+
+#[test]
+fn a_world_that_cannot_be_shown_hides_no_failure() {
+    struct Breaks(Shared<Fragile>);
+    impl Adapter for Breaks {
+        type Ecosystem = Sim;
+        type Command = Write;
+        type Outcome = Wrote;
+        fn execute(&mut self, _: Write, cx: &mut SimCx<Wrote>) {
+            self.0.change(cx, |world| {
+                world.broken = true;
+                panic!("the adapter's own message");
+            })
+        }
+    }
+    let failure = explore("fragile", &Settings::default(), |trial| {
+        let caught = catch_unwind(AssertUnwindSafe(|| {
+            trial.run(Fragile { broken: false }, |w| {
+                App::<Sim, Msg>::builder().add_plugin((write_and_stop(), Breaks(w)))
+            })
+        }));
+        assert!(caught.is_err());
+    })
+    .expect_err("the adapter panics");
+    assert_eq!(failure.kind(), FailureKind::Instance, "{failure}");
+    let text = failure.to_string();
+    assert!(text.contains("the adapter's own message"), "{text}");
+    assert!(
+        text.contains("It can't be shown, because its `Debug` panicked: a broken world has"),
+        "{text}"
+    );
+}
+
+#[test]
+fn an_adapter_that_panics_when_dropped_hides_no_failure() {
+    /// Never answers, and checks in its `Drop` that it did.
+    struct Mute(Shared<Notes>);
+    impl Adapter for Mute {
+        type Ecosystem = Sim;
+        type Command = Write;
+        type Outcome = Wrote;
+        fn execute(&mut self, w: Write, cx: &mut SimCx<Wrote>) {
+            self.0.change(cx, |notes| notes.push((w.number, 0)));
+        }
+    }
+    impl Drop for Mute {
+        fn drop(&mut self) {
+            panic!("never answered");
+        }
+    }
+    // It asks again and again, up to the step limit.
+    struct Busy;
+    impl LogicDefinition for Busy {
+        type Command = Write;
+        type Outcome = Wrote;
+        fn name() -> Cow<'static, str> {
+            "busy".into()
+        }
+    }
+    impl Logic<Msg> for Busy {
+        fn wire(w: &mut Wiring<Self, Msg>) {
+            w.on(|_: &mut Self, _: &Wrote, _: &mut Out<Msg, Self>| {});
+        }
+    }
+    let (_, result) = ends(&Settings::default().max_steps(1), |w| {
+        App::builder().add_plugin((Busy, Mute(w)))
+    });
+    let failure = result.expect_err("the step limit").to_string();
+    assert!(failure.contains("took 1 steps"), "{failure}");
+    assert!(!failure.contains("never answered"), "{failure}");
 }
 
 #[test]

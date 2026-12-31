@@ -80,7 +80,7 @@ There are four Faults.
 
 The clock never goes back. After a power loss, a stop, or a phase deadline that follows a Fault, a fresh instance with its own instance id starts on the same World, until an instance ends by itself.
 
-A test fails when its body or an instance panics, when an instance reaches the step limit or ends with an error that the application reports, when it stalls after a Fault although it exits without one, and when a run doesn't repeat what an earlier run did before its new Fault. The last one means that the application or a simulated adapter isn't repeatable, and the report shows the first difference. Commands, due Outcomes, deliveries with their recipients, virtual times and Worlds are compared, Messages and Commands by their `Debug` text. A failure without a Fault is reported as an ordinary failing test.
+A test fails when its body or an instance panics, when an instance reaches the step limit or ends with an error that the application reports, when it stalls after a Fault although it exits without one, and when a run doesn't repeat what an earlier run did before its new Fault. The last one means that the application or a simulated adapter isn't repeatable, and the report shows the first difference. Deliveries with their recipients, the Commands that logic gave, the Outcomes that each one reported, virtual times and Worlds are compared, Messages and Commands by their `Debug` text. Each is compared before a Fault can happen at that place, so a Fault isn't blamed for what had already differed. A failure without a Fault is reported as an ordinary failing test.
 
 An [Exploration](../glossary.md#testing) always ends. It leaves out a restart only when a fresh instance would see the same World, virtual time and instance id as one already explored. The World's `Hash` and `Debug` together must show whatever matters in it. A test states its limit of runs, and fails before the bulk of them when an estimate goes over it. A passing test prints what it covered, and says so when it left something out or drew a sample. Under one release a repeatable test gives the same result and the same report on every machine.
 
@@ -99,6 +99,7 @@ Misuse surfaces as follows. A World that can't be compared, logic that opens the
 - That a passing test means the program is right. It says what was tried, and against which model of the outside world.
 - Work half done inside one Command. A simulated adapter carries out a Command whole.
 - That a difference between Messages or Commands is noticed if their `Debug` text doesn't show it.
+- That a difference inside the logic or an adapter is noticed before it shows in a Command, an Outcome, a delivery or the World. A Message that a handler sends shows when it is delivered. A Fault that happens before then can take the blame.
 - That another release explores in the same order or with the same number of runs.
 - The wording of reports and of the coverage text.
 - That one order of Ganzir's own choices is enough. It doesn't replace the determinism check, which covers several.

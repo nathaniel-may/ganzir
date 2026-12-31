@@ -5,7 +5,7 @@ releases_the_candidate_once passes without a fault, and fails with 1 fault:
      right: [Revision("b2c4e6f")]
 
 What went wrong around it:
-  1. At 0 ms the operator stopped instance 1, after it had handled `Started` and `#0 release-gate` had carried out `ReadCheck`. A fresh instance started once it had ended.
+  1. At 0 ms the operator stopped instance 1, after it had handled `Started(Started)` and `#0 release-gate` had carried out `ReadCheck`. A fresh instance started once it had ended.
      If this can't happen, say so: `assume(NeverStopped)`.
 
 The world at the end:

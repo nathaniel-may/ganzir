@@ -364,10 +364,10 @@ impl Failure {
     }
 }
 
-/// What an instance had handled when it was stopped: the last Message, and the
-/// Commands it led to, or else the last one before it. `carried` holds each
-/// Command of the instance after its plugin, the first `earlier` of them from
-/// before that Message.
+/// What an instance had handled when it was stopped: the last Message, given
+/// as its `Debug` text, and the Commands it led to, or else the last one before
+/// it. `carried` holds each Command of the instance after its plugin, the first
+/// `earlier` of them from before that Message.
 pub(crate) fn before_stop(message: &str, carried: &[(Rc<str>, Rc<str>)], earlier: usize) -> String {
     let told = |(by, command): &(Rc<str>, Rc<str>)| format!("{by} had carried out `{command}`");
     let led_to: Vec<String> = carried.iter().skip(earlier).map(told).collect();
@@ -512,22 +512,22 @@ mod tests {
         let carried: Vec<(Rc<str>, Rc<str>)> = [("`#0 a`", "One"), ("`#1 b`", "Two")]
             .map(|(by, command)| (by.into(), command.into()))
             .into();
-        let words = |carried, earlier| before_stop("Started", carried, earlier);
+        let words = |carried, earlier| before_stop("Said(Owed(1))", carried, earlier);
         assert_eq!(
             words(&[], 0),
-            "`Started` and before any Command was carried out"
+            "`Said(Owed(1))` and before any Command was carried out"
         );
         assert_eq!(
             words(&carried, 0),
-            "`Started`, `#0 a` had carried out `One` and `#1 b` had carried out `Two`"
+            "`Said(Owed(1))`, `#0 a` had carried out `One` and `#1 b` had carried out `Two`"
         );
         assert_eq!(
             words(&carried, 1),
-            "`Started` and `#1 b` had carried out `Two`"
+            "`Said(Owed(1))` and `#1 b` had carried out `Two`"
         );
         assert_eq!(
             words(&carried, 2),
-            "`Started`, with no Command since `#1 b` had carried out `Two`"
+            "`Said(Owed(1))`, with no Command since `#1 b` had carried out `Two`"
         );
     }
 

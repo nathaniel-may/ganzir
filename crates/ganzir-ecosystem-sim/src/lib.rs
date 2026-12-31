@@ -223,8 +223,9 @@ impl<O> SimCx<O> {
     }
 }
 
-/// An Outcome that is due, with where it came from:
-/// [`SimHub::take_due_outcomes`].
+/// An Outcome with where it came from: one that is due, from
+/// [`SimHub::take_due_outcomes`], or one still on its way, from
+/// [`SimHub::scheduled`].
 ///
 /// `#[non_exhaustive]`: only the Hub builds one, so a later release may add a
 /// field.
@@ -350,6 +351,14 @@ impl<M> SimHub<M> {
         self.advance_to(at);
         Some((next.owner, next.outcome))
     }
+    /// The Outcomes that wait on the timeline, each with the time it is due,
+    /// in the order they arrive.
+    ///
+    /// It takes none of them. It lets a test kit tell what an adapter reported
+    /// for a Command before any of it is due.
+    pub fn scheduled(&self) -> impl Iterator<Item = (VirtualTime, &DueOutcome<M>)> {
+        self.timeline.iter().map(|((at, _), due)| (*at, due))
+    }
     /// Moves the clock to `t`, or leaves it if `t` has passed.
     pub fn advance_to(&mut self, t: VirtualTime) {
         self.now = self.now.max(t);
@@ -457,6 +466,11 @@ mod tests {
         let mut hub = SimHub::new(VirtualTime(0));
         rung(&mut hub);
         assert!(!hub.power_is_cut());
+        let scheduled: Vec<_> = hub
+            .scheduled()
+            .map(|(at, due)| (at, due.owner.index(), due.command))
+            .collect();
+        assert_eq!(scheduled, [(VirtualTime(5), 0, 0), (VirtualTime(5), 1, 1)]);
         hub.advance_to(VirtualTime(5));
         let due: Vec<_> = hub
             .take_due_outcomes()

@@ -34,8 +34,11 @@ pub struct Trial<'a> {
     pub(crate) session: &'a mut Session,
 }
 
-/// What a run that ends early unwinds with. Nothing prints it: the reason is
-/// in the [`Session`].
+/// Says that a run ends early, and is what it unwinds with. Nothing prints it.
+///
+/// Only [`Session::cut`] makes one, and it keeps the reason first. So an
+/// adapter's `Drop` that panics on the way out doesn't hide it. A second panic
+/// during that unwind still aborts the process, as anywhere in Rust.
 struct Cut;
 
 impl Trial<'_> {
@@ -115,26 +118,33 @@ impl Trial<'_> {
         session.called = true;
         let world = Kept::new(world);
         let ended = catch_unwind(AssertUnwindSafe(|| session.main(&world, &application)));
-        let halt = match ended {
-            Ok(Ok(())) => {
-                session.world = Some(world.text());
-                match world.into_world() {
-                    Some(world) => return world,
-                    None => Halt::Failed(Cause::WorldKept),
-                }
-            }
-            Ok(Err(halt)) => {
-                session.world = Some(world.text());
-                halt
-            }
-            Err(payload) => {
-                session.world = Some(world.text());
-                Halt::Failed(Cause::InstancePanicked(message(payload.as_ref())))
-            }
-        };
-        session.halt = Some(halt);
+        if let Err(payload) = &ended {
+            session.fail(Cause::InstancePanicked(message(payload.as_ref())));
+        }
+        // The author's `Debug` can panic, so any failure is kept by now.
+        session.world = Some(shown(&world));
+        if let Ok(Ok(())) = ended {
+            match world.into_world() {
+                Some(world) => return world,
+                None => session.fail(Cause::WorldKept),
+            };
+        } else {
+            // A `Drop` that panics during the unwind below would abort the
+            // process, and the report with it.
+            let _ = catch_unwind(AssertUnwindSafe(|| drop((world, ended))));
+        }
         resume_unwind(Box::new(Cut))
     }
+}
+
+/// The world for a report, or why it can't be shown.
+fn shown<W: Debug + Hash>(world: &Kept<W>) -> String {
+    catch_unwind(AssertUnwindSafe(|| world.text())).unwrap_or_else(|payload| {
+        format!(
+            "It can't be shown, because its `Debug` panicked: {}",
+            message(payload.as_ref())
+        )
+    })
 }
 
 /// The text of a panic's payload.
@@ -170,7 +180,7 @@ pub(crate) enum Cause {
 
 /// One thing that happened in a run. A later run repeats it, up to its last
 /// fault.
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub(crate) enum Event {
     Started {
         instance: u32,
@@ -186,6 +196,9 @@ pub(crate) enum Event {
         instance: u32,
         by: Rc<str>,
         command: Rc<str>,
+        /// The Command's number in the instance, from 0. It tells two with the
+        /// same text apart.
+        number: u64,
         /// Its `Debug` text.
         outcome: Rc<str>,
         at: VirtualTime,
@@ -194,82 +207,19 @@ pub(crate) enum Event {
         instance: u32,
         /// The Envelope's `Debug` text, which also tells who gets the Message.
         envelope: Rc<str>,
+        /// The Commands that logic gave for it, each after its plugin.
+        gave: Vec<(Rc<str>, Rc<str>)>,
         at: VirtualTime,
     },
     Carried {
         instance: u32,
         by: Rc<str>,
         command: Rc<str>,
+        /// The Outcomes it reported, as `Debug` text, and when each is due.
+        reported: Vec<(VirtualTime, Rc<str>)>,
         at: VirtualTime,
         world: Snapshot,
     },
-}
-
-impl PartialEq for Event {
-    fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (
-                Self::Started {
-                    instance,
-                    at,
-                    world,
-                },
-                Self::Started {
-                    instance: i,
-                    at: a,
-                    world: w,
-                },
-            ) => instance == i && at == a && world.same(w),
-            (Self::Moved { instance, to }, Self::Moved { instance: i, to: t }) => {
-                instance == i && to == t
-            }
-            (
-                Self::Due {
-                    instance,
-                    by,
-                    command,
-                    outcome,
-                    at,
-                },
-                Self::Due {
-                    instance: i,
-                    by: b,
-                    command: c,
-                    outcome: o,
-                    at: a,
-                },
-            ) => instance == i && by == b && command == c && outcome == o && at == a,
-            (
-                Self::Delivered {
-                    instance,
-                    envelope,
-                    at,
-                },
-                Self::Delivered {
-                    instance: i,
-                    envelope: e,
-                    at: a,
-                },
-            ) => instance == i && envelope == e && at == a,
-            (
-                Self::Carried {
-                    instance,
-                    by,
-                    command,
-                    at,
-                    world,
-                },
-                Self::Carried {
-                    instance: i,
-                    by: b,
-                    command: c,
-                    at: a,
-                    world: w,
-                },
-            ) => instance == i && by == b && command == c && at == a && world.same(w),
-            _ => false,
-        }
-    }
 }
 
 impl Event {
@@ -292,12 +242,14 @@ impl Event {
                 instance,
                 by,
                 command,
+                number,
                 outcome,
                 at,
             } => (
                 format!(
-                    "the Outcome `{outcome}` of `{command}` was due for {by} of instance \
-                     {instance} at {} ms",
+                    "the Outcome `{outcome}` of `{command}`, Command {} of instance {instance}, \
+                     was due for {by} at {} ms",
+                    number.saturating_add(1),
                     at.0
                 ),
                 None,
@@ -305,11 +257,15 @@ impl Event {
             Self::Delivered {
                 instance,
                 envelope,
+                gave,
                 at,
             } => (
                 format!(
-                    "instance {instance} was delivered `{envelope}` at {} ms",
-                    at.0
+                    "instance {instance} was delivered `{envelope}` at {} ms, and {}",
+                    at.0,
+                    list(gave, "no plugin gave a Command", |(by, command)| {
+                        format!("{by} gave `{command}`")
+                    })
                 ),
                 None,
             ),
@@ -317,12 +273,16 @@ impl Event {
                 instance,
                 by,
                 command,
+                reported,
                 at,
                 world,
             } => (
                 format!(
-                    "{by} of instance {instance} carried out `{command}` at {} ms",
-                    at.0
+                    "{by} of instance {instance} carried out `{command}` at {} ms, reporting {}",
+                    at.0,
+                    list(reported, "no Outcome", |(at, outcome)| {
+                        format!("`{outcome}` for {} ms", at.0)
+                    })
                 ),
                 Some(&world.text),
             ),
@@ -331,6 +291,15 @@ impl Event {
             Some(world) => format!("{what}, and the world was {world}"),
             None => what,
         }
+    }
+}
+
+/// `items` in words, or `none` when there are none.
+fn list<T>(items: &[T], none: &str, told: impl Fn(&T) -> String) -> String {
+    if items.is_empty() {
+        none.to_owned()
+    } else {
+        items.iter().map(told).collect::<Vec<_>>().join(", ")
     }
 }
 
@@ -538,17 +507,26 @@ struct End {
     steps: u64,
 }
 
-fn failed(what: String) -> Halt {
-    Halt::Failed(Cause::Ended(what))
-}
-
 impl Session {
+    /// Keeps why the run ends early, unless it has a reason already.
+    fn cut(&mut self, halt: Halt) -> Cut {
+        self.halt.get_or_insert(halt);
+        Cut
+    }
+    fn fail(&mut self, cause: Cause) -> Cut {
+        self.cut(Halt::Failed(cause))
+    }
+    /// Fails because of how an instance ended.
+    fn failed(&mut self, what: String) -> Cut {
+        self.fail(Cause::Ended(what))
+    }
+
     /// Runs instances one after another until one ends by itself.
     fn main<W, M, P>(
         &mut self,
         world: &Kept<W>,
         application: &impl Fn(Shared<W>) -> AppBuilder<Sim, M, P>,
-    ) -> Result<(), Halt>
+    ) -> Result<(), Cut>
     where
         W: Debug + Hash,
         M: Messages + Debug,
@@ -576,10 +554,8 @@ impl Session {
                 }
                 How::Deadline(exit) => {
                     if self.next_fault == 0 {
-                        return Err(failed(format!(
-                            "instance {instance} ended at {} ms: {exit}",
-                            at.0
-                        )));
+                        return Err(self
+                            .failed(format!("instance {instance} ended at {} ms: {exit}", at.0)));
                     }
                     if self.next_fault == faults {
                         streak = spent.saturating_add(end.steps);
@@ -593,7 +569,7 @@ impl Session {
                     .seen
                     .covers(&self.settings, self.order, &restart, self.left)
                 {
-                    return Err(Halt::Known);
+                    return Err(self.cut(Halt::Known));
                 }
                 self.seen
                     .insert(&self.settings, self.order, &restart, self.left);
@@ -607,16 +583,16 @@ impl Session {
 
     /// Fails unless an instance may end with nothing left to do: only if the
     /// run without a fault ended that way, and never after a stop.
-    fn may_stall(&self, instance: u32, end: &End) -> Result<(), Halt> {
+    fn may_stall(&mut self, instance: u32, end: &End) -> Result<(), Cut> {
         if end.stopped {
-            return Err(failed(format!(
+            return Err(self.failed(format!(
                 "instance {instance} stalled at {} ms: the operator stopped it, but it never \
                  exited, with nothing queued or scheduled",
                 end.now.0
             )));
         }
         if self.base.is_some_and(|base| !base.stalled) {
-            return Err(failed(format!(
+            return Err(self.failed(format!(
                 "instance {instance} stalled at {} ms, with nothing queued or scheduled, although \
                  the application exits when nothing goes wrong",
                 end.now.0
@@ -627,14 +603,15 @@ impl Session {
 
     /// Records `event`, and compares it with the one that the run must
     /// repeat.
-    fn event(&mut self, event: Event) -> Result<(), Halt> {
+    fn event(&mut self, event: Event) -> Result<(), Cut> {
         let event = match self.known.get(self.events.len()) {
             Some(known) if **known == event => Rc::clone(known),
             Some(known) => {
-                return Err(Halt::Failed(Cause::NotRepeatable {
+                let cause = Cause::NotRepeatable {
                     expected: known.describe(),
                     actual: event.describe(),
-                }));
+                };
+                return Err(self.fail(cause));
             }
             None => Rc::new(event),
         };
@@ -642,12 +619,12 @@ impl Session {
         Ok(())
     }
 
-    fn ended_early(&self) -> Halt {
+    fn ended_early(&mut self) -> Cut {
         let expected = self.known.get(self.events.len()).map_or_else(
             || "a place for the next fault".to_owned(),
             |event| event.describe(),
         );
-        Halt::Failed(Cause::NotRepeatable {
+        self.fail(Cause::NotRepeatable {
             expected,
             actual: "nothing more happened there".to_owned(),
         })
@@ -677,7 +654,7 @@ impl Session {
 
     /// Notes that what sets this run apart has happened, just where the run
     /// it repeats left off.
-    fn settle(&mut self) -> Result<(), Halt> {
+    fn settle(&mut self) -> Result<(), Cut> {
         if self.next_fault != self.plan.len() || self.events.len() != self.known.len() {
             return Err(self.ended_early());
         }
@@ -687,7 +664,7 @@ impl Session {
 
     /// The fault planned for `place`, if there is one. It counts as having
     /// happened from here on.
-    fn planned(&mut self, place: u64, kind: Kind) -> Result<Option<Fault>, Halt> {
+    fn planned(&mut self, place: u64, kind: Kind) -> Result<Option<Fault>, Cut> {
         let Some(planned) = self.plan.get(self.next_fault).filter(|f| f.place == place) else {
             return Ok(None);
         };
@@ -720,7 +697,7 @@ impl Session {
         at: VirtualTime,
         role: Role,
         spent: u64,
-    ) -> Result<End, Halt>
+    ) -> Result<End, Cut>
     where
         W: Debug + Hash,
         M: Messages + Debug,
@@ -734,7 +711,7 @@ impl Session {
         let id = InstanceId::from_seed(seed);
         let app = application(world.handle(id))
             .build()
-            .map_err(|report| Halt::Failed(Cause::Preflight(report.to_string())))?;
+            .map_err(|report| self.fail(Cause::Preflight(report.to_string())))?;
         let cfg = SimConfig {
             driver: self.settings.driver,
             start: at,
@@ -775,7 +752,7 @@ impl Session {
         let how = loop {
             if steps >= limit {
                 let max = self.settings.max_steps;
-                return Err(failed(if spent == 0 {
+                return Err(self.failed(if spent == 0 {
                     format!("instance {instance} took {max} steps without exiting (the step limit)")
                 } else {
                     format!(
@@ -789,6 +766,9 @@ impl Session {
             let step = self.step();
 
             let mut arrived = core::mem::take(&mut ready);
+            // Everything that is due is compared before a fault can hit any
+            // of it.
+            let mut due_now = Vec::new();
             for due in hub.take_due_outcomes() {
                 let (by, what) = usize::try_from(due.command)
                     .ok()
@@ -799,9 +779,13 @@ impl Session {
                     instance,
                     by: Rc::clone(&by),
                     command: Rc::clone(&what),
+                    number: due.command,
                     outcome: format!("{:?}", due.outcome).into(),
                     at: hub.now(),
                 })?;
+                due_now.push((due, by, what));
+            }
+            for (due, by, what) in due_now {
                 let place = self.place(step, What::Due);
                 let until = match self.planned(place, Kind::Late)? {
                     Some(Fault::LateOutcome { clock_moves }) => {
@@ -829,13 +813,19 @@ impl Session {
 
             match driver.step(hub.now(), arrived, &mut log, &mut scheduler) {
                 Progress::Delivered { .. } => {
+                    let earlier = carried.len();
+                    let given = core::mem::take(&mut log.given);
+                    // With the batch, so that one that differs isn't blamed
+                    // on a fault that hits before it is carried out.
                     self.event(Event::Delivered {
                         instance,
                         envelope: Rc::clone(&log.envelope),
+                        gave: given
+                            .iter()
+                            .map(|(plugin, command)| (log.name(*plugin), Rc::clone(command)))
+                            .collect(),
                         at: hub.now(),
                     })?;
-                    let earlier = carried.len();
-                    let given = core::mem::take(&mut log.given);
                     if let Some((plugin, command)) = given.first() {
                         let (by, what) = (log.name(*plugin), Rc::clone(command));
                         loop {
@@ -877,6 +867,7 @@ impl Session {
                         log.chosen.clear();
                         driver.execute(&mut hub, &mut log, &mut scheduler);
                         let count = hub.carried_out().saturating_sub(before);
+                        let mut reports = reports(&hub, before);
                         let mut changes = world.take_changes().into_iter().peekable();
                         for (nth, (plugin, command)) in
                             (0..count).zip(in_order(given, &mut log.chosen))
@@ -891,6 +882,7 @@ impl Session {
                                 instance,
                                 by,
                                 command,
+                                reported: reports.remove(&number).unwrap_or_default(),
                                 at: hub.now(),
                                 world: snapshot.clone(),
                             })?;
@@ -943,7 +935,7 @@ impl Session {
                                 at: hub.now(),
                                 instance,
                                 by: "".into(),
-                                what: before_stop(log.message, &carried, earlier).into(),
+                                what: before_stop(&log.message, &carried, earlier).into(),
                             });
                             driver.request_shutdown();
                             log.stopping = true;
@@ -957,7 +949,7 @@ impl Session {
                     | ExitReason::ShutdownDeadlineExceeded { .. }),
                 ) => break How::Deadline(exit.to_string()),
                 Progress::Exited(exit) => {
-                    return Err(failed(format!(
+                    return Err(self.failed(format!(
                         "instance {instance} ended at {} ms: {exit}",
                         hub.now().0
                     )));
@@ -1043,7 +1035,7 @@ impl Session {
         application: &impl Fn(Shared<W>) -> AppBuilder<Sim, M, P>,
         at: VirtualTime,
         commands: Option<u64>,
-    ) -> Result<VirtualTime, Halt>
+    ) -> Result<VirtualTime, Cut>
     where
         W: Debug + Hash,
         M: Messages + Debug,
@@ -1060,10 +1052,24 @@ impl Session {
         Ok(end.now)
     }
 
-    fn moved(&mut self, instance: u32, to: VirtualTime) -> Result<(), Halt> {
+    fn moved(&mut self, instance: u32, to: VirtualTime) -> Result<(), Cut> {
         self.clock_moves = self.clock_moves.saturating_add(1);
         self.event(Event::Moved { instance, to })
     }
+}
+
+/// The Outcomes on their way that Commands from number `from` on reported, by
+/// the Command's number: when each is due, and its `Debug` text.
+fn reports<M: Debug>(hub: &SimHub<M>, from: u64) -> BTreeMap<u64, Vec<(VirtualTime, Rc<str>)>> {
+    let mut reports: BTreeMap<u64, Vec<_>> = BTreeMap::new();
+    for (at, scheduled) in hub.scheduled().filter(|(_, s)| s.command >= from) {
+        let outcome = format!("{:?}", scheduled.outcome).into();
+        reports
+            .entry(scheduled.command)
+            .or_default()
+            .push((at, outcome));
+    }
+    reports
 }
 
 /// Puts a batch's Commands in the order their adapters took them: at each
@@ -1255,8 +1261,8 @@ struct Log {
     given: Vec<(PluginId, Rc<str>)>,
     /// The plugins chosen to have their Command carried out next.
     chosen: VecDeque<PluginId>,
-    /// The type name of the last Message.
-    message: &'static str,
+    /// The `Debug` text of the last Message.
+    message: Rc<str>,
     /// The `Debug` text of the last Envelope.
     envelope: Rc<str>,
     /// Whether a shutdown has begun.
@@ -1269,7 +1275,7 @@ impl Default for Log {
             names: Vec::new(),
             given: Vec::new(),
             chosen: VecDeque::new(),
-            message: "",
+            message: "".into(),
             envelope: "".into(),
             stopping: false,
         }
@@ -1296,7 +1302,7 @@ impl<M: Messages + Debug> Witness<M> for Log {
     }
     fn delivered(&mut self, env: &Envelope<M>) {
         self.envelope = format!("{env:?}").into();
-        self.message = M::NAMES.get(env.msg.index()).copied().unwrap_or_default();
+        self.message = format!("{:?}", env.msg).into();
         self.stopping |= <M as Contains<ShutdownRequested>>::project(&env.msg).is_some();
     }
     fn commanded<C: Debug>(&mut self, plugin: PluginId, cmd: &C) {

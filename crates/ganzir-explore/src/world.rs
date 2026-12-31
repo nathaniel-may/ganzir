@@ -158,8 +158,8 @@ pub(crate) struct Change {
     pub(crate) world: Snapshot,
 }
 
-/// What a world was at one moment.
-#[derive(Debug, Clone)]
+/// What a world was at one moment. Two are equal if they show the same world.
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Snapshot {
     /// Everything it gives to a [`Hasher`].
     pub(crate) bytes: Rc<[u8]>,
@@ -169,10 +169,6 @@ pub(crate) struct Snapshot {
 }
 
 impl Snapshot {
-    /// Whether both show the same world.
-    pub(crate) fn same(&self, other: &Self) -> bool {
-        self.bytes == other.bytes && self.text == other.text
-    }
     fn of<W: Debug + Hash>(world: &W) -> Self {
         let mut bytes = Collect(Vec::new());
         world.hash(&mut bytes);
@@ -184,7 +180,7 @@ impl Snapshot {
 }
 
 /// A [`Hasher`] that keeps every byte it is given, where a digest would lose
-/// some. [`Snapshot::same`] compares worlds.
+/// some. Comparing two [`Snapshot`]s compares the worlds.
 struct Collect(Vec<u8>);
 
 impl Hasher for Collect {

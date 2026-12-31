@@ -192,6 +192,10 @@ impl Settings {
     }
     /// Sets the most driver steps one instance may take before the test
     /// fails.
+    ///
+    /// Instances that miss a phase deadline one after another, with no new
+    /// fault in between, share one limit. So a world on which no instance can
+    /// start ends the run.
     #[must_use]
     pub fn max_steps(mut self, steps: u64) -> Self {
         self.max_steps = steps;
