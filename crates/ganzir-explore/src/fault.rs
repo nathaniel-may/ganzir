@@ -54,7 +54,7 @@ pub enum Fault {
         clock_moves: u64,
     },
     /// The operator stops the instance, and a fresh one starts after it. After a
-    /// second instance none does: the first one goes on.
+    /// second instance none does: the one that stood still goes on.
     Stop,
     /// A second instance works on the same world while this one stands still.
     SecondInstance {

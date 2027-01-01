@@ -435,6 +435,35 @@ fn a_second_copy_that_is_stopped_is_not_started_again() {
 }
 
 #[test]
+fn a_third_copy_that_is_stopped_is_told_by_its_number() {
+    let settings = Settings::default()
+        .faults(3)
+        .power_stays_on()
+        .outcomes_on_time();
+    let all = told(&settings, |w| one(w, adder(1, 5)));
+    let add = "`Add { takes: 5 }` from `adder`";
+    assert_told(
+        &all,
+        "a second copy of the application is at work (2 times), and a third copy of the \
+         application is stopped",
+        &[
+            "Start the application",
+            &format!("Pause it right before {add} is carried out"),
+            "Start a second copy on the same World",
+            &format!("Pause the second copy right before {add} is carried out"),
+            "Start a third copy on the same World",
+            &format!("Stop the third copy right after {add} is carried out"),
+            "Let the third copy finish. Don't start it again",
+            "Let the second copy go on, and let it finish",
+            "Let the first copy go on at 5 ms, and let it finish",
+        ],
+        "If step 3 can't happen, use `assume(OneInstance)`.\n\
+         If step 5 can't happen, use `assume(OneInstance)`.\n\
+         If step 6 can't happen, use `assume(NeverStopped)`.",
+    );
+}
+
+#[test]
 fn each_step_of_a_second_copy_names_what_rules_it_out() {
     let settings = Settings::default().outcomes_on_time().never_stopped();
     let all = told(&settings, |w| one(w, adder(1, 5)));

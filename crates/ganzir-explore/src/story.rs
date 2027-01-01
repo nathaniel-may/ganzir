@@ -358,7 +358,7 @@ pub(crate) fn ms(at: VirtualTime) -> String {
 }
 
 /// `first`, `second`, `11th`.
-fn ordinal(n: u64) -> String {
+pub(crate) fn ordinal(n: u64) -> String {
     let word = match n {
         1 => "first",
         2 => "second",

@@ -125,7 +125,7 @@
 //! instance miss, a fresh instance is built on the same world. It has an
 //! instance id of its own, and the clock never goes back. That repeats until
 //! an instance ends by itself. A second instance is different: no fresh one
-//! follows it, however it ends, and the first one goes on.
+//! follows it, however it ends, and the one that stood still goes on.
 //!
 //! # Settings
 //!

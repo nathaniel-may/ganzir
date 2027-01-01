@@ -13,7 +13,7 @@ use ganzir_ecosystem_sim::VirtualDuration;
 use crate::fault::{DAY_MS, Fault, Kind, Plan, TEN_YEARS};
 use crate::run::{Arrival, Hit, Session};
 use crate::settings::Settings;
-use crate::story::{Step, Story};
+use crate::story::{Step, Story, ordinal};
 
 /// What a passing exploration covered.
 ///
@@ -444,7 +444,9 @@ fn condition(hit: &Hit) -> String {
             "an answer never arrives".to_owned()
         }
         Fault::LateOutcome { .. } => LATE.to_owned(),
-        Fault::Stop if hit.copy > 1 => "a second copy of the application is stopped".to_owned(),
+        Fault::Stop if hit.copy > 1 => {
+            format!("a {} copy of the application is stopped", ordinal(hit.copy))
+        }
         Fault::Stop if hit.restarted => format!("{STOPPED} and started again"),
         Fault::Stop => STOPPED.to_owned(),
         Fault::SecondInstance { .. } => SECOND.to_owned(),
