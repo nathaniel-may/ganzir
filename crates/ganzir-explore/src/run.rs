@@ -1079,9 +1079,8 @@ impl Session {
                             else {
                                 return Err(self.ended_early());
                             };
-                            let rule_out = power_rule(off);
                             let place = past.now(hub.now(), self.started > 1);
-                            self.story.cut_power(copy, &place, rule_out);
+                            self.story.cut_power(copy, &place);
                             self.hits.push(Hit {
                                 answered: past.answered(),
                                 ..Hit::new(fault, copy)
@@ -1097,7 +1096,7 @@ impl Session {
                             }
                             let off = VirtualDuration(0);
                             let place = past.now(hub.now(), self.started > 1);
-                            self.story.cut_power(copy, &place, power_rule(off));
+                            self.story.cut_power(copy, &place);
                             break How::PowerLost(off);
                         }
                     }
@@ -1331,16 +1330,6 @@ fn missed(exit: &ExitReason, at: VirtualTime) -> String {
         _ => "Stopping",
     };
     format!("run until {phase}'s deadline ends it{}", ms(at))
-}
-
-/// What rules out that the power is off for so long.
-fn power_rule(off: VirtualDuration) -> &'static str {
-    if off.0 == 0 {
-        "`assume(PowerStaysOn)`"
-    } else {
-        "`assume(BackWithin(..))` with the longest time the power is off, or \
-         `assume(PowerStaysOn)`"
-    }
 }
 
 /// The Outcomes on their way that Commands from number `from` on reported, by

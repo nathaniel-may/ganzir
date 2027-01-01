@@ -94,7 +94,7 @@
 //!
 //! | Fault | Where | Ruled out by |
 //! | --- | --- | --- |
-//! | The power goes after a Command was carried out, before its Outcome arrives. | after each Command | `PowerStaysOn`, `BackWithin(longest)` |
+//! | The power goes after a Command was carried out, before its Outcome arrives. | after each Command | `PowerStaysOn` |
 //! | An Outcome arrives late. | each Outcome, once it is due | `OutcomesOnTime` |
 //! | The operator stops the instance. | after each delivery, until a shutdown has begun | `NeverStopped` |
 //! | A second instance works on the same world. | before each batch of Commands | `OneInstance` |

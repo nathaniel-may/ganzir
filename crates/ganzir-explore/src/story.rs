@@ -28,7 +28,7 @@ pub(crate) struct Story {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Step {
     pub(crate) text: String,
-    /// What would rule it out, if it is a fault.
+    /// What would rule it out, if it is a fault or the time the power is off.
     pub(crate) rule_out: Option<&'static str>,
     /// Whether it sets a copy going, so what that copy does next can follow in
     /// the same sentence.
@@ -76,10 +76,13 @@ impl Story {
     /// The first copy starts again after it was off for so long, or after it
     /// ended by itself.
     pub(crate) fn start_again(&mut self, off: Option<VirtualDuration>) {
-        let when = match off {
-            None => String::new(),
-            Some(VirtualDuration(0)) => " at once".to_owned(),
-            Some(off) => format!(" {} later", length(off)),
+        let (when, rule_out) = match off {
+            None => (String::new(), None),
+            Some(VirtualDuration(0)) => (" at once".to_owned(), None),
+            Some(off) => (
+                format!(" {} later", length(off)),
+                Some("`assume(BackWithin(..))` with the longest time the power is off"),
+            ),
         };
         // It was paused after its stop, and went on.
         if off.is_none() && self.steps.last().is_some_and(|step| step.goes) {
@@ -90,7 +93,7 @@ impl Story {
         let it = self.it(1);
         self.push(
             format!("Start {it} again{when} on the same World"),
-            None,
+            rule_out,
             true,
         );
     }
@@ -133,15 +136,18 @@ impl Story {
             false,
         );
     }
-    /// The power of `copy` goes, which `rule_out` rules out.
-    pub(crate) fn cut_power(&mut self, copy: u64, place: &str, rule_out: &'static str) {
+    pub(crate) fn cut_power(&mut self, copy: u64, place: &str) {
         let of = if self.copies <= 1 {
             String::new()
         } else {
             format!(" of {}", self.it(copy))
         };
         self.running = None;
-        self.push(format!("Cut the power{of} {place}"), Some(rule_out), false);
+        self.push(
+            format!("Cut the power{of} {place}"),
+            Some("`assume(PowerStaysOn)`"),
+            false,
+        );
     }
     pub(crate) fn hold_back(&mut self, copy: u64, answer: &str, to: &str, due: VirtualTime) {
         let copy = if self.copies <= 1 {

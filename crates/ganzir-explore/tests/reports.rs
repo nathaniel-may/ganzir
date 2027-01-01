@@ -366,6 +366,54 @@ fn a_place_is_told_from_an_earlier_one_like_it() {
 }
 
 #[test]
+fn the_time_the_power_is_off_has_a_rule_of_its_own() {
+    /// Keeps the time of the last row in the World.
+    struct LastRow(Shared<u64>);
+    impl Adapter for LastRow {
+        type Ecosystem = Sim;
+        type Command = Add;
+        type Outcome = Added;
+        fn execute(&mut self, _: Add, cx: &mut SimCx<Added>) {
+            let now = cx.now().0;
+            self.0.change(cx, |last| *last = now);
+            cx.submit_now(Added);
+        }
+    }
+
+    let fails = |settings: &Settings| {
+        explore("it", settings, |trial| {
+            let last = trial.run(0, |w| {
+                App::<Sim, Msg>::builder().add_plugin((adder(1, 0), LastRow(w)))
+            });
+            assert!(last < 1_000, "too late");
+        })
+    };
+    let told = fails(&Settings::default())
+        .expect_err("a row is added after ten years")
+        .to_string();
+    let (told, _) = told.split_once("\nThe world at the end:").expect("a world");
+    assert_told(
+        &[told.replace("    too late\n\n", "")],
+        "the power goes out before an answer arrives",
+        &[
+            "Start the application",
+            "Cut the power right after `Add { takes: 0 }` from `adder` is carried out",
+            "Start it again ten years later on the same World, and let it finish",
+        ],
+        "If step 2 can't happen, use `assume(PowerStaysOn)`.\n\
+         If step 3 can't happen, use `assume(BackWithin(..))` with the longest time the power is \
+         off.",
+    );
+    // Each of the two does what its line says.
+    for settings in [
+        Settings::default().power_stays_on(),
+        Settings::default().back_within(VirtualDuration(999)),
+    ] {
+        fails(&settings).unwrap_or_else(|f| panic!("{f}"));
+    }
+}
+
+#[test]
 fn a_second_copy_that_is_stopped_is_not_started_again() {
     let all = told(&Settings::default().faults(2), |w| one(w, adder(1, 5)));
     let add = "`Add { takes: 5 }` from `adder`";
@@ -418,7 +466,7 @@ fn a_missed_deadline_is_told_with_its_restart() {
     let settings = Settings::default().starting_deadline(VirtualDuration(100));
     assert_told(
         &told(&settings, holds),
-        "an answer doesn't arrive before the application ends",
+        "an answer never arrives",
         &[
             "Start the application",
             "Hold back the answer to `Add { takes: 5 }` from `adder`, which is due at 5 ms, and every later \
@@ -526,7 +574,7 @@ fn a_step_limit_after_a_late_answer_names_what_to_do() {
     assert_eq!(failure.kind(), FailureKind::Instance, "{failure}");
     let text = failure.to_string();
     for told in [
-        "it fails when an answer doesn't arrive before the application ends.",
+        "it fails when an answer never arrives.",
         "took 100 steps without exiting, the most that `max_steps` allows.",
         "Let it run.",
         "If this can't happen, use `assume(OutcomesOnTime)`.",

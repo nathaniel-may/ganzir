@@ -425,9 +425,7 @@ fn a_late_outcome_that_never_arrived_is_told_so() {
     .expect_err("the first instance misses its deadline")
     .to_string();
     assert!(
-        failure.starts_with(
-            "reported fails when an answer doesn't arrive before the application ends."
-        ),
+        failure.starts_with("reported fails when an answer never arrives."),
         "{failure}"
     );
     assert!(!failure.contains("clock move"), "{failure}");

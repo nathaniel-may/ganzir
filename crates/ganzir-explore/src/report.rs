@@ -441,7 +441,7 @@ fn condition(hit: &Hit) -> String {
         Fault::PowerLoss { .. } if hit.answered => format!("{POWER} before an answer arrives"),
         Fault::PowerLoss { .. } => POWER.to_owned(),
         Fault::LateOutcome { .. } if hit.arrival == Arrival::NotYet => {
-            "an answer doesn't arrive before the application ends".to_owned()
+            "an answer never arrives".to_owned()
         }
         Fault::LateOutcome { .. } => LATE.to_owned(),
         Fault::Stop if hit.copy > 1 => "a second copy of the application is stopped".to_owned(),
