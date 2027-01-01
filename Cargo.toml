@@ -7,6 +7,8 @@ members = [
     "crates/ganzir-test",
     "crates/ganzir-requests",
     "crates/ganzir-ecosystem-sim",
+    "crates/ganzir-explore",
+    "crates/ganzir-explore-macros",
     "crates/ganzir-sim",
     "crates/ganzir-run",
     "crates/ganzir-ecosystem-tokio",
@@ -85,6 +87,7 @@ ganzir = { path = "crates/ganzir", version = "0.5.0" }
 ganzir-macros = { path = "crates/ganzir-macros", version = "0.5.0" }
 ganzir-requests = { path = "crates/ganzir-requests", version = "0.5.0" }
 ganzir-ecosystem-sim = { path = "crates/ganzir-ecosystem-sim", version = "0.5.0" }
+ganzir-explore-macros = { path = "crates/ganzir-explore-macros", version = "0.5.0" }
 ganzir-sim = { path = "crates/ganzir-sim", version = "0.5.0" }
 ganzir-run = { path = "crates/ganzir-run", version = "0.5.0" }
 ganzir-ecosystem-tokio = { path = "crates/ganzir-ecosystem-tokio", version = "0.5.0" }

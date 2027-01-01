@@ -1,0 +1,25 @@
+[package]
+name = "ganzir-explore-macros"
+description = "The attribute macro behind `#[ganzir_explore::test]`. Depend on `ganzir-explore`, which re-exports it."
+edition.workspace = true
+version.workspace = true
+rust-version.workspace = true
+publish = true
+license.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/ganzir-explore-macros"
+readme.workspace = true
+keywords = ["testing", "deterministic", "simulation", "fault-injection", "macros"]
+categories = ["development-tools::testing"]
+include.workspace = true
+
+[lib]
+proc-macro = true
+
+[dependencies]
+proc-macro2 = "1"
+quote = "1"
+syn = { version = "2", features = ["full"] }
+
+[lints]
+workspace = true

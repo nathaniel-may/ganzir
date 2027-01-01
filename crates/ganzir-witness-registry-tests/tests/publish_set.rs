@@ -18,6 +18,8 @@ const SHIPPED: &[&str] = &[
     "ganzir",
     "ganzir-ecosystem-sim",
     "ganzir-ecosystem-tokio",
+    "ganzir-explore",
+    "ganzir-explore-macros",
     "ganzir-macros",
     "ganzir-requests",
     "ganzir-run",

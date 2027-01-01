@@ -1,0 +1,31 @@
+releases_the_candidate_once fails when the power goes out before an answer arrives.
+
+    assertion `left == right` failed
+      left: [Revision("b2c4e6f"), Revision("b2c4e6f")]
+     right: [Revision("b2c4e6f")]
+
+To reproduce:
+  1. Start the application.
+  2. Cut the power right after `Release(Revision("b2c4e6f"))` from `release-gate` is carried out.
+  3. Start it again at once on the same World, and let it finish.
+
+If this can't happen, use `assume(PowerStaysOn)`.
+
+The world at the end:
+    World {
+        report: Passed(
+            Revision(
+                "b2c4e6f",
+            ),
+        ),
+        released: [
+            Revision(
+                "b2c4e6f",
+            ),
+            Revision(
+                "b2c4e6f",
+            ),
+        ],
+    }
+
+Found on run 5, under order 0 (the seed of Ganzir's own choices). A repeatable test gives the same report when it runs again.

@@ -1,6 +1,6 @@
 [package]
 name = "ganzir-macros-renamed"
-description = "Acceptance test: the macros work when the application names `ganzir-macros` and the kernel differently."
+description = "Acceptance test: the macros work when the application names their crates and the kernel differently."
 edition.workspace = true
 version.workspace = true
 publish = false
@@ -11,6 +11,10 @@ license.workspace = true
 [dependencies]
 fm = { package = "ganzir-macros", path = "../ganzir-macros" }
 fk = { package = "ganzir", path = "../ganzir" }
+
+[dev-dependencies]
+fs = { package = "ganzir-ecosystem-sim", path = "../ganzir-ecosystem-sim" }
+fx = { package = "ganzir-explore", path = "../ganzir-explore" }
 
 [lints]
 workspace = true

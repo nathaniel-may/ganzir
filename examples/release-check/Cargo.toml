@@ -12,6 +12,7 @@ ganzir-macros = { path = "../../crates/ganzir-macros" }
 ganzir-sim = { path = "../../crates/ganzir-sim" }
 
 [dev-dependencies]
+ganzir-explore = { path = "../../crates/ganzir-explore" }
 ganzir-test = { path = "../../crates/ganzir-test" }
 
 [lints.rust]

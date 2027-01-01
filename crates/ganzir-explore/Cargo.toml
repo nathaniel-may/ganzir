@@ -1,0 +1,31 @@
+[package]
+name = "ganzir-explore"
+description = "Runs an ordinary Ganzir example test again under every fault: a power loss, a late Outcome, an operator's stop, a second instance."
+edition.workspace = true
+version.workspace = true
+rust-version.workspace = true
+publish = true
+license.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/ganzir-explore"
+readme.workspace = true
+keywords = ["testing", "deterministic", "simulation", "fault-injection", "plugin"]
+categories = ["development-tools::testing", "simulation"]
+include.workspace = true
+
+[dependencies]
+ganzir.workspace = true
+ganzir-ecosystem-sim.workspace = true
+ganzir-explore-macros.workspace = true
+ganzir-run.workspace = true
+ganzir-sim.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+ganzir-macros = { path = "../ganzir-macros" }
+ganzir-signal = { path = "../ganzir-signal" }
+ganzir-signal-sim = { path = "../ganzir-signal-sim" }
+ganzir-time = { path = "../ganzir-time" }
+ganzir-time-sim = { path = "../ganzir-time-sim" }

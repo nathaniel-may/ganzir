@@ -8,7 +8,6 @@ extern crate alloc;
 
 use alloc::borrow::Cow;
 use alloc::rc::Rc;
-use core::cell::Cell;
 use core::convert::Infallible;
 use core::fmt::Debug;
 use core::marker::PhantomData;
@@ -57,6 +56,13 @@ ganzir_macros::messages! {
     enum Msg { Tick(Tick), Query(Query), ResultReady(ResultReady), Finished(Finished) }
 }
 
+/// Counts deliveries from inside a plugin, so a test can show there were none.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a test looks at the count while the application holds it"
+)]
+type Count = core::cell::Cell<usize>;
+
 struct Quiet;
 
 impl LogicDefinition for Quiet {
@@ -74,7 +80,7 @@ impl Logic<Msg> for Quiet {
 
 struct Check {
     reason: Option<String>,
-    deliveries: Rc<Cell<usize>>,
+    deliveries: Rc<Count>,
 }
 
 impl LogicDefinition for Check {
@@ -216,7 +222,7 @@ impl Logic<Msg> for Broken {
 
 #[test]
 fn the_check_finds_the_same_problem_at_every_plugin_position() {
-    let deliveries = Rc::new(Cell::new(0));
+    let deliveries = Rc::new(Count::new(0));
     let reason = String::from("choose an index");
     let check = || Check {
         reason: Some(reason.clone()),
@@ -258,7 +264,7 @@ fn the_check_finds_the_same_problem_at_every_plugin_position() {
 
 #[test]
 fn pure_and_adapted_findings_accompany_wiring_errors() {
-    let deliveries = Rc::new(Cell::new(0));
+    let deliveries = Rc::new(Count::new(0));
     let app = App::<Here, Msg>::builder()
         .add_plugin_as(
             "renamed",
@@ -306,7 +312,7 @@ fn pure_and_adapted_findings_accompany_wiring_errors() {
 
 #[test]
 fn building_refuses_a_rejected_application_without_delivery() {
-    let deliveries = Rc::new(Cell::new(0));
+    let deliveries = Rc::new(Count::new(0));
     let app = App::<Here, Msg>::builder().add_plugin(Check {
         reason: Some("choose an index".into()),
         deliveries: Rc::clone(&deliveries),
@@ -322,7 +328,7 @@ fn building_refuses_a_rejected_application_without_delivery() {
 
 #[test]
 fn same_type_and_name_checks_use_their_own_config_and_position() {
-    let deliveries = Rc::new(Cell::new(0));
+    let deliveries = Rc::new(Count::new(0));
     let app = App::<Here, Msg>::builder()
         .add_plugin(Check {
             reason: None,

@@ -27,11 +27,11 @@ Tasks, workers, claims and workflows belong to plugins. Kernel state lives for o
 **Pure, deterministic logic**
 
 - parents — [actionable-failures](goals.md#actionable-failures), [expressible-and-replayable](goals.md#expressible-and-replayable)
-- related — [outcomes-re-enter](architecture/outcomes-re-enter.md), [plugin-isolation](product/plugin-isolation.md)
+- related — [outcomes-re-enter](architecture/outcomes-re-enter.md), [plugin-isolation](product/plugin-isolation.md), [fault-exploration](product/fault-exploration.md)
 
 The kernel, first-party logic crates and simulation crates use `#![no_std]` with `alloc` where needed, `#![forbid(unsafe_code)]` and no std-enabling feature. Use owned plain values, `&mut`, `Vec` and `BTreeMap`, integers, generics and associated types. Avoid dynamic dispatch, type erasure, stored closures, interior mutability, async and panicking APIs. Use `Option` and `Result` and prefer `.get()` for fallible indexing. Read time from Messages. `no_std` is how this principle is enforced, not a promise to application or library authors, and could be replaced by another enforcement that serves the goals better. The [Witness bound](product/witness-command-type.md) uses `Any` solely to let a Witness learn a Command's type.
 
-**Scope** covers production logic and the kernel. The crate attributes also apply to simulation crates. Production adapters and Witnesses may have effects. Exported assertion macros run in the caller's test crate. The kernel has a separate [verification contract](architecture/kernel-verification.md).
+**Scope** covers production logic and the kernel. The crate attributes also apply to simulation crates. Production adapters and Witnesses may have effects. Exported assertion macros run in the caller's test crate. `ganzir-explore`, for tests only, uses `std` and one `RefCell` under a [permanent exception](product/fault-exploration.md#the-one-shared-cell) that sets no precedent. The kernel has a separate [verification contract](architecture/kernel-verification.md).
 
 **Test** — With the target build, lint gate and determinism test as evidence, does logic compute the same output from its state and inputs? Access to a wall clock or an unchecked path that can panic fails.
 

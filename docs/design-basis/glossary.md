@@ -203,3 +203,17 @@ _Avoid_: Env config
 **Hold**:
 A plugin's declared claim that it still has setup to finish while the instance is Starting, or cleanup to finish while it is Stopping. The instance does not move on while any hold remains, unless that phase's deadline passes. A shutdown request does not cut a Starting hold short: it only bounds how long Starting may still wait.
 _Avoid_: Lock, veto, drain, readiness check
+
+## Testing
+
+**World**:
+Everything outside an application that an explored test models, as one value of the author's own type. It outlives an instance, and simulated adapters open it while they carry out a Command ([fault exploration](product/fault-exploration.md)).
+_Avoid_: environment, state, database, fixture
+
+**Fault**:
+Something that goes wrong around an instance without the application being at fault: a power loss, a late Outcome, a stop by the operator, or a second instance on the same World.
+_Avoid_: failure (which is a failing test), error, chaos, crash (when meaning a power loss)
+
+**Exploration**:
+All the runs of one example test: one without a Fault, then one for each combination of Faults in each place. Each run builds the World anew.
+_Avoid_: fuzzing, model checking, replay

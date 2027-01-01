@@ -20,4 +20,5 @@ IO inside logic, an adapter used across Ecosystems, or an Outcome reported to an
 ## Product
 
 - [simulation-replay](../product/simulation-replay.md)
+- [fault-exploration](../product/fault-exploration.md)
 - [tokio-runtime-boundary](../product/tokio-runtime-boundary.md)

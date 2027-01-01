@@ -1,0 +1,81 @@
+pub mod ganzir_explore
+pub use ganzir_explore::test
+#[non_exhaustive] pub enum ganzir_explore::FailureKind
+pub ganzir_explore::FailureKind::Body
+pub ganzir_explore::FailureKind::Instance
+pub ganzir_explore::FailureKind::NeverRan
+pub ganzir_explore::FailureKind::NotRepeatable
+pub ganzir_explore::FailureKind::OverLimit
+pub ganzir_explore::FailureKind::Preflight
+pub ganzir_explore::FailureKind::Settings
+pub ganzir_explore::FailureKind::WorldKept
+#[non_exhaustive] pub enum ganzir_explore::Fault
+pub ganzir_explore::Fault::LateOutcome
+pub ganzir_explore::Fault::LateOutcome::clock_moves: u64
+pub ganzir_explore::Fault::PowerLoss
+pub ganzir_explore::Fault::PowerLoss::off: ganzir_ecosystem_sim::VirtualDuration
+pub ganzir_explore::Fault::SecondInstance
+pub ganzir_explore::Fault::SecondInstance::commands: core::option::Option<u64>
+pub ganzir_explore::Fault::Stop
+impl ganzir_explore::Fault
+pub fn ganzir_explore::Fault::weight(&self) -> u32
+pub struct ganzir_explore::Coverage
+impl ganzir_explore::Coverage
+pub fn ganzir_explore::Coverage::cut_short(&self) -> u64
+pub fn ganzir_explore::Coverage::largest_clock_moves(&self) -> u64
+pub fn ganzir_explore::Coverage::largest_commands(&self) -> u64
+pub fn ganzir_explore::Coverage::runs(&self) -> u64
+pub fn ganzir_explore::Coverage::sampled(&self) -> core::option::Option<(u64, u64)>
+pub fn ganzir_explore::Coverage::skipped(&self) -> u64
+impl core::fmt::Display for ganzir_explore::Coverage
+pub fn ganzir_explore::Coverage::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ganzir_explore::Failure(_)
+impl ganzir_explore::Failure
+pub fn ganzir_explore::Failure::estimate(&self) -> core::option::Option<u64>
+pub fn ganzir_explore::Failure::kind(&self) -> ganzir_explore::FailureKind
+pub fn ganzir_explore::Failure::plan(&self) -> core::option::Option<&ganzir_explore::Plan>
+pub fn ganzir_explore::Failure::runs(&self) -> u64
+impl core::fmt::Display for ganzir_explore::Failure
+pub fn ganzir_explore::Failure::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ganzir_explore::Plan
+pub ganzir_explore::Plan::faults: alloc::vec::Vec<ganzir_explore::PlannedFault>
+pub ganzir_explore::Plan::order: u64
+impl ganzir_explore::Plan
+pub fn ganzir_explore::Plan::weight(&self) -> u32
+pub struct ganzir_explore::PlannedFault
+pub ganzir_explore::PlannedFault::fault: ganzir_explore::Fault
+pub ganzir_explore::PlannedFault::place: u64
+pub struct ganzir_explore::Settings
+impl ganzir_explore::Settings
+pub fn ganzir_explore::Settings::back_within(self, ganzir_ecosystem_sim::VirtualDuration) -> Self
+pub fn ganzir_explore::Settings::faults(self, u32) -> Self
+pub fn ganzir_explore::Settings::max_runs(self, u64) -> Self
+pub fn ganzir_explore::Settings::max_steps(self, u64) -> Self
+pub fn ganzir_explore::Settings::never_stopped(self) -> Self
+pub fn ganzir_explore::Settings::one_instance(self) -> Self
+pub fn ganzir_explore::Settings::orders(self, u64) -> Self
+pub fn ganzir_explore::Settings::outcomes_on_time(self) -> Self
+pub fn ganzir_explore::Settings::power_stays_on(self) -> Self
+pub fn ganzir_explore::Settings::run_all(self) -> Self
+pub fn ganzir_explore::Settings::sample(self, u64, u64) -> Self
+pub fn ganzir_explore::Settings::start(self, ganzir_ecosystem_sim::VirtualTime) -> Self
+pub fn ganzir_explore::Settings::starting_deadline(self, impl core::convert::Into<core::option::Option<ganzir_ecosystem_sim::VirtualDuration>>) -> Self
+pub fn ganzir_explore::Settings::stopping_deadline(self, impl core::convert::Into<core::option::Option<ganzir_ecosystem_sim::VirtualDuration>>) -> Self
+pub fn ganzir_explore::Settings::thorough(self) -> Self
+pub fn ganzir_explore::Settings::time_does_not_matter(self) -> Self
+impl core::default::Default for ganzir_explore::Settings
+pub fn ganzir_explore::Settings::default() -> Self
+pub struct ganzir_explore::Shared<W>
+impl<W> ganzir_explore::Shared<W>
+pub fn ganzir_explore::Shared<W>::change<O, R>(&self, &mut ganzir_ecosystem_sim::SimCx<O>, impl core::ops::function::FnOnce(&mut W) -> R) -> R where W: core::fmt::Debug + core::hash::Hash
+pub fn ganzir_explore::Shared<W>::instance(&self) -> ganzir_run::InstanceId
+impl<W> core::clone::Clone for ganzir_explore::Shared<W>
+pub fn ganzir_explore::Shared<W>::clone(&self) -> Self
+impl<W> core::fmt::Debug for ganzir_explore::Shared<W>
+pub fn ganzir_explore::Shared<W>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ganzir_explore::Trial<'a>
+impl ganzir_explore::Trial<'_>
+impl ganzir_explore::Trial<'_>
+pub fn ganzir_explore::Trial<'_>::run<W, M, P>(self, W, impl core::ops::function::Fn(ganzir_explore::Shared<W>) -> ganzir::app::AppBuilder<ganzir_ecosystem_sim::Sim, M, P>) -> W where W: core::fmt::Debug + core::hash::Hash, M: ganzir::message::Messages + core::fmt::Debug, P: ganzir::app::Plugins<ganzir_ecosystem_sim::Sim, M>
+pub const ganzir_explore::TEN_YEARS: ganzir_ecosystem_sim::VirtualDuration
+pub fn ganzir_explore::explore(&str, &ganzir_explore::Settings, impl core::ops::function::Fn(ganzir_explore::Trial<'_>)) -> core::result::Result<ganzir_explore::Coverage, ganzir_explore::Failure>

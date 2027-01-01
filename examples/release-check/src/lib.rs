@@ -19,11 +19,11 @@ use ganzir_ecosystem_sim::{Sim, SimCx};
 use ganzir_sim::{Recorder, SimConfig, SimRun};
 
 /// A source revision, such as a commit id.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Revision(pub &'static str);
 
 /// What the check service reported, and for which revision.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum CheckReport {
     /// The check passed for this revision.
     Passed(Revision),
@@ -86,11 +86,18 @@ pub fn decide(candidate: &Revision, report: &CheckReport) -> ReleaseCommand {
     }
 }
 
-struct ReleaseGate {
+/// The release gate's Logic, to compose with an Adapter of your own.
+pub struct ReleaseGate {
     candidate: Revision,
 }
 
 impl ReleaseGate {
+    /// A gate that decides on `candidate`.
+    #[must_use]
+    pub fn new(candidate: Revision) -> Self {
+        Self { candidate }
+    }
+
     #[allow(
         clippy::trivially_copy_pass_by_ref,
         reason = "Fact and Outcome handlers take &mut self and borrow the Message"
@@ -149,7 +156,7 @@ pub fn sim_app(
     candidate: Revision,
     report: CheckReport,
 ) -> AppBuilder<Sim, Msg, impl Plugins<Sim, Msg>> {
-    App::builder().add_plugin((ReleaseGate { candidate }, SimCheckService { report }))
+    App::builder().add_plugin((ReleaseGate::new(candidate), SimCheckService { report }))
 }
 
 /// Run the release gate in virtual time and record what it did.

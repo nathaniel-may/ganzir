@@ -1,0 +1,32 @@
+releases_the_candidate_once fails when a second copy of the application is at work.
+
+    assertion `left == right` failed
+      left: [Revision("b2c4e6f"), Revision("b2c4e6f")]
+     right: [Revision("b2c4e6f")]
+
+To reproduce:
+  1. Start the application.
+  2. Pause it right before `ReadCheck` from `release-gate` is carried out.
+  3. Start a second copy on the same World, and let it finish.
+  4. Let the first copy go on, and let it finish.
+
+If this can't happen, use `assume(OneInstance)`.
+
+The world at the end:
+    World {
+        report: Passed(
+            Revision(
+                "b2c4e6f",
+            ),
+        ),
+        released: [
+            Revision(
+                "b2c4e6f",
+            ),
+            Revision(
+                "b2c4e6f",
+            ),
+        ],
+    }
+
+Found on run 2, under order 0 (the seed of Ganzir's own choices). A repeatable test gives the same report when it runs again.

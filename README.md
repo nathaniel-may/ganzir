@@ -170,6 +170,8 @@ Each crate serves one task, and an application may use, replace or ignore any cr
 | Writing a plugin | [`ganzir-macros`](crates/ganzir-macros/Cargo.toml) | Macros for declaring Messages and wiring their types |
 | Writing a plugin | [`ganzir-requests`](crates/ganzir-requests/Cargo.toml) | Helpers for tracking open and sent Requests |
 | Writing a plugin | [`ganzir-test`](crates/ganzir-test/Cargo.toml) | Determinism and handler tests |
+| Running simulation | [`ganzir-explore`](crates/ganzir-explore/Cargo.toml) | Example tests that run again under every fault |
+| Running simulation | [`ganzir-explore-macros`](crates/ganzir-explore-macros/Cargo.toml) | The attribute that `ganzir-explore` re-exports |
 | Running simulation | [`ganzir-sim`](crates/ganzir-sim/Cargo.toml) | Virtual-time runtime with seeded scheduling, recording, and replay |
 | Running simulation | [`ganzir-ecosystem-sim`](crates/ganzir-ecosystem-sim/Cargo.toml) | Simulation Ecosystem, clock, and Adapter context |
 | Running simulation | [`ganzir-time-sim`](crates/ganzir-time-sim/Cargo.toml) | Simulation Adapter for the time plugin |
@@ -211,6 +213,12 @@ A passing check shows the run repeats, not that it is right: Logic that reads a 
 **Replay.** A `Recorder` captures every choice the scheduler made and each run's simulation config, and `ganzir_sim::run_replay` reruns a recorded run from them.
 
 **What the simulation represents.** The simulation runs the same Logic against simulated Adapters on a virtual clock. A test can exercise the delays, failures, and Outcomes those Adapters model.
+A simulated Adapter must be repeatable: it takes the time from `cx.now()` and random numbers from a seeded generator in its state, and it uses ordered collections such as `BTreeMap`.
+An Adapter around something real, such as a database server or a subprocess, isn't a simulated Adapter. Test it on the Tokio runtime.
+
+**Faults.** A test under `#[ganzir_explore::test]` is an ordinary example test that runs again under every fault: the power goes, an Outcome arrives late, an operator stops the instance, or a second instance is at work.
+A failure gives the steps to reproduce it and how to rule each fault out, as in [the release-check example's reports](examples/release-check/tests/reports/power_loss.txt).
+A passing test shows what was tried against your model of the outside world, not that the program is right.
 
 **Proof.** Verus checks some properties of the key kernel functions. However, formal verification is extremely easy to accidentally weaken, and should be considered bonus coverage beyond the existing correctness measures.
 
