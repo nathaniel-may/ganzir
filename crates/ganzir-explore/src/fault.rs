@@ -53,7 +53,8 @@ pub enum Fault {
         /// while something else is still scheduled.
         clock_moves: u64,
     },
-    /// The operator stops the instance, and a fresh one starts after it.
+    /// The operator stops the instance, and a fresh one starts after it. After a
+    /// second instance none does: the first one goes on.
     Stop,
     /// A second instance works on the same world while this one stands still.
     SecondInstance {

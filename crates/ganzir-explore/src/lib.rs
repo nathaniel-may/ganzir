@@ -124,8 +124,8 @@
 //! After a power loss, a stop, or a phase deadline that a fault made an
 //! instance miss, a fresh instance is built on the same world. It has an
 //! instance id of its own, and the clock never goes back. That repeats until
-//! an instance ends by itself. A second instance is different: missing a phase
-//! deadline is its end, and no fresh one follows it.
+//! an instance ends by itself. A second instance is different: no fresh one
+//! follows it, however it ends, and the first one goes on.
 //!
 //! # Settings
 //!
