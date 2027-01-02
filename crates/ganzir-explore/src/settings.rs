@@ -156,9 +156,9 @@ impl Settings {
     /// A `longest` above [`TEN_YEARS`] changes nothing.
     ///
     /// Use it only if something refuses to start the application after a longer
-    /// outage. It is only about the power. The application can still stand still for ten years, unless
-    /// [`thaws_within`](Self::thaws_within) says otherwise, and an Outcome can
-    /// still be ten years late, unless
+    /// outage. It is only about the power. The application can still stand
+    /// still for ten years, unless [`thaws_within`](Self::thaws_within) says
+    /// otherwise, and an Outcome can still be ten years late, unless
     /// [`outcomes_on_time`](Self::outcomes_on_time) rules that out.
     ///
     /// See [when that holds](crate#when-each-assumption-holds).

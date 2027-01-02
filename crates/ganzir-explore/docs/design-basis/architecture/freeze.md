@@ -23,7 +23,7 @@ An application can stand still while time passes, in a garbage collection, in a 
 
 `Fault::Freeze` is that event. Right after a Command is carried out, the clock moves on by ten years, and the same instance goes on. A late Outcome finds the same bug only in an application that runs out of things to do. Beside a heartbeat or a poll, the Outcome comes after 20 clock moves, or after two more than the run without a Fault has if that is more, and a lease that lasts longer than they do hides the bug. A freeze needs no end of the work, so it finds it there as well.
 
-The ten-year wait of a late Outcome stays beside it. After a freeze, everything that came due meanwhile is due at once. One adapter's Outcomes arrive in the order in which they were due. Between adapters fair delivery decides, so a later one can go first. Only a late Outcome is sure to come last, and only in an application that runs out of other things to do. It waits there until everything else is done, and only the later Outcomes of its own adapter come after it.
+The ten-year wait of a late Outcome stays beside it. After a freeze, everything that came due meanwhile is due at once. One adapter's Outcomes arrive in the order in which they were due. Between adapters fair delivery decides, so a later one can go first. Only a late Outcome is sure to wait until everything else is done, and only in an application that runs out of other things to do.
 
 A freeze has one length, the longest, so it costs one run for each Command. An author names another length with `assume(ThawsWithin(..))`, or rules freezes out with a length of 0 or with `assume(TimeDoesNotMatter)`.
 

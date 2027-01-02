@@ -172,7 +172,7 @@
 //!
 //! | Statement | Not tested with it |
 //! | --- | --- |
-//! | `PowerStaysOn` | A crash after any Command, and what a fresh instance makes of the world it finds after a crash. Also a second instance that loses its power halfway. |
+//! | `PowerStaysOn` | A power loss after any Command, and what a fresh instance makes of the world it finds after a power loss. Also a second instance that loses its power halfway. |
 //! | `PowerBackWithin` | Whatever runs out only during a longer outage. |
 //! | `ThawsWithin` | Whatever runs out only during a longer freeze. A freeze of that length is still tried, or one of ten years if that is shorter. With 0 none is. |
 //! | `OutcomesOnTime` | An Outcome that is late by itself, and so is overtaken by another one, comes after a timeout or a lease has run out, or never comes. That is also so for an application that uses the statement because it polls without virtual time passing. |
