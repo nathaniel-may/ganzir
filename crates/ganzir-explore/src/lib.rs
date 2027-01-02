@@ -154,11 +154,11 @@
 //!
 //! # When each assumption holds
 //!
-//! A test has failed, and its report names a statement that rules the fault
-//! out. Use it only if the fault can't happen to you, not because it is
+//! A test has failed, and its report names an assume statement that rules the
+//! fault out. Use it only if the fault can't happen to you, not because it is
 //! unlikely. Each one holds under these conditions:
 //!
-//! | Statement | It holds when | It looks true, but isn't |
+//! | Assume statement | It holds when | It looks true, but isn't |
 //! | --- | --- | --- |
 //! | `PowerStaysOn` | The world ends with the process, so nothing is left that could be half done. | A server with a backup battery. The process can still be killed, or crash. |
 //! | `PowerBackWithin` | Something outside the application refuses to start it after a longer outage. | It has always come back quickly so far. |
@@ -168,14 +168,14 @@
 //! | `OneInstance` | Every instance that can reach the world takes the same lock first, and holds it for as long as it lives. | A deployment with one replica. The old one can still run while the new one starts. Or a file lock, when two machines or containers share one database. Or a lease, which can run out while its holder lives. |
 //! | `TimeDoesNotMatter` | No lease, login, deadline or timeout changes the result when it runs out, in the application or in what it talks to, and nothing else depends on the time or the date. | The application never reads the clock, but a service that it uses ends a session. |
 //!
-//! What a statement rules out stays untested:
+//! What an assume statement rules out stays untested:
 //!
-//! | Statement | Not tested with it |
+//! | Assume statement | Not tested with it |
 //! | --- | --- |
 //! | `PowerStaysOn` | A power loss after any Command, and what a fresh instance makes of the world it finds after a power loss. Also a second instance that loses its power halfway. |
 //! | `PowerBackWithin` | Whatever runs out only during a longer outage. With 0 the power is always back at once. |
 //! | `ThawsWithin` | Whatever runs out only during a longer freeze. A freeze of that length is still tried, or one of ten years if that is shorter. With 0 none is. |
-//! | `OutcomesOnTime` | An Outcome that is late by itself, and so is overtaken by another one, comes after a timeout or a lease has run out, or never comes. That is also so for an application that uses the statement because it polls without virtual time passing. |
+//! | `OutcomesOnTime` | An Outcome that is late by itself, and so is overtaken by another one, comes after a timeout or a lease has run out, or never comes. That is also so for an application that uses the assume statement because it polls without virtual time passing. |
 //! | `NeverStopped` | A shutdown in the middle of the work, and the start after it. |
 //! | `OneInstance` | Two instances at work on one world, and one that stands still while another works. |
 //! | `TimeDoesNotMatter` | Every freeze, and the ten years of a power loss and of a late Outcome. Also a restart that differs from an earlier one only in its time. |
@@ -191,7 +191,7 @@
 //! | Setting | Default | Meaning |
 //! | --- | --- | --- |
 //! | `faults = 2` | 1 | Every combination of up to so many faults. A fault with a count k above 1 [weighs](Fault::weight) two. |
-//! | `orders = 4` | 1 | How many orders of Ganzir's own choices to try. |
+//! | `orders = 4` | 1 | How many orders of Ganzir's own choices to try, at least 1. |
 //! | `max_runs = 1_000_000` | 100,000 | The test fails rather than do more runs. It estimates them before it starts each number of faults. |
 //! | `over_limit = run_all` | | Does every run, whatever the limit. |
 //! | `over_limit = sample(1_000, seed = 1)` | | Draws so many runs from the first number of faults that goes over the limit. |
@@ -225,9 +225,9 @@
 //! can fill it before the step limit, and the test process then
 //! [ends without a report](Trial::run).
 //!
-//! The report of a failure under a fault tells how to reproduce it, step by
-//! step, and which statement rules each fault out. It calls an Outcome an
-//! answer, and a second instance a second copy of the application:
+//! The report of a failure under a fault tells in numbered lines how to
+//! reproduce it, and which assume statement rules each fault out. It calls an
+//! Outcome an answer, and a second instance a second copy of the application:
 //!
 //! ```text
 //! To reproduce:

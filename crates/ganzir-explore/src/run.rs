@@ -78,11 +78,22 @@ impl Trial<'_> {
     /// }
     /// ```
     ///
-    /// A world is compared through its [`Hash`] and its `Debug` text. A restart
-    /// is skipped only when both are those of an earlier one, so between them
-    /// they must show everything that the adapters or the test's asserts look
-    /// at. Derived ones do. Hand-written ones must also show an equal world the
-    /// same way in every run.
+    /// Two worlds are compared by a digest of what they give to [`Hash`]. Their
+    /// `Debug` text is only for reports. So the world's `Hash` must include
+    /// everything that its `==` would compare, and whatever else the adapters or
+    /// the test's asserts look at, also if `==` leaves it out. It must give the
+    /// same for the same world in every run.
+    ///
+    /// A derived one gives every field to that field's own `Hash`. So look at
+    /// the handwritten ones among the types inside the world too. If one leaves
+    /// something out on purpose, wrap the value in a type for the test, whose
+    /// `==` and `Hash` both include it.
+    ///
+    /// The standard library only says that a `Hash` should include what `==`
+    /// compares, and the example in its own docs leaves a field out. So a
+    /// handwritten one can be lawful and still hide a change. Then two worlds
+    /// that differ are taken for the same, a restart may be left out, and the
+    /// test can pass.
     ///
     /// A `HashSet` and a `HashMap` have no [`Hash`]. Use a `BTreeSet` or a
     /// `BTreeMap`:
@@ -115,7 +126,7 @@ impl Trial<'_> {
     /// own `execute` panicked, or two adapters' one after the other.
     ///
     /// It can also abort, or be killed, when memory runs out. Nothing limits
-    /// memory, and a run keeps a copy of the world after each Command that
+    /// memory, and a run keeps the world's `Debug` text after each Command that
     /// changes it. So an application that never ends while its world grows can
     /// fill the memory before it reaches [`Settings::max_steps`].
     pub fn run<W, M, P>(
@@ -407,10 +418,8 @@ pub(crate) struct Restart {
     /// It fixes the instance id, and the instance's order with it.
     pub(crate) instance: u32,
     pub(crate) at: VirtualTime,
-    pub(crate) world: Rc<[u8]>,
-    /// The world's `Debug` text. Two worlds that differ may give a `Hasher`
-    /// the same bytes, so a restart is only the same if this is too.
-    pub(crate) text: Rc<str>,
+    /// The world's [digest](Snapshot::digest).
+    pub(crate) world: u64,
     /// The driver steps that instances before it used up of the limit it shares
     /// with them.
     pub(crate) spent: u64,
@@ -421,8 +430,7 @@ impl Restart {
         Self {
             instance,
             at,
-            world: Rc::clone(&world.bytes),
-            text: Rc::clone(&world.text),
+            world: world.digest,
             spent,
         }
     }
@@ -1077,7 +1085,7 @@ impl Session {
                         .map(ManuallyDrop::new);
                         let count = hub.carried_out().saturating_sub(before);
                         let mut reports = reports(&hub, before);
-                        let mut changes = world.take_changes().into_iter().peekable();
+                        let mut left = world.take_left().into_iter().peekable();
                         for (nth, (plugin, command)) in
                             (0..count).zip(in_order(given, &mut log.chosen))
                         {
@@ -1091,7 +1099,7 @@ impl Session {
                                 )));
                             }
                             let mut worlds = Vec::new();
-                            while let Some((_, world)) = changes.next_if(|(c, _)| *c == number) {
+                            while let Some((_, world)) = left.next_if(|(c, _)| *c == number) {
                                 worlds.push(world);
                             }
                             match worlds.last() {

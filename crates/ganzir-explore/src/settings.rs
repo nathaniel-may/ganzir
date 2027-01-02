@@ -101,6 +101,8 @@ impl Settings {
     ///
     /// One order doesn't replace `ganzir_test::determinism_test!`, which
     /// covers several.
+    ///
+    /// It must be at least 1. With 0 the test fails before its body runs.
     #[must_use]
     pub fn orders(mut self, orders: u64) -> Self {
         self.orders = orders;

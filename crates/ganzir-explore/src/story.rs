@@ -1,4 +1,4 @@
-//! What a run did, told as steps that a reader can follow.
+//! What a run did, told in numbered lines that a reader can follow.
 
 use alloc::borrow::ToOwned;
 use alloc::format;
@@ -10,9 +10,10 @@ use ganzir_ecosystem_sim::{VirtualDuration, VirtualTime};
 
 use crate::report::length;
 
-/// The steps of one run so far. The copies of the application are numbered in
-/// the order they start, from 1. Each start after a stop or a power loss is
-/// the same copy again.
+/// The numbered lines that tell one run so far.
+///
+/// The copies of the application are numbered in the order they start, from 1.
+/// Each start after a stop or a power loss is the same copy again.
 #[derive(Debug, Default)]
 pub(crate) struct Story {
     pub(crate) steps: Vec<Step>,
@@ -20,18 +21,18 @@ pub(crate) struct Story {
     copies: u64,
     /// The one that is at work now, if one is.
     running: Option<u64>,
-    /// How often the last step starts the application again.
+    /// How often the last line starts the application again.
     again: u64,
-    /// Whether the last step is a freeze.
+    /// Whether the last line is a freeze.
     frozen: bool,
 }
 
-/// One step, without its full stop.
+/// One numbered line of a report, without its full stop.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Step {
     pub(crate) text: String,
     /// What would rule it out, if it is a fault or the time the power is off.
-    /// A statement with a length in it bounds it.
+    /// An assume statement with a length in it bounds it.
     pub(crate) rule_out: Option<&'static str>,
     /// Whether it sets a copy going, so what that copy does next can follow in
     /// the same sentence.
@@ -47,7 +48,7 @@ impl Story {
             goes,
         });
     }
-    /// How a step names a copy.
+    /// How a line names a copy.
     fn it(&self, copy: u64) -> String {
         if self.copies <= 1 {
             "it".to_owned()
@@ -101,7 +102,7 @@ impl Story {
             true,
         );
     }
-    /// The start that the last step tells was cut short by a deadline too, and
+    /// The start that the last line tells was cut short by a deadline too, and
     /// the first copy starts once more.
     pub(crate) fn start_once_more(&mut self) {
         self.again = self.again.saturating_add(1);
