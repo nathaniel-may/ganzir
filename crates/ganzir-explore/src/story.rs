@@ -22,6 +22,8 @@ pub(crate) struct Story {
     running: Option<u64>,
     /// How often the last step starts the application again.
     again: u64,
+    /// Whether the last step is a freeze.
+    frozen: bool,
 }
 
 /// One step, without its full stop.
@@ -29,6 +31,7 @@ pub(crate) struct Story {
 pub(crate) struct Step {
     pub(crate) text: String,
     /// What would rule it out, if it is a fault or the time the power is off.
+    /// A statement with a length in it bounds it.
     pub(crate) rule_out: Option<&'static str>,
     /// Whether it sets a copy going, so what that copy does next can follow in
     /// the same sentence.
@@ -37,6 +40,7 @@ pub(crate) struct Step {
 
 impl Story {
     fn push(&mut self, text: String, rule_out: Option<&'static str>, goes: bool) {
+        self.frozen = false;
         self.steps.push(Step {
             text,
             rule_out,
@@ -81,11 +85,11 @@ impl Story {
             Some(VirtualDuration(0)) => (" at once".to_owned(), None),
             Some(off) => (
                 format!(" {} later", length(off)),
-                Some("`assume(BackWithin(..))` with the longest time the power is off"),
+                Some("`assume(PowerBackWithin(..))` with the longest time the power is off"),
             ),
         };
-        // It was paused after its stop, and went on.
-        if off.is_none() && self.steps.last().is_some_and(|step| step.goes) {
+        // It was paused or froze after its stop, and went on.
+        if off.is_none() && (self.frozen || self.steps.last().is_some_and(|step| step.goes)) {
             self.does(1, "finish");
         }
         self.running = Some(1);
@@ -149,6 +153,19 @@ impl Story {
             false,
         );
     }
+    /// `copy` stands still for so long at a place, given in words.
+    pub(crate) fn freeze(&mut self, copy: u64, lasts: VirtualDuration, place: &str) {
+        let (name, lasts) = (self.name(copy), length(lasts));
+        self.push(
+            format!("Freeze the {name} for {lasts} {place}"),
+            Some(
+                "`assume(ThawsWithin(..))` with the longest time that the application can stand \
+                 still",
+            ),
+            false,
+        );
+        self.frozen = true;
+    }
     pub(crate) fn hold_back(&mut self, copy: u64, answer: &str, to: &str, due: VirtualTime) {
         let copy = if self.copies <= 1 {
             "Hold".to_owned()
@@ -203,6 +220,8 @@ pub(crate) struct Past {
     delivered: Vec<Rc<str>>,
     /// Whether the last Message has led to a Command that was carried out.
     led: bool,
+    /// Whether the instance has stood still since the last Command.
+    thawed: bool,
 }
 
 #[derive(Debug)]
@@ -219,6 +238,7 @@ impl Past {
     pub(crate) fn delivered(&mut self, message: Rc<str>) {
         self.delivered.push(message);
         self.led = false;
+        self.thawed = false;
     }
     pub(crate) fn carried(&mut self, by: Rc<str>, command: Rc<str>, answers: Vec<VirtualTime>) {
         self.carried.push(Carried {
@@ -228,6 +248,11 @@ impl Past {
             due: 0,
         });
         self.led = true;
+        self.thawed = false;
+    }
+    /// The instance stood still after the last Command, and goes on.
+    pub(crate) fn thawed(&mut self) {
+        self.thawed = true;
     }
     /// Counts an Outcome of Command `number` as due. Returns the plugin, the
     /// Command, and which one of its Outcomes it is.
@@ -281,6 +306,10 @@ impl Past {
     }
     /// The place right after the last thing that happened, in words.
     pub(crate) fn now(&self, at: VirtualTime, others: bool) -> String {
+        if self.thawed {
+            // The Command was carried out long before.
+            return format!("as soon as it goes on{}", ms(at));
+        }
         let last = if self.led
             && let Some(c) = self.carried.last()
         {

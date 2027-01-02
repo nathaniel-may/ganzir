@@ -143,6 +143,7 @@ fn only_power() -> Settings {
         .one_instance()
         .never_stopped()
         .outcomes_on_time()
+        .thaws_within(VirtualDuration(0))
 }
 
 fn only_late() -> Settings {
@@ -150,6 +151,7 @@ fn only_late() -> Settings {
         .one_instance()
         .never_stopped()
         .power_stays_on()
+        .thaws_within(VirtualDuration(0))
 }
 
 fn only_stop() -> Settings {
@@ -157,10 +159,14 @@ fn only_stop() -> Settings {
         .one_instance()
         .power_stays_on()
         .outcomes_on_time()
+        .thaws_within(VirtualDuration(0))
 }
 
 fn only_second() -> Settings {
-    Settings::default().never_stopped().outcomes_on_time()
+    Settings::default()
+        .never_stopped()
+        .outcomes_on_time()
+        .thaws_within(VirtualDuration(0))
 }
 
 #[test]
@@ -971,7 +977,8 @@ fn each_statement_rules_its_fault_out() {
         .power_stays_on()
         .outcomes_on_time()
         .never_stopped()
-        .one_instance();
+        .one_instance()
+        .thaws_within(VirtualDuration(0));
     let text = run(&all);
     assert!(text.contains(": 1 run passed"), "{text}");
     for statement in [
@@ -979,6 +986,7 @@ fn each_statement_rules_its_fault_out() {
         "OutcomesOnTime",
         "NeverStopped",
         "OneInstance",
+        "ThawsWithin(VirtualDuration(0))",
     ] {
         assert!(
             text.contains(&format!("ruled out by `assume({statement})`")),
@@ -994,7 +1002,7 @@ fn each_statement_rules_its_fault_out() {
     // The long time off goes with the time.
     let text = run(&only_power().time_does_not_matter());
     assert!(text.contains("and is back at once\n"), "{text}");
-    let text = run(&only_power().back_within(VirtualDuration(30)));
+    let text = run(&only_power().power_back_within(VirtualDuration(30)));
     assert!(text.contains("back at once or 30 ms later\n"), "{text}");
 }
 

@@ -211,7 +211,7 @@ Everything outside an application that an explored test models, as one value of 
 _Avoid_: environment, state, database, fixture
 
 **Fault**:
-Something that goes wrong around an instance without the application being at fault: a power loss, a late Outcome, a stop by the operator, or a second instance on the same World.
+Something that goes wrong around an instance without the application being at fault: a power loss, a freeze, in which the instance stands still while time passes, a late Outcome, a stop by the operator, or a second instance on the same World.
 _Avoid_: failure (which is a failing test), error, chaos, crash (when meaning a power loss)
 
 **Exploration**:

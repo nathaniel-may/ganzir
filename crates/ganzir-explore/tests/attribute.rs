@@ -55,7 +55,13 @@ fn it_counts_at_least_once(trial: Trial) {
 }
 
 /// Under these statements nothing can go wrong.
-#[ganzir_explore::test(assume(PowerStaysOn, NeverStopped, OneInstance, OutcomesOnTime))]
+#[ganzir_explore::test(assume(
+    PowerStaysOn,
+    NeverStopped,
+    OneInstance,
+    OutcomesOnTime,
+    ThawsWithin(VirtualDuration(0)),
+))]
 fn it_counts_once_when_nothing_goes_wrong(trial: Trial) {
     assert_eq!(trial.run(0, application), 1);
 }
@@ -66,7 +72,11 @@ fn it_counts_once_when_nothing_goes_wrong(trial: Trial) {
     max_runs = 1,
     over_limit = run_all,
     thorough,
-    assume(BackWithin(VirtualDuration(1_000)), TimeDoesNotMatter),
+    assume(
+        PowerBackWithin(VirtualDuration(1_000)),
+        ThawsWithin(VirtualDuration(1_000)),
+        TimeDoesNotMatter,
+    ),
     start = VirtualTime(5),
     starting_deadline = VirtualDuration(50),
     stopping_deadline = None,
