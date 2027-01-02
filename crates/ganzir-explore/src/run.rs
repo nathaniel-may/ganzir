@@ -81,8 +81,9 @@ impl Trial<'_> {
     /// Two worlds are compared by a digest of what they give to [`Hash`], and
     /// their `Debug` text is only for reports. So `Hash` must include everything
     /// that the world's `==` would compare, and whatever else the adapters or
-    /// the test's asserts look at. It must give the same for the same world in
-    /// every run.
+    /// the test's asserts look at. Both must give the same for the same world in
+    /// every run. If `Debug` doesn't, the report of a failure may differ each
+    /// time.
     ///
     /// A derived one does if the `Hash` of every type inside the world does. A
     /// handwritten one should give each field to that field's own `hash`, to keep
