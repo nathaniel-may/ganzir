@@ -1,3 +1,0 @@
-kind: Changed
-body: The documentation of `ganzir-explore` tells the driver steps that `max_steps` counts from the numbered steps of a report. The glossary defines the words that its tests and reports use, such as Place, Plan, Statement and Coverage, and the design basis records why it is built as it is.
-time: 2027-01-02T00:30:00Z

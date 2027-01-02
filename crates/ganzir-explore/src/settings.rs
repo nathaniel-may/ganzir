@@ -254,9 +254,12 @@ impl Settings {
     /// Sets the most driver steps one instance may take before the test
     /// fails.
     ///
-    /// An instance that follows one which missed a phase deadline, with no new
-    /// fault in it, has only the steps that are left, however it ends itself. So a
-    /// world on which no instance can start ends the run.
+    /// It must be at least 1. With 0 the test fails before its body runs.
+    ///
+    /// If an instance misses a phase deadline and no new fault happened while it
+    /// ran, the next one has only the steps that are left, however that one ends.
+    /// So a world on which no instance can start ends the run. If a new fault did
+    /// happen, the next one has the full limit.
     ///
     /// An application that polls until an Outcome arrives, without any virtual
     /// time passing, never gets a late one, and reaches this limit however high

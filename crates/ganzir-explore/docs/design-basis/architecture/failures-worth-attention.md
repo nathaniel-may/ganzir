@@ -10,7 +10,7 @@ evidence:
   - claim: right-programs-pass
     tier: test
     at: crates/ganzir-explore/tests/programs.rs::correct_programs_pass_with_one_and_with_two_faults
-    asserts: "Correct programs pass, so they ask nobody for a decision."
+    asserts: "The correct programs in the test pass, so they ask nobody for a decision."
   - claim: plausible-by-default
     tier: none
     asserts: "Nothing measures how plausible the failures of the default settings are in production. A review has to judge it."
@@ -46,5 +46,5 @@ Trying everything that can be simulated, and leaving it to the author to rule ou
 ## Evidence
 
 - **Real bugs by default** (test). Programs with a planted bug, such as a payment that is repeated after a restart, fail under the default settings, by one Fault. [Source](../../../../../crates/ganzir-explore/tests/programs.rs)
-- **Right programs pass** (test). Correct programs pass, so they ask nobody for a decision. [Source](../../../../../crates/ganzir-explore/tests/programs.rs)
+- **Right programs pass** (test). The correct programs in the test pass, so they ask nobody for a decision. [Source](../../../../../crates/ganzir-explore/tests/programs.rs)
 - **Plausible by default** (gap). Nothing measures how plausible the failures of the default settings are in production. A review has to judge it.

@@ -10,7 +10,7 @@ evidence:
   - claim: stated-wait
     tier: test
     at: crates/ganzir-explore/tests/programs.rs::a_program_that_gives_up_after_a_day_passes_when_the_power_is_back_within_one
-    asserts: "A program that gives up after a day fails after ten years without power, and passes once the author states a shorter time and rules out late Outcomes."
+    asserts: "A program that gives up after a day fails after ten years without power. It passes once the author states a shorter time for the power loss and for the freeze, and rules out late Outcomes."
   - claim: between-two-ends
     tier: none
     asserts: "No test shows that a bug which needs a wait between two ends, or a calculation with the time, stays unseen."
@@ -20,7 +20,7 @@ evidence:
 
 Explore picks how long something waits by what comes before the wait is over. It has no idea of a typical wait, and uses a real length of time only where the author states one.
 
-Often all that matters about a wait is which ends have passed meanwhile, such as the end of a lease or of a login. Nothing changes between two of those ends. So one wait that is longer than all of them stands for every longer one, and explore takes ten years unless the author says that time doesn't matter, or that the power is back sooner. Its shorter waits have no length of their own either: something happens at once, or after the next thing that the application has scheduled. Beside work that never ends, no wait outlasts everything, and [a false failure before a false pass](false-failure-first.md) says what happens then.
+Often all that matters about a wait is which ends have passed meanwhile, such as the end of a lease or of a login. Nothing changes between two of those ends. So one wait that is longer than all of them stands for every longer one, and explore takes ten years unless the author states a shorter time, or says that time doesn't matter. Its shorter waits have no length of their own either: something happens at once, or after the next thing that the application has scheduled. Beside work that never ends, explore can't wait for the end of the work, and [a false failure before a false pass](false-failure-first.md) says what happens then. What lets a long time pass there is [the freeze](freeze.md), which moves the clock in the middle of the work.
 
 Ten years stands for less than every wait.
 
@@ -38,7 +38,7 @@ Can the proposal say which ends its wait outlasts? If the length is only what su
 
 ## Cases
 
-- Pass — The author states the longest time that the power is off, because the program rightly gives up after a day. Explore uses that time in place of ten years.
+- Pass — The author states the longest time that the power is off, because something outside the application refuses to start it after a longer outage. Explore uses that time in place of ten years.
 - Fail — A late Outcome is tried after 100 ms, one second and 30 seconds, because networks are like that. A lease of a minute outlasts them all, and the test passes.
 
 ## Rejected
@@ -48,5 +48,5 @@ A table of typical delays, and delays drawn at random from a range. Each holds a
 ## Evidence
 
 - **Outlasts a lease** (test). A program that never looks at its lease again fails, by an Outcome that arrives ten years after nothing else is left to do. [Source](../../../../../crates/ganzir-explore/tests/lease.rs)
-- **Stated wait** (test). A program that gives up after a day fails after ten years without power, and passes once the author states a shorter time and rules out late Outcomes. [Source](../../../../../crates/ganzir-explore/tests/programs.rs)
+- **Stated wait** (test). A program that gives up after a day fails after ten years without power. It passes once the author states a shorter time for the power loss and for the freeze, and rules out late Outcomes. [Source](../../../../../crates/ganzir-explore/tests/programs.rs)
 - **Between two ends** (gap). No test shows that a bug which needs a wait between two ends, or a calculation with the time, stays unseen.

@@ -342,7 +342,8 @@ fn list<T>(items: &[T], none: &str, told: impl Fn(&T) -> String) -> String {
 #[derive(Debug, Clone)]
 pub(crate) struct Point {
     pub(crate) place: u64,
-    /// Groups the places whose faults are tried in the order of their kinds.
+    /// Groups places. Those of one group are tried in the order of the first
+    /// kind of fault that each can have.
     pub(crate) step: u64,
     /// How many events came before a fault here.
     pub(crate) after: usize,

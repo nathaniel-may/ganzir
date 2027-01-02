@@ -23,7 +23,7 @@ evidence:
 
 # A false failure before a false pass
 
-Where explore can't know whether it has tried enough, or whether two runs agree, the test fails and says what to do, or it passes and its coverage says what wasn't tried. It never leaves a limit that it reached unsaid.
+Where explore can't know whether it has tried enough, or whether two runs agree, the test fails and says what to do, or it passes and its coverage shows what was tried or what wasn't. It never leaves a limit that it reached unsaid.
 
 Somebody reads a failure. Hardly anybody reads a pass, so one that leaves something out without a word is believed. Cargo shows the coverage of a passing test only when it is asked to, so what is said there is the weaker of the two.
 
@@ -35,7 +35,7 @@ The limits of explore itself: what it tried, and what it could compare. What the
 
 ## Test
 
-When the proposal makes explore stop early, leave something out or give up a comparison, does the test fail, or does its coverage say so? If it does neither, the change fails.
+When the proposal makes explore stop early, leave something out or give up a comparison, does the test fail, or does its coverage show it? If it does neither, the change fails.
 
 ## Cases
 

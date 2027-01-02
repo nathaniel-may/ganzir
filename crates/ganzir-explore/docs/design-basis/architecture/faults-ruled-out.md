@@ -15,7 +15,7 @@ evidence:
 
 # Faults are ruled out, not listed
 
-A test doesn't list the Faults to try. An author who says nothing gets every Fault that is on by default, in every place where it can happen. They take one away by saying that it can't happen.
+A test doesn't list the Faults to try. An author who says nothing gets every Fault that is on by default, in every place where it can happen. They take one away with a Statement, such as that it can't happen.
 
 A bug hides where the author didn't look. A list of what to try would hold only what the author had already thought of, and a short list would look just like a complete one. A Statement that rules a Fault out is written in the test, so a reader can ask whether it is true.
 
@@ -29,7 +29,7 @@ Does a test still meet every Fault that is on by default if its author names non
 
 ## Cases
 
-- Pass — `assume(OneInstance)` says something about production: no second instance ever runs there. The coverage repeats it.
+- Pass — `assume(OneInstance)` says something about production: no second instance ever works on the same World while another one lives, not even while that one stands still. The coverage repeats it.
 - Fail — A setting that names the Faults to try. A test that names one would go without the others, and nothing would say that they can happen.
 
 ## Rejected
