@@ -353,10 +353,19 @@ pub(crate) struct Point {
 pub(crate) enum What {
     /// A Command was carried out. `restart` is what a fresh instance would
     /// start from if the power went now.
-    Carried { restart: Restart },
+    Carried {
+        restart: Restart,
+        /// Whether the instance has stood still since the Command.
+        thawed: bool,
+    },
     /// A second instance, which would work to its end, carried out its
     /// Command number `commands`. Its power could go now.
-    SecondCarried { fault: usize, commands: u64 },
+    SecondCarried {
+        fault: usize,
+        commands: u64,
+        /// Whether the instance has stood still since the Command.
+        thawed: bool,
+    },
     /// A late Outcome comes through after `moves` clock moves. It could wait
     /// for longer.
     Waited {
@@ -378,7 +387,8 @@ pub(crate) enum What {
 }
 
 impl What {
-    /// The kind of fault that can happen at this place.
+    /// The kind of fault that can happen at this place, or the first of them:
+    /// after a Command the application can also freeze.
     pub(crate) fn fault_kind(&self) -> Kind {
         match self {
             Self::Carried { .. } | Self::SecondCarried { .. } => Kind::Power,
@@ -792,6 +802,43 @@ impl Session {
         Ok(Some(fault))
     }
 
+    /// Whether the next planned fault is a freeze at `place`.
+    fn freezes(&self, place: u64) -> bool {
+        self.plan
+            .get(self.next_fault)
+            .is_some_and(|f| f.place == place && f.fault.kind() == Kind::Freeze)
+    }
+
+    /// Tells the Hub which planned faults follow one of the next `batch`
+    /// Commands. Every Command is a place, and there is another one after each
+    /// freeze.
+    // design-basis:ganzir-explore/freeze
+    fn prepare<M>(&self, hub: &mut SimHub<M>, batch: u64, role: Role) {
+        let mut planned = self.plan.iter().skip(self.next_fault).peekable();
+        let mut place = self.next_place;
+        let mut clock = hub.now();
+        for commands in 1..=batch {
+            while let Some(next) = planned.next_if(|f| f.place == place) {
+                match next.fault {
+                    Fault::Freeze { lasts } => match after(clock, lasts) {
+                        Some(to) if to < VirtualTime(u64::MAX) => {
+                            hub.freeze_after(commands, lasts);
+                            clock = to;
+                            place = place.saturating_add(1);
+                        }
+                        // The run fails there, so no Command may follow.
+                        _ => return hub.cut_power_after(commands),
+                    },
+                    Fault::PowerLoss { .. } if role == Role::Main => {
+                        return hub.cut_power_after(commands);
+                    }
+                    _ => return,
+                }
+            }
+            place = place.saturating_add(1);
+        }
+    }
+
     /// Notes how the late Outcomes of these faults came through, and tells it.
     /// Every fault that happened has one hit, in the order of the plan.
     fn arrive(&mut self, through: &[(usize, Arrival)], at: VirtualTime) {
@@ -898,7 +945,7 @@ impl Session {
             .settings
             .most_clock_moves(self.base.map_or(0, |base| base.clock_moves));
 
-        let how = loop {
+        let how = 'run: loop {
             if steps >= limit {
                 let max = self.settings.max_steps;
                 let (name, at) = (self.story.name(copy), ms(hub.now()));
@@ -1011,28 +1058,22 @@ impl Session {
                         }
 
                         let step = self.step();
-                        let first = self.next_place;
                         let batch = u64::try_from(given.len()).unwrap_or(u64::MAX);
-                        let loss = self
-                            .plan
-                            .get(self.next_fault)
-                            .filter(|_| role == Role::Main)
-                            .and_then(|f| f.place.checked_sub(first))
-                            .filter(|nth| *nth < batch);
-                        if let Some(nth) = loss {
-                            hub.cut_power_after(nth.saturating_add(1));
-                        }
+                        // The Hub's clock is past every freeze of the batch once
+                        // it is carried out, so this one follows along.
+                        let mut clock = hub.now();
+                        self.prepare(&mut hub, batch, role);
                         let before = hub.carried_out();
                         log.chosen.clear();
-                        driver.execute(&mut hub, &mut log, &mut scheduler);
-                        if world.missed() {
-                            let (name, at) = (self.story.name(copy), ms(hub.now()));
-                            return Err(self.failed(format!(
-                                "A simulated adapter of the {name} caught a panic of the world's \
-                                 `Hash` or `Debug`{at}, so the world after its Command can't be \
-                                 compared."
-                            )));
-                        }
+                        // A Command can panic because of a freeze before it in
+                        // the same batch. So what came before it is noted first,
+                        // and the panic goes on after that. It is never dropped
+                        // on the way: a payload can panic in its `Drop`.
+                        let panicked = catch_unwind(AssertUnwindSafe(|| {
+                            driver.execute(&mut hub, &mut log, &mut scheduler);
+                        }))
+                        .err()
+                        .map(ManuallyDrop::new);
                         let count = hub.carried_out().saturating_sub(before);
                         let mut reports = reports(&hub, before);
                         let mut changes = world.take_changes().into_iter().peekable();
@@ -1040,6 +1081,14 @@ impl Session {
                             (0..count).zip(in_order(given, &mut log.chosen))
                         {
                             let number = before.saturating_add(nth);
+                            if world.missed() == Some(number) {
+                                let (name, at) = (self.story.name(copy), ms(clock));
+                                return Err(self.failed(format!(
+                                    "A simulated adapter of the {name} caught a panic of the \
+                                     world's `Hash` or `Debug`{at}, so the world after its \
+                                     Command can't be compared."
+                                )));
+                            }
                             let mut worlds = Vec::new();
                             while let Some((_, world)) = changes.next_if(|(c, _)| *c == number) {
                                 worlds.push(world);
@@ -1049,7 +1098,15 @@ impl Session {
                                 None => worlds.push(snapshot.clone()),
                             }
                             let by = log.name(plugin);
-                            let reported = reports.remove(&number).unwrap_or_default();
+                            // An Outcome's `Debug` can panic, also because of a
+                            // freeze earlier in the batch. So each Command's
+                            // are shown only once that is noted.
+                            let reported: Vec<(VirtualTime, Rc<str>)> = reports
+                                .remove(&number)
+                                .unwrap_or_default()
+                                .into_iter()
+                                .map(|(at, outcome)| (at, format!("{outcome:?}").into()))
+                                .collect();
                             let answers = reported.iter().map(|(at, _)| *at).collect();
                             past.carried(Rc::clone(&by), Rc::clone(&command), answers);
                             self.event(Event::Carried {
@@ -1057,35 +1114,57 @@ impl Session {
                                 by,
                                 command,
                                 reported,
-                                at: hub.now(),
+                                at: clock,
                                 worlds,
                             })?;
-                            let what = match role {
+                            let started = self.started;
+                            let carried = |at, thawed| match role {
                                 Role::Main => What::Carried {
                                     // A power loss begins the count of steps anew.
-                                    restart: Restart::new(self.started, hub.now(), &snapshot, 0),
+                                    restart: Restart::new(started, at, &snapshot, 0),
+                                    thawed,
                                 },
                                 Role::Second { fault, .. } => What::SecondCarried {
                                     fault,
                                     commands: number.saturating_add(1),
+                                    thawed,
                                 },
                             };
-                            self.place(step, what);
+                            let mut place = self.place(step, carried(clock, false));
+                            if self.freezes(place)
+                                && let Some(fault @ Fault::Freeze { lasts }) =
+                                    self.planned(place, Kind::Freeze)?
+                            {
+                                let when = past.now(clock, self.started > 1);
+                                self.story.freeze(copy, lasts, &when);
+                                self.hits.push(Hit::new(fault, copy));
+                                clock = self.in_time(
+                                    clock,
+                                    after(clock, lasts),
+                                    "the application went on",
+                                )?;
+                                past.thawed();
+                                moves = moves.saturating_add(1);
+                                self.moved(instance, clock)?;
+                                place = self.place(step, carried(clock, true));
+                            }
+                            if role == Role::Main
+                                && let Some(fault) = self.planned(place, Kind::Power)?
+                            {
+                                let Fault::PowerLoss { off } = fault else {
+                                    return Err(self.ended_early());
+                                };
+                                let place = past.now(clock, self.started > 1);
+                                self.story.cut_power(copy, &place);
+                                self.hits.push(Hit {
+                                    answered: past.answered(),
+                                    ..Hit::new(fault, copy)
+                                });
+                                break 'run How::PowerLost(off);
+                            }
                         }
-                        if let Some(nth) = loss {
-                            let place = first.saturating_add(nth);
-                            let Some(fault @ Fault::PowerLoss { off }) =
-                                self.planned(place, Kind::Power)?
-                            else {
-                                return Err(self.ended_early());
-                            };
-                            let place = past.now(hub.now(), self.started > 1);
-                            self.story.cut_power(copy, &place);
-                            self.hits.push(Hit {
-                                answered: past.answered(),
-                                ..Hit::new(fault, copy)
-                            });
-                            break How::PowerLost(off);
+                        if let Some(payload) = panicked {
+                            resume_unwind(ManuallyDrop::into_inner(payload));
                         }
                         if hub.power_is_cut() {
                             if let Role::Second { fault, .. } = role {
@@ -1333,15 +1412,14 @@ fn missed(exit: &ExitReason, at: VirtualTime) -> String {
 }
 
 /// The Outcomes on their way that Commands from number `from` on reported, by
-/// the Command's number: when each is due, and its `Debug` text.
-fn reports<M: Debug>(hub: &SimHub<M>, from: u64) -> BTreeMap<u64, Vec<(VirtualTime, Rc<str>)>> {
+/// the Command's number, each with when it is due.
+fn reports<M>(hub: &SimHub<M>, from: u64) -> BTreeMap<u64, Vec<(VirtualTime, &M)>> {
     let mut reports: BTreeMap<u64, Vec<_>> = BTreeMap::new();
     for (at, scheduled) in hub.scheduled().filter(|(_, s)| s.command >= from) {
-        let outcome = format!("{:?}", scheduled.outcome).into();
         reports
             .entry(scheduled.command)
             .or_default()
-            .push((at, outcome));
+            .push((at, &scheduled.outcome));
     }
     reports
 }

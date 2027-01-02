@@ -1,5 +1,6 @@
-//! One example test, run again under every fault: the power goes, an Outcome
-//! arrives late, an operator stops the instance, a second one is at work.
+//! One example test, run again under every fault: the power goes, the
+//! application freezes, an Outcome arrives late, an operator stops the instance,
+//! a second one is at work.
 
 #![deny(dead_code)]
 

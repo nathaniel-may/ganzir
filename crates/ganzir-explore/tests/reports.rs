@@ -11,10 +11,10 @@ use core::sync::atomic::{AtomicU32, Ordering};
 
 use ganzir::{
     Adapter, App, AppBuilder, HoldKey, Logic, LogicDefinition, Messages, Out, Plugins,
-    ShutdownRequested, Started, Starting, Wiring,
+    ShutdownRequested, Started, Starting, Stopping, Wiring,
 };
 use ganzir_ecosystem_sim::{Sim, SimCx, VirtualDuration, VirtualTime};
-use ganzir_explore::{FailureKind, Settings, Shared, explore};
+use ganzir_explore::{FailureKind, Settings, Shared, TEN_YEARS, explore};
 
 /// A row was added.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -100,6 +100,32 @@ impl Logic<Msg> for Both {
     }
 }
 
+/// Adds a row when it is stopped, and waits for the answer.
+struct Closes(Option<HoldKey>);
+
+impl LogicDefinition for Closes {
+    type Command = Add;
+    type Outcome = Added;
+    fn name() -> Cow<'static, str> {
+        "closes".into()
+    }
+}
+
+impl Logic<Msg> for Closes {
+    fn wire(w: &mut Wiring<Self, Msg>) {
+        w.on(|_: &mut Self, _: &Started, _: &mut Out<Msg, Self>| {})
+            .on(|this: &mut Self, _: &Stopping, out: &mut Out<Msg, Self>| {
+                this.0 = out.hold("the last row");
+                out.command(Add { takes: 0 });
+            })
+            .on(|this: &mut Self, _: &Added, out: &mut Out<Msg, Self>| {
+                if let Some(key) = this.0.take() {
+                    out.release(key);
+                }
+            });
+    }
+}
+
 /// Two late answers, and no other fault.
 fn only_late() -> Settings {
     Settings::default()
@@ -107,6 +133,7 @@ fn only_late() -> Settings {
         .power_stays_on()
         .never_stopped()
         .one_instance()
+        .thaws_within(VirtualDuration(0))
 }
 
 /// The World is the number of rows.
@@ -401,16 +428,93 @@ fn the_time_the_power_is_off_has_a_rule_of_its_own() {
             "Start it again ten years later on the same World, and let it finish",
         ],
         "If step 2 can't happen, use `assume(PowerStaysOn)`.\n\
-         If step 3 can't happen, use `assume(BackWithin(..))` with the longest time the power is \
+         If step 3 can't happen, use `assume(PowerBackWithin(..))` with the longest time the power is \
          off.",
     );
     // Each of the two does what its line says.
     for settings in [
         Settings::default().power_stays_on(),
-        Settings::default().back_within(VirtualDuration(999)),
+        Settings::default().power_back_within(VirtualDuration(999)),
     ] {
         fails(&settings).unwrap_or_else(|f| panic!("{f}"));
     }
+}
+
+#[test]
+fn a_freeze_is_told_with_what_bounds_it() {
+    let rule =
+        "`assume(ThawsWithin(..))` with the longest time that the application can stand still.";
+    let add = "`Add { takes: 5 }` from `adder`";
+    let later = TEN_YEARS.0;
+    let two = told(&Settings::default().faults(2).thorough(), |w| {
+        one(w, adder(1, 5))
+    });
+    let freeze = format!("Freeze the application for ten years right after {add} is carried out");
+    assert_told(
+        &two,
+        "the application freezes",
+        &["Start the application", &freeze, "Let it finish"],
+        &format!("If this can't happen, use {rule}"),
+    );
+    // The Command was carried out long before what follows the freeze.
+    assert_told(
+        &two,
+        "the application freezes, and the application is stopped and started again",
+        &[
+            "Start the application",
+            &freeze,
+            &format!("Stop it as soon as it goes on at {later} ms"),
+            "Start it again on the same World, and let it finish",
+        ],
+        &format!(
+            "If step 2 can't happen, use {rule}\n\
+             If step 3 can't happen, use `assume(NeverStopped)`."
+        ),
+    );
+    // A second copy can freeze too, and the first one goes on after it.
+    assert_told(
+        &two,
+        "a second copy of the application is at work, and a second copy of the application \
+         freezes",
+        &[
+            "Start the application",
+            &format!("Pause it right before {add} is carried out"),
+            "Start a second copy on the same World",
+            &format!("Freeze the second copy for ten years right after {add} is carried out"),
+            "Let the second copy finish",
+            &format!("Let the first copy go on at {later} ms, and let it finish"),
+        ],
+        &format!(
+            "If step 3 can't happen, use `assume(OneInstance)`.\n\
+             If step 4 can't happen, use {rule}"
+        ),
+    );
+
+    // One that freezes after its stop still finishes before it starts again.
+    let closes = |w| App::<Sim, Msg>::builder().add_plugin((Closes(None), Rows(w)));
+    let settings = Settings::default()
+        .faults(2)
+        .power_stays_on()
+        .outcomes_on_time()
+        .one_instance()
+        .thaws_within(VirtualDuration(50))
+        .thorough();
+    let add = "`Add { takes: 0 }` from `closes`";
+    assert_told(
+        &told(&settings, closes),
+        "the application is stopped and started again, and the application freezes",
+        &[
+            "Start the application",
+            "Stop it right after `Started(Started)` is delivered",
+            &format!("Freeze the application for 50 ms right after {add} is carried out"),
+            "Let it finish",
+            "Start it again on the same World, and let it run until nothing is left to do",
+        ],
+        &format!(
+            "If step 2 can't happen, use `assume(NeverStopped)`.\n\
+             If step 3 can't happen, use {rule}"
+        ),
+    );
 }
 
 #[test]

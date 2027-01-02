@@ -126,23 +126,29 @@ impl Parse for Assumption {
             "NeverStopped" => "never_stopped",
             "OneInstance" => "one_instance",
             "TimeDoesNotMatter" => "time_does_not_matter",
-            "BackWithin" => {
-                let value;
-                parenthesized!(value in input);
-                let longest: Expr = value.parse()?;
-                return Ok(Self(quote_spanned!(name.span()=> .back_within(#longest))));
-            }
+            "PowerBackWithin" => return longest(&name, "power_back_within", input),
+            "ThawsWithin" => return longest(&name, "thaws_within", input),
             _ => {
                 return Err(Error::new(
                     name.span(),
-                    "unknown statement: use `PowerStaysOn`, `BackWithin(..)`, `OutcomesOnTime`, \
-                     `NeverStopped`, `OneInstance` or `TimeDoesNotMatter`",
+                    "unknown statement: use `PowerStaysOn`, `PowerBackWithin(..)`, \
+                     `ThawsWithin(..)`, `OutcomesOnTime`, `NeverStopped`, `OneInstance` or \
+                     `TimeDoesNotMatter`",
                 ));
             }
         };
         let method = Ident::new(method, name.span());
         Ok(Self(quote!(.#method())))
     }
+}
+
+/// A statement with the longest time in parentheses, as a call of `method`.
+fn longest(name: &Ident, method: &str, input: ParseStream<'_>) -> syn::Result<Assumption> {
+    let value;
+    parenthesized!(value in input);
+    let longest: Expr = value.parse()?;
+    let method = Ident::new(method, name.span());
+    Ok(Assumption(quote_spanned!(name.span()=> .#method(#longest))))
 }
 
 fn expand(settings: &Settings, mut body: ItemFn) -> syn::Result<Tokens> {

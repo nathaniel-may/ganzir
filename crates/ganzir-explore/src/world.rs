@@ -132,7 +132,9 @@ impl<W> Shared<W> {
         let recorded = catch_unwind(AssertUnwindSafe(|| {
             opened.record(cx.command());
         }));
-        opened.missed |= recorded.is_err();
+        if recorded.is_err() {
+            opened.missed.get_or_insert(cx.command());
+        }
         match (result, recorded) {
             (Ok(result), Ok(())) => result,
             (Ok(_), Err(payload)) | (Err(payload), Ok(())) => resume_unwind(payload),
@@ -169,9 +171,9 @@ struct Opened<W> {
     world: W,
     /// Each new world that a Command made, after the Command's number.
     changes: Vec<(u64, Snapshot)>,
-    /// Whether `changes` may lack one, because the world's `Hash` or `Debug`
-    /// panicked.
-    missed: bool,
+    /// The number of the first Command that `changes` may lack a world of,
+    /// because the world's `Hash` or `Debug` panicked.
+    missed: Option<u64>,
     /// What the world was when it was last looked at.
     last: Option<Snapshot>,
 }
@@ -240,7 +242,7 @@ impl<W: Debug + Hash> Kept<W> {
         Self(Rc::new(Cell::new(Opened {
             world,
             changes: Vec::new(),
-            missed: false,
+            missed: None,
             last: None,
         })))
     }
@@ -257,8 +259,8 @@ impl<W: Debug + Hash> Kept<W> {
     pub(crate) fn text(&self) -> String {
         format!("{:#?}", self.0.borrow().world)
     }
-    /// Whether a change couldn't be recorded.
-    pub(crate) fn missed(&self) -> bool {
+    /// The number of the first Command whose change couldn't be recorded.
+    pub(crate) fn missed(&self) -> Option<u64> {
         self.0.borrow().missed
     }
     pub(crate) fn take_changes(&self) -> Vec<(u64, Snapshot)> {

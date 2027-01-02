@@ -11,7 +11,7 @@ use ganzir::{
     Adapter, Answer, App, AppBuilder, Logic, LogicDefinition, Out, Plugins, RequestId,
     ShutdownRequested, Started, Wiring,
 };
-use ganzir_ecosystem_sim::{Sim, SimCx};
+use ganzir_ecosystem_sim::{Sim, SimCx, VirtualDuration};
 use ganzir_explore::{Coverage, Failure, FailureKind, Fault, Settings, Shared, explore};
 use ganzir_time::{TimeIs, TimeOutcome, TimerFired, TimerRequested, When};
 use ganzir_time_sim::SimTime;
@@ -156,12 +156,14 @@ fn check(checks: bool, beats: bool, settings: &Settings) -> Result<Coverage, Fai
     })
 }
 
-/// The default settings, with nothing but late Outcomes.
+/// The default settings, with nothing but late Outcomes. A freeze finds the
+/// same bugs, so it is ruled out.
 fn only_late() -> Settings {
     Settings::default()
         .power_stays_on()
         .never_stopped()
         .one_instance()
+        .thaws_within(VirtualDuration(0))
 }
 
 #[test]

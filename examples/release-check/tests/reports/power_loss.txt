@@ -28,4 +28,4 @@ The world at the end:
         ],
     }
 
-Found on run 5, under order 0 (the seed of Ganzir's own choices). A repeatable test gives the same report when it runs again.
+Found on run 6, under order 0 (the seed of Ganzir's own choices). A repeatable test gives the same report when it runs again.

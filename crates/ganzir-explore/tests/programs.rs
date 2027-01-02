@@ -53,8 +53,17 @@ fn a_program_that_gives_up_after_a_day_passes_when_the_power_is_back_within_one(
     assert!(failure.to_string().contains("ten years later"), "{failure}");
     let settings = Settings::default()
         .faults(2)
-        .back_within(VirtualDuration(DAY / 2));
-    // That says nothing about an Outcome, which can still be ten years late.
+        .power_back_within(VirtualDuration(DAY / 2));
+    // That says nothing about a freeze.
+    let failure = check(rules, 1, &settings).expect_err("it can stand still for longer");
+    assert!(
+        failure
+            .to_string()
+            .contains("use `assume(ThawsWithin(..))`"),
+        "{failure}"
+    );
+    let settings = settings.thaws_within(VirtualDuration(DAY / 4));
+    // Nor do both say anything about an Outcome, which can still be ten years late.
     let failure = check(rules, 1, &settings).expect_err("so is an Outcome");
     assert!(
         failure.to_string().contains("use `assume(OutcomesOnTime)`"),

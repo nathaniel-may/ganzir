@@ -18,7 +18,7 @@ evidence:
   - claim: far-end
     tier: test
     at: crates/ganzir-explore/tests/lease.rs::a_read_that_takes_longer_than_the_lease_is_found
-    asserts: "A program that never looks at its lease again fails under the default settings, by one late Outcome."
+    asserts: "A program that never looks at its lease again fails by one late Outcome, with the other Faults ruled out."
   - claim: end-of-time
     tier: test
     at: crates/ganzir-explore/tests/faults.rs::a_test_fails_when_virtual_time_ends
@@ -27,6 +27,14 @@ evidence:
     tier: test
     at: crates/ganzir-explore/tests/lease.rs::a_store_that_checks_the_lease_makes_the_same_programs_pass
     asserts: "A program with a heartbeat gets a late Outcome after 20 clock moves, and the coverage says that a later one wasn't tried."
+  - claim: freeze
+    tier: test
+    at: crates/ganzir-explore/tests/freeze.rs::a_freeze_alone_finds_the_bug_in_the_five_programs
+    asserts: "Five programs with the same lease bug, three of them with a heartbeat or a poll every second, each fail by one freeze of ten years, and pass when the store refuses the write."
+  - claim: freeze-in-a-batch
+    tier: test
+    at: crates/ganzir-explore/tests/freeze.rs::a_freeze_between_two_commands_of_a_batch_is_found
+    asserts: "A freeze between the two Commands of one batch carries out the second one ten years after the first."
   - claim: no-time-passes
     tier: test
     at: crates/ganzir-explore/tests/reports.rs::a_step_limit_after_a_late_answer_names_what_to_do
@@ -91,19 +99,24 @@ Covers `ganzir-explore`, its attribute, and the [Faults](../glossary.md#testing)
 
 An author writes one ordinary example test: a World to start from, the application, and asserts about the World at the end. The test runs once without a Fault, then again with every combination of up to a chosen number of Faults, each in every place where it can happen. The author declares no Fault. They rule out one that can't happen, in words, and the report of a failure names the words. It also gives numbered steps that reproduce the failure, which a reader can follow without knowing this tool. Each step is true of the run and names one place in it.
 
-There are four Faults.
+There are five Faults.
 
-- The power goes after a Command was carried out and before its Outcome arrives. The rest of the batch is never carried out. The power is back at once, and in another run ten years later. That outlasts every lease, login and deadline that ends within ten years. An author who states a longest time off gets that one instead if it is shorter, and the second run is left out if they say that time doesn't matter or that the power is never off for any time.
+- The power goes after a Command was carried out and before its Outcome arrives. The rest of the batch is never carried out. The power is back at once, and in another run ten years later. That outlasts every lease, login and deadline that ends within ten years.
+- The application freezes right after a Command was carried out. It stands still for ten years, and then the same instance goes on with everything it had in memory. The rest of the batch is carried out then. What came due meanwhile is all due at once. One adapter's Outcomes arrive in the order in which they were due. Between adapters [fair delivery](fair-delivery.md) decides, so a later one can go first. A phase deadline that has passed by then is handled as after a late Outcome. No check in the application can prevent a write under a lease that ran out meanwhile, so the store has to refuse it. An application that makes up for every beat it missed has ten years of them to make up for, and its test can fail at the step limit, also if the application is right. Shorter freezes aren't tried, and the coverage says so. So a store that refuses a write for a login of a week can hide that it doesn't check a lease of a minute.
 - An Outcome arrives late. Every Outcome is tried, because only the run itself shows what the application does while it waits, and so what overtakes it. Every later Outcome of the same adapter waits behind it, because adapters promise their own order. If its instance ends first, it never arrives. The report and the coverage say how late it was, or that it never arrived.
   - **By a count.** It is late by one clock move, and by one more as long as the application still has something to do, up to a largest number: 20, or two more than the clock moves without a Fault if that is more. Without one, an application that polls until the Outcome arrives would never be done. Once its number is reached, it goes in after the work of that moment.
-  - **As late as it can be.** In one more run it waits until nothing else is left to do, and then the clock moves on by ten years before it goes in, unless the application works on. That outlasts every lease, login and deadline that ends within those ten years. If the author says that time doesn't matter, the Outcome goes in without that move of the clock.
-  - **While the application works on.** An application that works on by itself, such as one that polls or sends heartbeats, gets a late Outcome after the largest number of clock moves. A later arrival isn't tried on it, and the coverage says so. So a bug that needs a longer wait there, such as a heartbeat that outlives a lease, can stay unseen. An application that works on without any virtual time passing never gets the Outcome. Its test fails at the step limit, also if the application is right, and the report names `assume(OutcomesOnTime)`.
+  - **As late as it can be.** In one more run it waits until nothing else is left to do, and then the clock moves on by ten years before it goes in, unless the application works on. That outlasts every lease, login and deadline that ends within those ten years.
+  - **While the application works on.** An application that works on by itself, such as one that polls or sends heartbeats, gets a late Outcome after the largest number of clock moves. A later arrival isn't tried on it, and the coverage says so. A freeze finds a lease that runs out there, but a bug that also needs this Outcome to come last can stay unseen. An application that works on until the Outcome arrives, without any virtual time passing, never gets it. Its test fails at the step limit, also if the application is right, and the report names `assume(OutcomesOnTime)`.
 - The operator stops the instance.
 - A second instance works on the same World, to its end or until its power goes. The first one stands still meanwhile, so a program that polls for a lock with no end fails at the step limit. It goes on at the virtual time at which the second one ended. A second instance that misses a phase deadline has ended, and no fresh one follows it.
 
+An author can bound two of these lengths, in words: how long the power is off, and how long a freeze lasts. A bounded freeze lasts exactly the longest time that the author names, or ten years if that is shorter. With 0 none is tried. A bounded power loss is tried with the power back at once, and with it off for that same length. With 0 the power is always back at once.
+
+An author can also say that time doesn't matter. Then no freeze is tried, the power is always back at once, and an Outcome that is as late as it can be goes in without the ten years.
+
 The clock never goes back. After a power loss, a stop, or a phase deadline that follows a Fault, a fresh instance with its own instance id starts on the same World, until an instance ends by itself. Only a second instance has no successor.
 
-Virtual time has an end. When the clock of any run would reach or pass it, by a time off, a timer, a late Outcome or the start, the test fails and says so, also if the application is right. A `start` or a timer is too far ahead then.
+Virtual time has an end. When the clock of any run would reach or pass it, by a time off, a freeze, a timer, a late Outcome or the start, the test fails and says so, also if the application is right. A `start` or a timer is too far ahead then.
 
 A test fails when its body or an instance panics, when an instance reaches the limit of [driver steps](../glossary.md#testing) or ends with an error that the application reports, when an adapter catches a panic of the World's `Hash` or `Debug`, when it stalls after a Fault although it exits without one, when it was stopped and stalls before it exits, and when a run doesn't repeat what an earlier run did before its new Fault. The last one means that the application or a simulated adapter isn't repeatable, and the report shows the first difference. The plugins and the Messages they handle, deliveries, the Commands that logic gave, the Outcomes that each one reported, virtual times and Worlds are compared, Messages and Commands by their `Debug` text. Each is compared before a Fault can happen at that place, so a Fault isn't blamed for what had already differed. A failure without a Fault is reported as an ordinary failing test. An instance that follows one which missed a phase deadline with no new Fault has only the driver steps that are left of the limit.
 
@@ -128,6 +141,7 @@ Misuse surfaces as follows. A World that can't be compared, logic that opens the
 - That another release explores in the same order or with the same number of runs.
 - The wording of reports and of the coverage text.
 - A limit on memory. A program that fills the memory can end the test process without a report.
+- That a freeze of every length was tried. One length is, the longest.
 - That one order of Ganzir's own choices is enough. It doesn't replace the determinism check, which covers several.
 
 ## Stability
@@ -149,6 +163,7 @@ Can a correct program fail through something that can't happen in the world desc
 
 - Pass — A due timer's Outcomes stay in their adapter's order when the first of them is late.
 - Pass — A service that waits for a signal is still waiting at the end of its run.
+- Pass — A heartbeat renews a lease every second, and the store refuses a write that comes after a freeze.
 - Fail — A second instance ends an hour later, and the first one goes on an hour earlier.
 - Fail — A sample of the runs with two Faults prints that every pair was tried.
 
@@ -157,9 +172,11 @@ Can a correct program fail through something that can't happen in the world desc
 - **Planted bugs** (test). Each of six programs with a planted bug fails under the default settings, by one fault. [Source](../../../crates/ganzir-explore/tests/programs.rs)
 - **Every combination** (test). An exploration does every different run that a plain enumeration of every plan does. [Source](../../../crates/ganzir-explore/src/explore/tests.rs)
 - **Correct programs** (test). Correct programs, one with a timer and one whose bank refuses a lease that has run out, pass with one and with two faults. [Source](../../../crates/ganzir-explore/tests/programs.rs)
-- **Far end** (test). A program that never looks at its lease again fails under the default settings, by one late Outcome. [Source](../../../crates/ganzir-explore/tests/lease.rs)
+- **Far end** (test). A program that never looks at its lease again fails by one late Outcome, with the other Faults ruled out. [Source](../../../crates/ganzir-explore/tests/lease.rs)
 - **End of time** (test). A start and a timer near the end of virtual time each fail the test, with a fault and without, and the report says that virtual time ended. [Source](../../../crates/ganzir-explore/tests/faults.rs)
 - **Longest wait** (test). A program with a heartbeat gets a late Outcome after 20 clock moves, and the coverage says that a later one wasn't tried. [Source](../../../crates/ganzir-explore/tests/lease.rs)
+- **Freeze** (test). Five programs with the same lease bug, three of them with a heartbeat or a poll every second, each fail by one freeze of ten years, and pass when the store refuses the write. [Source](../../../crates/ganzir-explore/tests/freeze.rs)
+- **Freeze in a batch** (test). A freeze between the two Commands of one batch carries out the second one ten years after the first. [Source](../../../crates/ganzir-explore/tests/freeze.rs)
 - **No time passes** (test). A program that polls for a late Outcome without virtual time passing fails at the step limit, and the report names the statement that rules the late Outcome out. [Source](../../../crates/ganzir-explore/tests/reports.rs)
 - **Missed deadline** (test). A program under a Starting Hold passes, although a late Outcome makes it miss its deadline. [Source](../../../crates/ganzir-explore/tests/faults.rs)
 - **Power loss in a batch** (test). The final worlds include the one where the second of two Commands was never carried out by that instance. [Source](../../../crates/ganzir-explore/tests/faults.rs)

@@ -4,14 +4,17 @@ use alloc::vec::Vec;
 
 use ganzir_ecosystem_sim::VirtualDuration;
 
-/// The longer time the power is off, unless
-/// [`Settings::back_within`](crate::Settings::back_within) lowers it: 3,652
-/// days, which is ten years.
+/// How long an application stands still, and the longer time the power is off:
+/// 3,652 days, which is ten years.
 ///
-/// A program sees a time off only through the times it compares with, such as
+/// [`Settings::thaws_within`](crate::Settings::thaws_within) lowers the one, and
+/// [`Settings::power_back_within`](crate::Settings::power_back_within) the
+/// other.
+///
+/// A program sees such a time only through the times it compares with, such as
 /// the end of a lease or of a login. Nothing changes beyond the largest of
-/// them, so one time off that is longer than all of them covers every one
-/// that has run out meanwhile.
+/// them, so one time that is longer than all of them covers the case that every
+/// one has run out meanwhile. It leaves out the case that only some have.
 pub const TEN_YEARS: VirtualDuration = VirtualDuration(3_652 * DAY_MS);
 
 pub(crate) const DAY_MS: u64 = 24 * 60 * 60 * 1_000;
@@ -31,6 +34,33 @@ pub enum Fault {
     PowerLoss {
         /// How long the power is off.
         off: VirtualDuration,
+    },
+    /// The application stands still right after a Command was carried out, and
+    /// goes on where it was once the virtual clock has moved on.
+    ///
+    /// It is the same instance, with everything it had in memory. That happens
+    /// in a long garbage collection, when a virtual machine is moved, or while
+    /// a laptop sleeps. The rest of the batch is carried out afterwards. The Outcomes
+    /// that came due meanwhile are all due at once then. Those of one adapter
+    /// arrive in the order in which they were due. Between adapters, Ganzir's
+    /// usual fair delivery decides, so a later one can go first. If a phase
+    /// deadline has passed by then, a fresh instance starts. After a second
+    /// instance none does.
+    ///
+    /// So a lease can run out between the application's last look at it and its
+    /// write, and no check in the application prevents that. The store has to
+    /// refuse the write, by looking at its own clock whether the lease has run
+    /// out. A fencing token promises less. It is a number that grows with each
+    /// lease, and the application sends it along with every write. By it the store
+    /// refuses an old holder's write once it has seen a newer holder's token, and
+    /// takes the write before that, even if the lease has run out. Martin
+    /// Kleppmann explains such a pause and the token in
+    /// [How to do distributed locking](https://martin.kleppmann.com/2016/02/08/how-to-do-distributed-locking.html).
+    Freeze {
+        /// How long it stands still: [`TEN_YEARS`], or less with
+        /// [`Settings::thaws_within`](crate::Settings::thaws_within). No
+        /// shorter time is tried beside it.
+        lasts: VirtualDuration,
     },
     /// An Outcome that is due waits until the virtual clock has moved
     /// `clock_moves` more times and the work of that moment is done. Every
@@ -89,6 +119,7 @@ impl Fault {
     pub(crate) fn kind(&self) -> Kind {
         match self {
             Self::PowerLoss { .. } => Kind::Power,
+            Self::Freeze { .. } => Kind::Freeze,
             Self::LateOutcome { .. } => Kind::Late,
             Self::Stop => Kind::Stop,
             Self::SecondInstance { .. } => Kind::Second,
@@ -100,6 +131,7 @@ impl Fault {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Kind {
     Power,
+    Freeze,
     Late,
     Stop,
     Second,

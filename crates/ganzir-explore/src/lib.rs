@@ -95,12 +95,24 @@
 //! | Fault | Where | Ruled out by |
 //! | --- | --- | --- |
 //! | The power goes after a Command was carried out, before its Outcome arrives. | after each Command | `PowerStaysOn` |
+//! | The application freezes: it stands still while time passes, and then goes on. | after each Command | `ThawsWithin(VirtualDuration(0))`, `TimeDoesNotMatter` |
 //! | An Outcome arrives late. | each Outcome, once it is due | `OutcomesOnTime` |
 //! | The operator stops the instance. | after each delivery, until a shutdown has begun | `NeverStopped` |
 //! | A second instance works on the same world. | before each batch of Commands | `OneInstance` |
 //!
 //! - **Power loss.** The power is back at once, and in another run
-//!   [ten years](TEN_YEARS) later. `BackWithin(longest)` lowers the ten years.
+//!   [ten years](TEN_YEARS) later. `PowerBackWithin(longest)` lowers the ten
+//!   years.
+//! - **Freeze.** The same instance goes on [ten years](TEN_YEARS) later, with
+//!   everything it had in memory. The rest of the batch is carried out then, and
+//!   all that came due meanwhile is due at once. So a lease that the application
+//!   still believes in has run out, and [the store](Fault::Freeze) has to refuse
+//!   the write. `ThawsWithin(longest)` lowers the ten years. Shorter freezes
+//!   aren't tried, and that leaves bugs out. A store that refuses a write because
+//!   a login of a week has run out hides that it doesn't check a lease of a
+//!   minute. While the application is Starting, ten years also pass the phase's
+//!   deadline, unless the test sets none or a longer one. To try a shorter
+//!   freeze, name its length with `ThawsWithin` in a second test.
 //! - **Late Outcome.** It waits until the virtual clock has moved k more times
 //!   and the work of that moment is done. In another run it is
 //!   [as late as it can be](Fault::LateOutcome): until nothing else is left to
@@ -110,22 +122,66 @@
 //! - **Second instance.** It works to its end, or until its power goes after k
 //!   Commands. The first instance stands still meanwhile. So a program that
 //!   polls for a lock with no end to it never sees the lock come free, and fails
-//!   at the step limit. Give the lock an end, or say `assume(OneInstance)`.
+//!   at the step limit. Give the lock an end, or say `assume(OneInstance)` if
+//!   [that holds](#when-each-assumption-holds).
 //!
 //! An application that works on by itself while an Outcome is late, such as one
 //! that polls or sends heartbeats, gets it after
 //! [the largest count of clock moves](Fault::LateOutcome). A later arrival isn't
-//! tried on it, and the coverage says so. So a bug that needs a longer wait
-//! there, such as a heartbeat that outlives a lease, can stay unseen. If it works
-//! on without any virtual time passing, it never gets the Outcome, and the test
-//! fails at the step limit, also if the application is right. The report names
-//! `assume(OutcomesOnTime)`.
+//! tried on it, and the coverage says so. A freeze finds a lease that runs out
+//! there. A bug that also needs this one Outcome to come last can stay unseen.
+//!
+//! If it works on until the Outcome arrives, without any virtual time passing,
+//! it never gets the Outcome, and the test fails at the step limit, also if the
+//! application is right. That is a limit of the simulation. Let virtual time
+//! pass between two polls, for example with a timer, and the Outcome arrives.
+//! The report names `assume(OutcomesOnTime)`. Use it only if
+//! [it holds](#when-each-assumption-holds) for every adapter of the application,
+//! not just for the one that polls. It has a cost: late Outcomes aren't tested
+//! then.
+//!
+//! An application that makes up for every beat it missed has ten years of them
+//! to make up for after a freeze, and can reach the step limit. Let it skip the
+//! ones that it missed. Name a shorter time with `ThawsWithin` only if
+//! [it holds](#when-each-assumption-holds), because a longer freeze isn't tried
+//! then.
 //!
 //! After a power loss, a stop, or a phase deadline that a fault made an
 //! instance miss, a fresh instance is built on the same world. It has an
 //! instance id of its own, and the clock never goes back. That repeats until
 //! an instance ends by itself. A second instance is different: no fresh one
 //! follows it, however it ends, and the one that stood still goes on.
+//!
+//! # When each assumption holds
+//!
+//! A test has failed, and its report names a statement that rules the fault
+//! out. Use it only if the fault can't happen to you, not because it is
+//! unlikely. Each one holds under these conditions:
+//!
+//! | Statement | It holds when | It looks true, but isn't |
+//! | --- | --- | --- |
+//! | `PowerStaysOn` | The world ends with the process, so nothing is left that could be half done. | A server with a backup battery. The process can still be killed, or crash. |
+//! | `PowerBackWithin` | Something outside the application refuses to start it after a longer outage. | It has always come back quickly so far. |
+//! | `ThawsWithin` | Every pause is sure to end within the time that you give. The machine never sleeps, hard real-time scheduling guarantees that the application runs again within that time, and nothing in the process, such as a garbage collection, pauses it for longer. Or a hardware watchdog, which counts on whatever the machine does, resets it when the application's own loop has been silent for that long. | A language without garbage collection. The machine can still sleep, and a virtual machine can be moved. |
+//! | `OutcomesOnTime` | No adapter of the application asks anything outside the process, and nothing can overtake an answer. | The service is usually fast. Or the adapter that the report names stays inside the process, but another one asks a service. |
+//! | `NeverStopped` | Nothing can ask the application to shut down. It only ends by itself or by a power loss. | Nobody has pressed Ctrl-C yet. Every new deployment stops the old one. |
+//! | `OneInstance` | Every instance that can reach the world takes the same lock first, and holds it for as long as it lives. | A deployment with one replica. The old one can still run while the new one starts. Or a file lock, when two machines or containers share one database. Or a lease, which can run out while its holder lives. |
+//! | `TimeDoesNotMatter` | No lease, login, deadline or timeout changes the result when it runs out, in the application or in what it talks to, and nothing else depends on the time or the date. | The application never reads the clock, but a service that it uses ends a session. |
+//!
+//! What a statement rules out stays untested:
+//!
+//! | Statement | Not tested with it |
+//! | --- | --- |
+//! | `PowerStaysOn` | A power loss after any Command, and what a fresh instance makes of the world it finds after a power loss. Also a second instance that loses its power halfway. |
+//! | `PowerBackWithin` | Whatever runs out only during a longer outage. |
+//! | `ThawsWithin` | Whatever runs out only during a longer freeze. A freeze of that length is still tried, or one of ten years if that is shorter. With 0 none is. |
+//! | `OutcomesOnTime` | An Outcome that is late by itself, and so is overtaken by another one, comes after a timeout or a lease has run out, or never comes. That is also so for an application that uses the statement because it polls without virtual time passing. |
+//! | `NeverStopped` | A shutdown in the middle of the work, and the start after it. |
+//! | `OneInstance` | Two instances at work on one world, and one that stands still while another works. |
+//! | `TimeDoesNotMatter` | Every freeze, and the ten years of a power loss and of a late Outcome. Also a restart that differs from an earlier one only in its time. |
+//!
+//! `ThawsWithin` bounds only the freeze. The first instance can stand still for
+//! longer while a second one works, and only `OneInstance` rules that out.
 //!
 //! # Settings
 //!
@@ -139,7 +195,7 @@
 //! | `max_runs = 1_000_000` | 100,000 | The test fails rather than do more runs. It estimates them before it starts each number of faults. |
 //! | `over_limit = run_all` | | Does every run, whatever the limit. |
 //! | `over_limit = sample(1_000, seed = 1)` | | Draws so many runs from the first number of faults that goes over the limit. |
-//! | `assume(..)` | | Rules faults out, with the names in the table above. `TimeDoesNotMatter` also skips a restart that differs from an earlier one only in its time, and drops the ten years of a [late Outcome](Fault::LateOutcome). That hides bugs with leases and deadlines. |
+//! | `assume(..)` | | Rules faults out, with the names in the table above. `PowerBackWithin(longest)` and `ThawsWithin(longest)` bound one. `TimeDoesNotMatter` also skips a restart that differs from an earlier one only in its time, and drops the ten years of a [late Outcome](Fault::LateOutcome). That hides bugs with leases and deadlines, and with whatever else depends on the time or the date. See [when each holds](#when-each-assumption-holds). |
 //! | `thorough` | | Skips nothing. |
 //! | `start = VirtualTime(5)` | 0 ms | When the first instance starts. The test fails if the clock of a run [reaches the end of virtual time](Settings::start). |
 //! | `starting_deadline = ..`, `stopping_deadline = ..` | as in [`ganzir_sim`] | A `VirtualDuration`, or `None`. |

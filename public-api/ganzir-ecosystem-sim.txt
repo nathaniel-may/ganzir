@@ -28,6 +28,7 @@ impl<M> ganzir_ecosystem_sim::SimHub<M>
 pub fn ganzir_ecosystem_sim::SimHub<M>::advance_to(&mut self, ganzir_ecosystem_sim::VirtualTime)
 pub fn ganzir_ecosystem_sim::SimHub<M>::carried_out(&self) -> u64
 pub fn ganzir_ecosystem_sim::SimHub<M>::cut_power_after(&mut self, u64)
+pub fn ganzir_ecosystem_sim::SimHub<M>::freeze_after(&mut self, u64, ganzir_ecosystem_sim::VirtualDuration)
 pub fn ganzir_ecosystem_sim::SimHub<M>::new(ganzir_ecosystem_sim::VirtualTime) -> Self
 pub fn ganzir_ecosystem_sim::SimHub<M>::next_at(&self) -> core::option::Option<ganzir_ecosystem_sim::VirtualTime>
 pub fn ganzir_ecosystem_sim::SimHub<M>::now(&self) -> ganzir_ecosystem_sim::VirtualTime

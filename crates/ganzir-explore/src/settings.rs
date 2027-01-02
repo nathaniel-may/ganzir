@@ -19,11 +19,11 @@ use crate::fault::TEN_YEARS;
 /// use ganzir_ecosystem_sim::VirtualDuration;
 /// use ganzir_explore::Settings;
 ///
-/// // #[ganzir_explore::test(faults = 2, assume(OneInstance, BackWithin(VirtualDuration(1_000))))]
+/// // #[ganzir_explore::test(faults = 2, assume(OneInstance, PowerBackWithin(VirtualDuration(1_000))))]
 /// let settings = Settings::default()
 ///     .faults(2)
 ///     .one_instance()
-///     .back_within(VirtualDuration(1_000));
+///     .power_back_within(VirtualDuration(1_000));
 /// # let _ = settings;
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,6 +35,7 @@ pub struct Settings {
     pub(crate) thorough: bool,
     pub(crate) power_stays_on: bool,
     pub(crate) longest_off: VirtualDuration,
+    pub(crate) longest_freeze: VirtualDuration,
     pub(crate) outcomes_on_time: bool,
     pub(crate) never_stopped: bool,
     pub(crate) one_instance: bool,
@@ -75,6 +76,7 @@ impl Default for Settings {
             thorough: false,
             power_stays_on: false,
             longest_off: TEN_YEARS,
+            longest_freeze: TEN_YEARS,
             outcomes_on_time: false,
             never_stopped: false,
             one_instance: false,
@@ -141,46 +143,84 @@ impl Settings {
 
     /// Rules out every power loss (`assume(PowerStaysOn)`), also a second
     /// instance's.
+    ///
+    /// See [when that holds](crate#when-each-assumption-holds).
     #[must_use]
     pub fn power_stays_on(mut self) -> Self {
         self.power_stays_on = true;
         self
     }
     /// Says that the power is never off for longer than `longest`
-    /// (`assume(BackWithin(longest))`), instead of [`TEN_YEARS`].
+    /// (`assume(PowerBackWithin(longest))`), instead of [`TEN_YEARS`].
     ///
-    /// For a program that rightly gives up after a while. It is only about the
-    /// power. An Outcome can still be ten years late, unless
+    /// A `longest` above [`TEN_YEARS`] changes nothing.
+    ///
+    /// Use it only if something refuses to start the application after a longer
+    /// outage. It is only about the power. The application can still stand
+    /// still for ten years, unless [`thaws_within`](Self::thaws_within) says
+    /// otherwise, and an Outcome can still be ten years late, unless
     /// [`outcomes_on_time`](Self::outcomes_on_time) rules that out.
+    ///
+    /// See [when that holds](crate#when-each-assumption-holds).
     #[must_use]
-    pub fn back_within(mut self, longest: VirtualDuration) -> Self {
+    pub fn power_back_within(mut self, longest: VirtualDuration) -> Self {
         self.longest_off = longest.min(TEN_YEARS);
         self
     }
-    /// Rules out late Outcomes (`assume(OutcomesOnTime)`).
+    /// Says that the application never stands still for longer than `longest`
+    /// (`assume(ThawsWithin(longest))`), instead of [`TEN_YEARS`].
+    ///
+    /// A freeze then lasts exactly `longest`, or [`TEN_YEARS`] if that is
+    /// shorter. No other length is tried, and with 0 no freeze at all.
+    ///
+    /// It bounds [`Fault::Freeze`](crate::Fault::Freeze) alone. The first
+    /// instance can still stand still for longer while a second one works, and
+    /// only [`one_instance`](Self::one_instance) rules that out.
+    ///
+    /// See [when that holds](crate#when-each-assumption-holds).
+    #[must_use]
+    pub fn thaws_within(mut self, longest: VirtualDuration) -> Self {
+        self.longest_freeze = longest.min(TEN_YEARS);
+        self
+    }
+    /// Rules out late Outcomes of every adapter (`assume(OutcomesOnTime)`).
+    ///
+    /// Without it, an application that polls until the Outcome arrives, with no
+    /// virtual time passing, fails at the step limit, also if it is right. Use it
+    /// there only if no adapter's Outcome can be late. Otherwise let virtual time
+    /// pass between two polls.
+    ///
+    /// See [when that holds](crate#when-each-assumption-holds).
     #[must_use]
     pub fn outcomes_on_time(mut self) -> Self {
         self.outcomes_on_time = true;
         self
     }
     /// Rules out an operator who stops the instance (`assume(NeverStopped)`).
+    ///
+    /// See [when that holds](crate#when-each-assumption-holds).
     #[must_use]
     pub fn never_stopped(mut self) -> Self {
         self.never_stopped = true;
         self
     }
     /// Rules out a second instance (`assume(OneInstance)`).
+    ///
+    /// See [when that holds](crate#when-each-assumption-holds).
     #[must_use]
     pub fn one_instance(mut self) -> Self {
         self.one_instance = true;
         self
     }
     /// Skips a restart that differs from an earlier one only in its time
-    /// (`assume(TimeDoesNotMatter)`), and with it the long time off.
+    /// (`assume(TimeDoesNotMatter)`), and with it the long time off and every
+    /// freeze.
     ///
     /// The clock also stays where it is before a late Outcome that nothing else
     /// is left to wait for. Off by default, because it hides bugs with leases
-    /// and deadlines.
+    /// and deadlines, and with whatever else depends on the time or the date.
+    ///
+    /// See [when that holds](crate#when-each-assumption-holds).
     #[must_use]
     pub fn time_does_not_matter(mut self) -> Self {
         self.time_does_not_matter = true;
@@ -190,8 +230,10 @@ impl Settings {
     /// Starts the first instance at `start`.
     ///
     /// Leave time after it: the test fails if the clock of any run would reach
-    /// or pass the largest [`VirtualTime`]. Each long time off, and each late
-    /// Outcome that nothing else is left to wait for, takes [`TEN_YEARS`].
+    /// or pass the largest [`VirtualTime`]. Each long time off, each freeze, and
+    /// each late Outcome that nothing else is left to wait for, takes
+    /// [`TEN_YEARS`]. [`power_back_within`](Self::power_back_within) and
+    /// [`thaws_within`](Self::thaws_within) shorten the first two.
     #[must_use]
     pub fn start(mut self, start: VirtualTime) -> Self {
         self.start = start;
@@ -216,9 +258,10 @@ impl Settings {
     /// fault in it, has only the steps that are left, however it ends itself. So a
     /// world on which no instance can start ends the run.
     ///
-    /// An application that works on without any virtual time passing never gets
-    /// a late Outcome, and reaches this limit however high it is. Say
-    /// `assume(OutcomesOnTime)` then.
+    /// An application that polls until an Outcome arrives, without any virtual
+    /// time passing, never gets a late one, and reaches this limit however high
+    /// it is. Let virtual time pass between two polls then, or say
+    /// `assume(OutcomesOnTime)` if [that holds](crate#when-each-assumption-holds).
     #[must_use]
     pub fn max_steps(mut self, steps: u64) -> Self {
         self.max_steps = steps;
@@ -239,5 +282,11 @@ impl Settings {
         [Some(VirtualDuration(0)), longer.then_some(self.longest_off)]
             .into_iter()
             .flatten()
+    }
+
+    /// How long a freeze lasts, or `None` if none is tried.
+    pub(crate) fn freeze(&self) -> Option<VirtualDuration> {
+        let tried = !self.time_does_not_matter && self.longest_freeze > VirtualDuration(0);
+        tried.then_some(self.longest_freeze)
     }
 }
