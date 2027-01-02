@@ -170,52 +170,32 @@ impl<W> Debug for Shared<W> {
 
 struct Opened<W> {
     world: W,
-    /// Each world that a Command made, or the one that it left as it was.
-    left: Vec<Left>,
-    /// The number of the first Command that `left` may lack a world of,
+    /// Each new world that a Command made, after the Command's number.
+    changes: Vec<(u64, Snapshot)>,
+    /// The number of the first Command that `changes` may lack a world of,
     /// because the world's `Hash` or `Debug` panicked.
     missed: Option<u64>,
     /// What the world was when it was last looked at.
     last: Option<Snapshot>,
 }
 
-/// A world that a Command left.
-struct Left {
-    /// The Command's number.
-    command: u64,
-    world: Snapshot,
-    /// Whether the Command had changed it by then.
-    changed: bool,
-}
-
 impl<W: Debug + Hash> Opened<W> {
-    /// Keeps the world as `command` has just left it. While the command hasn't
-    /// changed it, only the newest text is kept.
+    /// Keeps the world as `command` has just left it, if it changed.
     fn record(&mut self, command: u64) {
         let before = self.last.clone();
         let world = self.snapshot();
-        let changed = before.as_ref() != Some(&world);
-        match self.left.last_mut().filter(|left| left.command == command) {
-            Some(left) if !(changed && left.changed) => {
-                left.world = world;
-                left.changed |= changed;
-            }
-            _ => self.left.push(Left {
-                command,
-                world,
-                changed,
-            }),
+        if before.as_ref() != Some(&world) {
+            self.changes.push((command, world));
         }
     }
-    /// The world as it is now.
+    /// The world as it is now. One that hasn't changed, by its digest, shares
+    /// the last snapshot.
     fn snapshot(&mut self) -> Snapshot {
-        let mut now = Snapshot::of(&self.world);
-        // This only saves memory. Whether the world has changed is for the
-        // digest to say.
-        if let Some(last) = self.last.as_ref().filter(|last| last.text == now.text) {
-            now.text = Rc::clone(&last.text);
+        let now = Snapshot::of(&self.world);
+        match &self.last {
+            Some(last) if *last == now => last.clone(),
+            _ => self.last.insert(now).clone(),
         }
-        self.last.insert(now).clone()
     }
 }
 
@@ -258,7 +238,7 @@ impl<W: Debug + Hash> Kept<W> {
     pub(crate) fn new(world: W) -> Self {
         Self(Rc::new(Cell::new(Opened {
             world,
-            left: Vec::new(),
+            changes: Vec::new(),
             missed: None,
             last: None,
         })))
@@ -280,54 +260,14 @@ impl<W: Debug + Hash> Kept<W> {
     pub(crate) fn missed(&self) -> Option<u64> {
         self.0.borrow().missed
     }
-    /// Each world that a Command made, or the one that it left as it was, after
-    /// the Command's number. A Command that never opened it has none.
-    pub(crate) fn take_left(&self) -> Vec<(u64, Snapshot)> {
-        let left = core::mem::take(&mut self.0.borrow_mut().left);
-        left.into_iter().map(|l| (l.command, l.world)).collect()
+    /// Each new world that a Command made, after the Command's number.
+    pub(crate) fn take_changes(&self) -> Vec<(u64, Snapshot)> {
+        core::mem::take(&mut self.0.borrow_mut().changes)
     }
     /// The world itself, or `None` while a handle to it is still alive.
     pub(crate) fn into_world(self) -> Option<W> {
         Rc::try_unwrap(self.0)
             .ok()
             .map(|cell| cell.into_inner().world)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Shows both numbers, and gives only the first to a [`Hasher`].
-    struct Partial(u8, u8);
-    impl Debug for Partial {
-        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-            write!(f, "{} {}", self.0, self.1)
-        }
-    }
-    impl Hash for Partial {
-        fn hash<H: Hasher>(&self, state: &mut H) {
-            self.0.hash(state);
-        }
-    }
-
-    #[test]
-    fn a_report_shows_the_world_that_each_command_left() {
-        let kept = Kept::new(Partial(0, 0));
-        kept.snapshot();
-        for (command, world) in [
-            (0, Partial(0, 7)),
-            (1, Partial(0, 8)),
-            (1, Partial(1, 8)),
-            (1, Partial(1, 9)),
-            (1, Partial(2, 9)),
-        ] {
-            let mut opened = kept.0.borrow_mut();
-            opened.world = world;
-            opened.record(command);
-        }
-        let left = kept.take_left();
-        let left: Vec<_> = left.iter().map(|(c, w)| (*c, &*w.text)).collect();
-        assert_eq!(left, [(0, "0 7"), (1, "1 9"), (1, "2 9")]);
     }
 }

@@ -122,7 +122,7 @@ Covers `ganzir-explore`, its attribute, and the [Faults](../glossary.md#testing)
 
 ## Decision
 
-An author writes one ordinary example test: a World to start from, the application, and asserts about the World at the end. The test runs once without a Fault, then again with every combination of up to a chosen number of Faults, each in every place where it can happen. The author lists no Fault. Each one that is on by default is tried, and asking for another adds it to them. They rule out one that can't happen with an assume statement, so a reader of the test can ask whether it is true. The coverage repeats it, and the report of a failure names the one to use. The report also tells in numbered lines how to reproduce the failure, and a reader can follow them without knowing this tool. Each line is true of the run and names one place in it.
+An author writes one ordinary example test: a World to start from, the application, and asserts about the World at the end. The test runs once without a Fault, then again with every combination of up to a chosen number of Faults, each in every place where it can happen. The author lists no Fault. Each one is tried. They rule out one that can't happen with an assume statement, so a reader of the test can ask whether it is true. The coverage repeats it, and the report of a failure names the one to use. The report also tells in numbered lines how to reproduce the failure, and a reader can follow them without knowing this tool. Each line is true of the run and names one place in it.
 
 The defaults try what a program will plausibly meet in production, because someone has to decide what to do about every failure. An extreme value is fine where it stands for ordinary ones: ten years without power find the same bug as an hour does when the lease lasts a minute.
 
@@ -153,7 +153,7 @@ A killed process is a failed test, so explore sets no limit on memory. A limit w
 
 A World must implement `Hash` and `Debug`. `Hash` tells two Worlds apart: explore compares a 64-bit digest of what each one gives to it, so it must include everything that `==` would compare, and whatever else the adapters or the test's asserts look at. A derived one does if the `Hash` of every type inside the World does. `Debug` shows a World in a report, and isn't compared.
 
-An [Exploration](../glossary.md#testing) always ends. It leaves out a restart only when a fresh instance would see the same World, virtual time and instance id as one already explored, with as many driver steps left. If the author says that time doesn't matter, the virtual time may differ. A test states its limit of runs, and fails before the bulk of them when an estimate goes over it. A passing test prints what it covered.
+An [Exploration](../glossary.md#testing) always ends. It leaves out a restart only when the World's digest, the virtual time and the instance id are the same as those of one already explored, with as many driver steps left. If the author says that time doesn't matter, the virtual time may differ. A test states its limit of runs, and fails before the bulk of them when an estimate goes over it. A passing test prints what it covered.
 
 A limit that explore reaches is never silent. The test fails and says what to do, or it passes and its coverage shows what was tried or what wasn't, also when it drew a sample. Somebody reads a failure, and hardly anybody reads a pass, so one that leaves something out without a word is believed. Under one release a repeatable test gives the same result and the same report on every machine.
 
@@ -171,7 +171,7 @@ Misuse surfaces as follows. A World that can't be compared, logic that opens the
 
 - That a passing test means the program is right. It says what was tried, and against which model of the outside world.
 - Work half done inside one Command. A simulated adapter carries out a Command whole.
-- That a difference between two Worlds is noticed if `Hash` leaves it out. Explore takes them for the same and may leave out a restart, and the test can pass. Two different Worlds can also share a digest. Among 100,000 restarts the chance of that is about 1 in 4 billion.
+- That a difference between two Worlds is noticed if `Hash` leaves it out. Explore takes them for the same. A report may not show the change, a restart may be left out, and the test can pass. Two different Worlds can also share a digest. Among 100,000 restarts the chance of that is about 1 in 4 billion.
 - That a difference between Messages or Commands is noticed if their `Debug` text doesn't show it.
 - That a difference inside the logic or an adapter is noticed before it shows in a Command, an Outcome, a delivery or the World. A Message that a handler sends shows when it is delivered. A Fault that happens before then can take the blame.
 - That another release explores in the same order or with the same number of runs.

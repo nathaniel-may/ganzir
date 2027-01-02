@@ -78,22 +78,19 @@ impl Trial<'_> {
     /// }
     /// ```
     ///
-    /// Two worlds are compared by a digest of what they give to [`Hash`]. Their
-    /// `Debug` text is only for reports. So the world's `Hash` must include
-    /// everything that its `==` would compare, and whatever else the adapters or
-    /// the test's asserts look at, also if `==` leaves it out. It must give the
-    /// same for the same world in every run.
+    /// Two worlds are compared by a digest of what they give to [`Hash`], and
+    /// their `Debug` text is only for reports. So `Hash` must include everything
+    /// that the world's `==` would compare, and whatever else the adapters or
+    /// the test's asserts look at. It must give the same for the same world in
+    /// every run.
     ///
-    /// A derived one gives every field to that field's own `Hash`. So look at
-    /// the handwritten ones among the types inside the world too. If one leaves
-    /// something out on purpose, wrap the value in a type for the test, whose
-    /// `==` and `Hash` both include it.
+    /// A derived one does if the `Hash` of every type inside the world does. A
+    /// handwritten one should give each field to that field's own `hash`, to keep
+    /// their boundaries. One that writes raw bytes can give `("a", "bc")` and
+    /// `("ab", "c")` the same digest.
     ///
-    /// The standard library only says that a `Hash` should include what `==`
-    /// compares, and the example in its own docs leaves a field out. So a
-    /// handwritten one can be lawful and still hide a change. Then two worlds
-    /// that differ are taken for the same, a restart may be left out, and the
-    /// test can pass.
+    /// If `Hash` leaves something out, a change of it goes unnoticed. The report
+    /// may not show it, a restart may be left out, and the test can pass.
     ///
     /// A `HashSet` and a `HashMap` have no [`Hash`]. Use a `BTreeSet` or a
     /// `BTreeMap`:
@@ -1085,7 +1082,7 @@ impl Session {
                         .map(ManuallyDrop::new);
                         let count = hub.carried_out().saturating_sub(before);
                         let mut reports = reports(&hub, before);
-                        let mut left = world.take_left().into_iter().peekable();
+                        let mut changes = world.take_changes().into_iter().peekable();
                         for (nth, (plugin, command)) in
                             (0..count).zip(in_order(given, &mut log.chosen))
                         {
@@ -1099,7 +1096,7 @@ impl Session {
                                 )));
                             }
                             let mut worlds = Vec::new();
-                            while let Some((_, world)) = left.next_if(|(c, _)| *c == number) {
+                            while let Some((_, world)) = changes.next_if(|(c, _)| *c == number) {
                                 worlds.push(world);
                             }
                             match worlds.last() {

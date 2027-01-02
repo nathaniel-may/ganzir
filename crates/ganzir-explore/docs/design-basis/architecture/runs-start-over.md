@@ -17,7 +17,7 @@ evidence:
 
 A run with one more Fault does everything again from a new World, and up to that Fault it must repeat what the earlier run did.
 
-That is the simple way, and it asks for nothing. To go on from a saved state, explore would need a copy of the logic, the adapters, the queued Messages and the World, so `Clone` in many places that need it for nothing else.
+That is the simple way, and it asks only that a run repeats, which the determinism check asks for too. To go on from a saved state, explore would need a copy of the logic, the adapters, the queued Messages and the World, so `Clone` in many places that need it for nothing else.
 
 It costs time: the repeated part of the runs grows with the number of Faults. So going on from a saved state is open, and worth doing if real tests turn out to be too slow.
 
@@ -35,7 +35,6 @@ If the proposal goes on from a saved state, does it name real tests that are too
 
 - Pass — Real tests are too slow, and a run goes on from a copy of the logic, the adapters, the queued Messages and the World.
 - Fail — Every plugin has to be `Clone` so that runs get faster, and no real test was too slow.
-- Fail — A run goes on from a copy of the World and a new application.
 
 ## Rejected
 
