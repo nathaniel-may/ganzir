@@ -5,11 +5,13 @@ related: []
 evidence: []
 ---
 
-# Find a timing bug without a harness
+# Find a timing bug with an ordinary test
 
-An application author builds a deploy tool that two machines may run at once. It takes a lease, builds for a while, and then publishes. Its tests pass, and yet they worry: “What if the build takes longer than the lease, and the other machine publishes too? What if the power goes after the upload, and before we've written down that it's done? What if the answer to my first try comes in after I've sent the second?” They have read about bugs like these, or been woken by one, and they can't say which of them their own code has.
+An application author writes a small deploy tool in an afternoon, with a few ordinary unit tests. They run `cargo test`, and one fails: the release was published twice. The report walks them through it. The tool publishes the release, and the machine goes down before the tool has noted that it did. When the machine is back, the tool publishes again. They hadn't thought of that, and decide to fix it before they use the tool.
 
-They know how to write a test that says what should be true at the end: the release is published once. They don't know how to build a machine that makes every one of these things happen at every bad moment, and they shouldn't have to learn. “I want to write the test I'd have written anyway, and be told when bad timing breaks it. Show me what happened, step by step, so that I can follow it and fix it. And when it passes, tell me what you didn't try.”
+“I write unit tests like I always do, and because the app is written in Ganzir, `cargo test` finds subtle timing bugs that I wouldn't know how to look for. When one fails, it's something that could really happen to me, and I can follow the report and fix it. When they pass, I can see what wasn't tried.”
+
+Each failure has to be worth their time. If most of them were far-fetched, they would stop reading them, and miss the one that matters.
 
 ## Scope
 

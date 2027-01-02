@@ -69,7 +69,7 @@ Keep policy, convenience and defaults downstream. Evaluate a primitive, its impl
 **Plugin order never decides correctness**
 
 - parents — [actionable-failures](goals.md#actionable-failures), [expressible-and-replayable](goals.md#expressible-and-replayable)
-- related — [order-independent-results](product/order-independent-results.md), [plugin-preflight](product/plugin-preflight.md)
+- related — [order-independent-results](product/order-independent-results.md), [plugin-preflight](product/plugin-preflight.md), [cases-that-change-the-result](#cases-that-change-the-result)
 
 Any ordering allowed by the driver must preserve the protocol's invariants. Sim tests cover several seeds and assert what all allowed choices preserve.
 
@@ -98,6 +98,62 @@ Validate a stage's inputs once and carry forward a type whose values satisfy the
 
 - Pass — `AppBuilder::build` runs Preflight once and gives an `App` that carries the routes it checked, so a runtime takes only a checked application and builds the `Driver` without checking again. Each mistake found by Preflight is a typed `PreflightError` that names plugins by `PluginLabel`.
 - Fail — A stage that passes an adapter's raw error text to a Witness leaves the Witness to guess which part of the text is a value before redacting it.
+
+### patterns-pay-for-themselves
+
+**A pattern pays for itself**
+
+- parents — [downstream-control](goals.md#downstream-control), [actionable-failures](goals.md#actionable-failures)
+- related — [fault-exploration](product/fault-exploration.md)
+
+Ask authors only for patterns that they would want without the tool. Code that only a tool needs makes an application harder to read, and everyone who reads it pays for that, also those who never use the tool. A pattern that is convenient by itself costs them nothing, and it may help the tool as well.
+
+**Scope** covers what a library or a test tool asks for in its users' own code, and in how they model the outside world. The names and types through which they reach the tool are the tool's interface.
+
+**Test** — Would the author keep the pattern if they stopped using the tool? If not, the change fails.
+
+**Cases**
+
+- Pass — `ganzir-explore` asks for one value that holds everything outside the application. A test wants to look at that value in the end anyway.
+- Fail — A type for deadlines in that value. It would tell explore when a lease ends, and tell the reader nothing that a plain time doesn't.
+- Fail — Marks in application code that tell a test tool where to look. The application would carry its test's notes.
+
+### cases-that-change-the-result
+
+**Choose test cases by what can change the result**
+
+- parents — [actionable-failures](goals.md#actionable-failures), [expressible-and-replayable](goals.md#expressible-and-replayable)
+- related — [order-independence](#order-independence), [fault-exploration](product/fault-exploration.md)
+
+Choose test cases by what can change the result, not by chance and not by what is typical. Ask where the result can turn, and try a case on each side. A typical value is a guess about somebody else's system, and a random one finds a bug only when it happens to hit it. Either way a miss looks like a pass.
+
+**Scope** covers the cases that a test or a test tool chooses. Where there are too many cases to try, or nothing to choose between them by, a draw with a fixed seed is fine, and the result says that it was a draw.
+
+**Test** — Can the proposal say what can change the result between the cases that it tries, or why it has to draw? If it only says that a value is usual, or that chance may hit the bug, the change fails.
+
+**Cases**
+
+- Pass — `ganzir-explore` holds an answer back until nothing else is left to do and ten years have passed. That outlasts every lease that ends within those years, so no list of lengths is needed.
+- Pass — A program has more schedules than a test can try. The test draws some with fixed seeds, and its report names the seed.
+- Fail — A late answer is tried after 100 ms, one second and 30 seconds, because networks are like that. A lease of a minute outlasts them all, and the test passes.
+
+### simplicity-until-required
+
+**Build for simplicity until additional complexity is required**
+
+- parents — [actionable-failures](goals.md#actionable-failures)
+
+Build the simplest thing that keeps the promises, and add complexity once something requires it. A mechanism that isn't there can't break, and nobody has to understand it to follow a failure. Slowness that was measured can require more, and so can a promise that the simple way doesn't keep.
+
+**Scope** covers how something is built. Simple means fewer mechanisms and fewer demands on other code, not fewer lines.
+
+**Test** — What requires the additional complexity today? If the answer is only that it may be needed or would be faster, the change fails.
+
+**Cases**
+
+- Pass — `ganzir-explore` does each run from the beginning. Going on from a saved state would ask every plugin for a copy of itself, and no real test has been too slow without it.
+- Pass — A queue serves its senders in turn instead of in order of arrival, because one sender that floods it would otherwise hold up the rest.
+- Fail — A cache is added because a lookup might be slow. Nobody has measured it.
 
 ## Non-principles
 

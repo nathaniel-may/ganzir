@@ -1,6 +1,6 @@
 ---
 kind: architecture
-parents: [find-a-timing-bug, actionable-failures]
+parents: [cases-that-change-the-result]
 related: [fault-exploration]
 evidence:
   - claim: outlasts-a-lease
@@ -20,7 +20,7 @@ evidence:
 
 Explore picks how long something waits by what comes before the wait is over. It has no idea of a typical wait, and uses a real length of time only where the author states one.
 
-Often all that matters about a wait is which ends have passed meanwhile, such as the end of a lease or of a login. Nothing changes between two of those ends. So one wait that is longer than all of them stands for every longer one, and explore takes ten years unless the author states a shorter time, or says that time doesn't matter. Its shorter waits have no length of their own either: something happens at once, or after the next thing that the application has scheduled. Beside work that never ends, explore can't wait for the end of the work, and [a false failure before a false pass](false-failure-first.md) says what happens then. What lets a long time pass there is [the freeze](freeze.md), which moves the clock in the middle of the work.
+Often all that matters about a wait is which ends have passed meanwhile, such as the end of a lease or of a login. Nothing changes between two of those ends. So one wait that is longer than all of them stands for every longer one, and explore takes ten years unless the author states a shorter time, or says that time doesn't matter. Its shorter waits have no length of their own either: something happens at once, or after a count of clock moves. Beside work that never ends, explore can't wait for the end of the work, and [fault exploration](../../../../../docs/design-basis/product/fault-exploration.md#decision) says what happens then. What lets a long time pass there is [the freeze](freeze.md), which moves the clock in the middle of the work.
 
 Ten years stands for less than every wait.
 

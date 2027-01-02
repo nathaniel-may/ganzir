@@ -1,7 +1,7 @@
 ---
 kind: architecture
-parents: [fault-exploration]
-related: []
+parents: [cases-that-change-the-result]
+related: [fault-exploration]
 evidence:
   - claim: beside-a-heartbeat
     tier: test
@@ -43,7 +43,7 @@ Can a lease run out in an instance without a test trying it, although the covera
 
 ## Rejected
 
-- A statement that says "never frozen". Nearly no machine can promise that, so the statement would be false wherever it is used. `ThawsWithin` asks for the longest time instead, which a watchdog can enforce.
+- An assume statement that says "never frozen". Nearly no machine can promise that, so it would be false wherever it is used. `ThawsWithin` asks for the longest time instead, which a watchdog can enforce.
 - A wait as long as the longest lease for a late Outcome beside a heartbeat. The exploration doesn't know how long a lease lasts, because a program can work it out while it runs. Reaching the end of one beat by beat also takes as many steps as there are beats.
 - Several lengths for each freeze. Each one costs a run for every Command, and with two Faults one for every pair.
 

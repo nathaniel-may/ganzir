@@ -219,33 +219,13 @@ All the runs of one example test: one without a Fault, then one for each combina
 _Avoid_: fuzzing, model checking, replay
 
 **Moment**:
-The work that an instance does at one reading of the virtual clock, until it is idle. It has no length. A Fault can cut it short, and a late Outcome comes in after it.
+The work that an instance does at one reading of the clock, until it is idle. It has no length.
 _Avoid_: instant, tick, step
 
 **Late Outcome**:
-An Outcome that a Fault holds back once it is due, so that it arrives later, or never if its instance ends first. Reports call an Outcome an answer, and a second instance a second copy, for readers who don't know Ganzir.
+An Outcome that explore holds back on purpose in a test, or never delivers. It is an injected Fault, not a feature of production code. Reports call an Outcome an answer, for readers who don't know Ganzir.
 _Avoid_: late answer (a provider's answer to a Request that was already settled), delayed Message, timeout
 
-**Place**:
-Where in a run a Fault can happen, such as right after a Command was carried out.
-_Avoid_: point (which is a choice point), position, moment
-
-**Plan**:
-What tells one run from the test's others: the order of Ganzir's own choices, and its Faults, each with its Place.
-_Avoid_: scenario, schedule, seed (when meaning the whole Plan)
-
-**Statement**:
-What an author says with `assume(..)` about the outside world, or about what matters to the test: that something can't happen, is bounded, or makes no difference. It isn't the statement that opens a goal or a principle.
-_Avoid_: assumption (which the risk budget has), filter, setting (when meaning a Statement)
-
-**Coverage**:
-What a passing test says that it tried, and what it left out. It isn't the Coverage of a mitigation, and doesn't count lines of code.
-_Avoid_: code coverage, result, proof
-
-**Driver step**:
-One pass of the driver, in which it delivers at most one Message. `max_steps` limits these, and that is the step limit.
-_Avoid_: step (in a report, or where a reader could take it for one), tick, iteration
-
 **Step**:
-One numbered line of a report, which tells one thing that happened in the run, so that a reader can follow and reproduce it. Many driver steps can go by between two Steps.
-_Avoid_: driver step, event, action
+One pass of the driver, which delivers at most one Message. `max_steps` limits how many an instance may take.
+_Avoid_: step (when meaning a numbered line of a report), tick, iteration

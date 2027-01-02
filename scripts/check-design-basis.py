@@ -2,7 +2,6 @@
 """Check links, rules and evidence in the repository's design basis."""
 
 from collections import Counter, defaultdict
-from graphlib import CycleError, TopologicalSorter
 from html.parser import HTMLParser
 import json
 from pathlib import Path
@@ -42,7 +41,16 @@ CHILDREN = {
     "mitigations": ("mitigation", {"Scope", "Coverage", "Evidence"}),
 }
 CRATE_CHILDREN = {"architecture", "product", "stories"}
-CRATE_PARENT_KINDS = {"story", "product", "principle"}
+# The kinds of parent that a node may have, at the top level and in a crate.
+# Each stands above the node in its own arm, so parents can't form a cycle.
+PARENT_KINDS = {
+    "goal": set(), "assumption": set(),
+    "principle": {"goal"}, "architecture": {"principle", "goal"},
+    "story": {"goal"}, "product": {"story", "goal"},
+    "risk": {"goal"}, "mitigation": {"risk", "goal"},
+}
+# The kind that at least one parent must have. For the others any parent will do.
+REQUIRED_PARENT = {"product": "story", "mitigation": "risk"}
 GROUPS = {
     "goals.md": {"Scope", "Test", "Cases"},
     "principles.md": {"Scope", "Test", "Cases"},
@@ -486,38 +494,18 @@ def main():
                 resolve_node_links(path, slug, "related", related),
             )
 
-    parent_kinds = {
-        "goal": set(), "principle": {"goal"}, "architecture": {"goal", "principle"},
-        "story": {"goal", "principle"}, "product": {"story"}, "risk": {"goal"},
-        "mitigation": {"risk"}, "assumption": set(),
-    }
-    crate_parents = TopologicalSorter()
     for slug, (path, parents, related) in nodes.items():
         kind = kinds[slug]
-        allowed = parent_kinds[kind]
+        allowed = PARENT_KINDS[kind]
         crate, separator, _ = slug.partition("/")
-        if separator and kind != "story":
-            allowed = allowed | CRATE_PARENT_KINDS
-            if not any(
-                kinds.get(dest) == "story"
-                or ("/" not in dest and kinds.get(dest) in CRATE_PARENT_KINDS)
-                for dest in parents
-            ):
-                report(path, f"{slug} requires a story or a top-level product or principle parent")
+        needed = REQUIRED_PARENT.get(kind)
+        if needed and not any(kinds.get(dest) == needed for dest in parents):
+            report(path, f"{slug} requires a {needed} parent")
         elif allowed and not parents:
             report(path, f"{slug} requires a parent")
         for dest in parents:
-            if not can_reference(path, dest):
-                continue
-            crate_parent = "/" in dest
-            if (
-                dest == slug or dest not in nodes
-                or (crate_parent and kind == "story")
-                or (not crate_parent and kinds[dest] not in allowed)
-            ):
+            if can_reference(path, dest) and kinds.get(dest) not in allowed:
                 report(path, f"invalid parent {slug} -> {dest}")
-            elif crate_parent:
-                crate_parents.add(slug, dest)
         for dest in related:
             if not can_reference(path, dest):
                 continue
@@ -525,12 +513,6 @@ def main():
                 report(path, f"invalid related link {slug} -> {dest}")
             elif (not separator or dest.startswith(f"{crate}/")) and slug not in nodes[dest][2]:
                 report(path, f"related link {slug} -> {dest} has no reverse")
-
-    try:
-        crate_parents.prepare()
-    except CycleError as error:
-        cycle = error.args[1]
-        report(nodes[cycle[0]][0], "cycle in crate parents: " + ", ".join(cycle))
 
     def check_crate_links(path, source, *, include_markdown):
         html = HtmlLinks()

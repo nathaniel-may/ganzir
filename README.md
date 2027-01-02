@@ -217,7 +217,7 @@ A simulated Adapter must be repeatable: it takes the time from `cx.now()` and ra
 An Adapter around something real, such as a database server or a subprocess, isn't a simulated Adapter. Test it on the Tokio runtime.
 
 **Faults.** A test under `#[ganzir_explore::test]` is an ordinary example test that runs again under every fault: the power goes, the application freezes while time passes, an Outcome arrives late, an operator stops the instance, or a second instance is at work.
-A failure gives the steps to reproduce it and how to rule each fault out, as in [the release-check example's reports](examples/release-check/tests/reports/power_loss.txt).
+The report of a failure tells in numbered lines how to reproduce it, and how to rule each fault out, as in [the release-check example's reports](examples/release-check/tests/reports/power_loss.txt).
 A passing test shows what was tried against your model of the outside world, not that the program is right.
 
 **Proof.** Verus checks some properties of the key kernel functions. However, formal verification is extremely easy to accidentally weaken, and should be considered bonus coverage beyond the existing correctness measures.

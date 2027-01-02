@@ -1,6 +1,6 @@
 ---
 kind: architecture
-parents: [find-a-timing-bug, actionable-failures, expressible-and-replayable]
+parents: [simplicity-until-required]
 related: [fault-exploration]
 evidence:
   - claim: differences-fail
@@ -17,26 +17,29 @@ evidence:
 
 A run with one more Fault does everything again from a new World, and up to that Fault it must repeat what the earlier run did.
 
-The state of an application is opaque: logic and adapters hold what they like, and nothing says how to copy it. To go on from a saved state, explore would have to ask every plugin for a copy, and a plugin that forgot a part of it would give a wrong result. Doing it again asks for nothing.
+That is the simple way, and it asks for nothing. To go on from a saved state, explore would need a copy of the logic, the adapters, the queued Messages and the World, so `Clone` in many places that need it for nothing else.
+
+It costs time: the repeated part of the runs grows with the number of Faults. So going on from a saved state is open, and worth doing if real tests turn out to be too slow.
 
 The repetition is also a check. A test that reads a real clock, or the order of a `HashMap`, shows that it isn't repeatable when a run differs from the one it repeats. Without that, its failures would come and go.
 
 ## Scope
 
-How a run gets to the place of its new Fault. Which runs are left out because nothing new can follow is under [Worlds are compared in full](worlds-compared-in-full.md).
+How a run gets to the place of its new Fault. Which restarts are left out is under [fault exploration](../../../../../docs/design-basis/product/fault-exploration.md#decision).
 
 ## Test
 
-Does every run build its World and its instances anew, and is it compared with the run that it repeats? The change fails if either stops.
+If the proposal goes on from a saved state, does it name real tests that are too slow without that, and copy everything that the rest of the run depends on? If either is missing, the change fails.
 
 ## Cases
 
-- Pass — A test reads a real clock into its World, and fails as not repeatable.
-- Fail — A run goes on from a copy of the World and a new application. What the first instance remembered is gone, so the run is one that can't happen.
+- Pass — Real tests are too slow, and a run goes on from a copy of the logic, the adapters, the queued Messages and the World.
+- Fail — Every plugin has to be `Clone` so that runs get faster, and no real test was too slow.
+- Fail — A run goes on from a copy of the World and a new application.
 
 ## Rejected
 
-Going on from a saved state. It would be faster, and only right for plugins that can be copied completely.
+Going on from a copy of the World with a new application. What the first instance remembered is gone, so the run is one that can't happen.
 
 ## Evidence
 
