@@ -321,15 +321,24 @@ fn plainly<B: Fn(Trial<'_>)>(naive: &mut Exploration<'_, B>, plan: &Plan, most: 
         .unwrap_or_else(|failure| panic!("{failure}"));
     let after = plan.faults.last().map(|f| f.place);
     let settings = naive.settings.clone();
+    // An instance stands still once after a Command, and not again before the
+    // next one.
+    let freeze = |thawed: bool| {
+        let lasts = settings.freeze().filter(|_| !thawed);
+        lasts.map(|lasts| Fault::Freeze { lasts })
+    };
     for point in &run.points {
         if after.is_some_and(|after| point.place <= after) {
             continue;
         }
         let faults: Vec<Fault> = match &point.what {
-            What::Carried { .. } if !settings.power_stays_on => settings
+            What::Carried { thawed, .. } => settings
                 .times_off()
+                .filter(|_| !settings.power_stays_on)
                 .map(|off| Fault::PowerLoss { off })
+                .chain(freeze(*thawed))
                 .collect(),
+            What::SecondCarried { thawed, .. } => freeze(*thawed).into_iter().collect(),
             What::Due if !settings.outcomes_on_time => (1..=most)
                 .chain([FAR_END])
                 .map(|clock_moves| Fault::LateOutcome { clock_moves })
@@ -388,7 +397,8 @@ fn no_run_is_missed_with_second_instances() {
     let settings = Settings::default()
         .faults(3)
         .never_stopped()
-        .outcomes_on_time();
+        .outcomes_on_time()
+        .thaws_within(VirtualDuration(0));
     assert_nothing_is_missed(&settings, |trial| {
         trial.run(0, one_worker);
     });
@@ -400,7 +410,8 @@ fn no_run_is_missed_with_late_outcomes() {
         .faults(3)
         .never_stopped()
         .power_stays_on()
-        .one_instance();
+        .one_instance()
+        .thaws_within(VirtualDuration(0));
     for adds in [0, 1] {
         for takes in [[0, 0], [1, 2], [2, 2], [3, 1], [3, 2]] {
             assert_nothing_is_missed(&settings, |trial| {
@@ -421,7 +432,8 @@ fn no_run_is_missed_with_several_outcomes_on_the_way_in_one_adapter() {
     let settings = Settings::default()
         .never_stopped()
         .power_stays_on()
-        .one_instance();
+        .one_instance()
+        .thaws_within(VirtualDuration(0));
     let burst = |commands, more, stops_after| Burst {
         commands,
         more,
@@ -510,7 +522,8 @@ fn no_run_is_missed_when_work_goes_on_only_while_an_outcome_waits() {
         .faults(3)
         .never_stopped()
         .power_stays_on()
-        .one_instance();
+        .one_instance()
+        .thaws_within(VirtualDuration(0));
     // The clock never moves without a fault.
     assert_nothing_is_missed(&settings, |trial| {
         trial.run(0, |ticks| stops_ticking(&ticks, 6));
@@ -550,7 +563,8 @@ fn no_run_is_missed_when_a_second_instance_moves_the_clock() {
     let settings = Settings::default()
         .faults(3)
         .never_stopped()
-        .power_stays_on();
+        .power_stays_on()
+        .thaws_within(VirtualDuration(0));
     for takes in [[3, 2], [1, 1]] {
         assert_nothing_is_missed(&settings, |trial| {
             trial.run(0, |jobs| two_workers(&jobs, 1, takes));
@@ -562,10 +576,71 @@ fn no_run_is_missed_when_a_second_instance_moves_the_clock() {
 fn no_run_is_missed_with_every_fault() {
     let settings = Settings::default()
         .faults(2)
-        .back_within(VirtualDuration(4));
+        .power_back_within(VirtualDuration(4))
+        .thaws_within(VirtualDuration(2));
     for takes in [[3, 2], [1, 1], [0, 2]] {
         assert_nothing_is_missed(&settings, |trial| {
             trial.run(0, |jobs| two_workers(&jobs, 1, takes));
+        });
+    }
+}
+
+#[test]
+fn no_run_is_missed_with_freezes_and_second_instances() {
+    // The time off is shorter than a freeze, so a power loss right after one
+    // leaves a World and a time that no single fault does.
+    let settings = Settings::default()
+        .faults(3)
+        .never_stopped()
+        .outcomes_on_time()
+        .power_back_within(VirtualDuration(1))
+        .thaws_within(VirtualDuration(5));
+    assert_nothing_is_missed(&settings, |trial| {
+        trial.run(0, one_worker);
+    });
+}
+
+#[test]
+fn no_run_is_missed_with_freezes_in_a_batch() {
+    let settings = Settings::default()
+        .faults(3)
+        .one_instance()
+        .outcomes_on_time()
+        .power_back_within(VirtualDuration(1))
+        .thaws_within(VirtualDuration(5));
+    let burst = Burst {
+        commands: 3,
+        more: 1,
+        stops_after: Some(4),
+    };
+    assert_nothing_is_missed(&settings, |trial| {
+        trial.run(0, |jobs| {
+            App::builder().add_plugin((burst, queue(&jobs, 1, 2)))
+        });
+    });
+}
+
+#[test]
+fn no_run_is_missed_with_freezes_and_late_outcomes() {
+    for lasts in [1, 2, 7] {
+        let settings = Settings::default()
+            .faults(3)
+            .never_stopped()
+            .power_stays_on()
+            .one_instance()
+            .thaws_within(VirtualDuration(lasts));
+        for takes in [[3, 2], [1, 1], [0, 2]] {
+            assert_nothing_is_missed(&settings, |trial| {
+                trial.run(0, |jobs| two_workers(&jobs, 1, takes));
+            });
+        }
+        // Work goes on by itself up to the largest count, and past it.
+        let largest = Settings {
+            clock_moves: Some(3),
+            ..settings
+        };
+        assert_nothing_is_missed(&largest, |trial| {
+            trial.run(0, |ticks| stops_ticking(&ticks, 5));
         });
     }
 }
@@ -575,7 +650,8 @@ fn a_later_stop_can_let_an_outcome_be_overtaken() {
     let settings = Settings::default()
         .faults(3)
         .power_stays_on()
-        .one_instance();
+        .one_instance()
+        .thaws_within(VirtualDuration(0));
     assert_nothing_is_missed(&settings, |trial| {
         trial.run(0, |jobs| closing(&jobs));
     });

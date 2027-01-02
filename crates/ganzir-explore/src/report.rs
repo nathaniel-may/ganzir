@@ -237,6 +237,11 @@ impl fmt::Display for Coverage {
             let how = format!(", and is back {}", back.join(" or "));
             line(f, POWER, Kind::Power, how)?;
         }
+        match s.freeze() {
+            Some(lasts) => line(f, FROZEN, Kind::Freeze, format!(", for {}", length(lasts)))?,
+            None if s.time_does_not_matter => ruled_out(f, FROZEN, "TimeDoesNotMatter")?,
+            None => ruled_out(f, FROZEN, "ThawsWithin(VirtualDuration(0))")?,
+        }
         if s.outcomes_on_time {
             ruled_out(f, LATE, "OutcomesOnTime")?;
         } else {
@@ -283,6 +288,14 @@ impl fmt::Display for Coverage {
             line(f, SECOND, Kind::Second, how)?;
         }
 
+        if let Some(lasts) = s.freeze().filter(|_| tried(Kind::Freeze) > 0) {
+            writeln!(
+                f,
+                "  not tried: a freeze shorter than {}. `assume(ThawsWithin(..))` tries a length \
+                 that you name",
+                length(lasts)
+            )?;
+        }
         if self.longer {
             writeln!(
                 f,
@@ -431,6 +444,7 @@ impl Failure {
 }
 
 const POWER: &str = "the power goes out";
+const FROZEN: &str = "the application freezes";
 const LATE: &str = "an answer arrives late";
 const STOPPED: &str = "the application is stopped";
 const SECOND: &str = "a second copy of the application is at work";
@@ -440,6 +454,10 @@ fn condition(hit: &Hit) -> String {
     match hit.fault {
         Fault::PowerLoss { .. } if hit.answered => format!("{POWER} before an answer arrives"),
         Fault::PowerLoss { .. } => POWER.to_owned(),
+        Fault::Freeze { .. } if hit.copy > 1 => {
+            format!("a {} copy of the application freezes", ordinal(hit.copy))
+        }
+        Fault::Freeze { .. } => FROZEN.to_owned(),
         Fault::LateOutcome { .. } if hit.arrival == Arrival::NotYet => {
             "an answer never arrives".to_owned()
         }

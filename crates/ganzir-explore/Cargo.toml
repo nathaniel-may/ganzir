@@ -1,6 +1,6 @@
 [package]
 name = "ganzir-explore"
-description = "Runs an ordinary Ganzir example test again under every fault: a power loss, a late Outcome, an operator's stop, a second instance."
+description = "Runs an ordinary Ganzir example test again under every fault: a power loss, a freeze, a late Outcome, an operator's stop, a second instance."
 edition.workspace = true
 version.workspace = true
 rust-version.workspace = true

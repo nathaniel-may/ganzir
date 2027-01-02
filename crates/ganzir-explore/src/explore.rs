@@ -249,7 +249,8 @@ impl<B: Fn(Trial<'_>)> Exploration<'_, B> {
              - more runs: `max_runs = ..`\n  \
              - fewer faults: `faults = ..`\n  \
              - a statement that rules a fault out: `assume(OneInstance)`, `assume(NeverStopped)`, \
-             `assume(OutcomesOnTime)`, `assume(PowerStaysOn)`\n  \
+             `assume(OutcomesOnTime)`, `assume(PowerStaysOn)`, \
+             `assume(ThawsWithin(VirtualDuration(0)))`\n  \
              - every run, however many: `over_limit = run_all`\n  \
              - a sample: `over_limit = sample(1_000, seed = 1)`",
         );
@@ -306,8 +307,9 @@ impl<B: Fn(Trial<'_>)> Exploration<'_, B> {
                 plan
             };
             match &point.what {
-                What::Carried { restart } if !settings.power_stays_on => {
-                    for off in settings.times_off() {
+                What::Carried { restart, thawed } => {
+                    let times_off = (!settings.power_stays_on).then(|| settings.times_off());
+                    for off in times_off.into_iter().flatten() {
                         // Without one the run goes past the last virtual time,
                         // and fails there.
                         let at = restart.at.0.checked_add(off.0).map(VirtualTime);
@@ -317,15 +319,27 @@ impl<B: Fn(Trial<'_>)> Exploration<'_, B> {
                         });
                         push(new(Fault::PowerLoss { off }), Last::New, restart, 1);
                     }
+                    if let Some(lasts) = settings.freeze().filter(|_| !thawed) {
+                        push(new(Fault::Freeze { lasts }), Last::New, None, 1);
+                    }
                 }
-                What::SecondCarried { fault, commands } if !settings.power_stays_on => {
-                    let raised = raised(
-                        *fault,
-                        Fault::SecondInstance {
-                            commands: Some(*commands),
-                        },
-                    );
-                    push(raised, Last::Cut { fault: *fault }, None, 1);
+                What::SecondCarried {
+                    fault,
+                    commands,
+                    thawed,
+                } => {
+                    if !settings.power_stays_on {
+                        let raised = raised(
+                            *fault,
+                            Fault::SecondInstance {
+                                commands: Some(*commands),
+                            },
+                        );
+                        push(raised, Last::Cut { fault: *fault }, None, 1);
+                    }
+                    if let Some(lasts) = settings.freeze().filter(|_| !thawed) {
+                        push(new(Fault::Freeze { lasts }), Last::New, None, 1);
+                    }
                 }
                 // Whether another Outcome overtakes it shows only in the run
                 // itself: the application may do more while it waits.

@@ -147,6 +147,7 @@ impl<M: 'static> Executes<M> for Sim {
         tracing::trace_span!(target: "ganzir::ecosystem", "adapter", plugin = owner.index() as u64)
             .in_scope(|| adapter.execute(cmd, &mut cx));
         hub.carried_out = command.saturating_add(1);
+        hub.thaw();
         for (at, o) in cx.scheduled {
             let due = DueOutcome {
                 owner,
@@ -251,11 +252,12 @@ pub struct DueOutcome<M> {
 /// # Simulating a fault
 ///
 /// A runtime that tests what happens when an instance is cut short uses
-/// [`cut_power_after`](Self::cut_power_after), and one that delays an Outcome
+/// [`cut_power_after`](Self::cut_power_after), one that lets it stand still
+/// uses [`freeze_after`](Self::freeze_after), and one that delays an Outcome
 /// takes them with [`take_due_outcomes`](Self::take_due_outcomes). Only the
-/// holder of the Hub can do either, so no fault reaches a run whose runtime
-/// didn't ask for one: an adapter never sees the Hub, and `ganzir-sim` calls
-/// neither.
+/// holder of the Hub can do any of these, so no fault reaches a run whose
+/// runtime didn't ask for one: an adapter never sees the Hub, and `ganzir-sim`
+/// calls none of them.
 ///
 /// ```
 /// use ganzir_ecosystem_sim::{SimHub, VirtualTime};
@@ -273,6 +275,8 @@ pub struct SimHub<M> {
     carried_out: u64,
     /// The value of `carried_out` at which the power goes, if it does.
     power_until: Option<u64>,
+    /// How far the clock moves on at each value of `carried_out`.
+    freezes: BTreeMap<u64, VirtualDuration>,
 }
 impl<M> SimHub<M> {
     /// An empty timeline with the clock at `start`.
@@ -284,6 +288,7 @@ impl<M> SimHub<M> {
             next: 0,
             carried_out: 0,
             power_until: None,
+            freezes: BTreeMap::new(),
         }
     }
     /// How many Commands the adapters have carried out.
@@ -308,6 +313,43 @@ impl<M> SimHub<M> {
     pub fn power_is_cut(&self) -> bool {
         self.power_until
             .is_some_and(|until| self.carried_out >= until)
+    }
+    /// Lets the instance stand still for `lasts` once the adapters have carried
+    /// out `commands` more Commands: the clock moves on by that much.
+    ///
+    /// It moves even in the middle of a batch, so
+    /// [`Driver::execute`](ganzir::Driver::execute) carries out the rest of the
+    /// batch at the later time. Outcomes that are due meanwhile wait on the
+    /// timeline. With 0 the clock moves at once. Each call adds a freeze, and two
+    /// after the same Command last as long as both together. The clock stops at
+    /// the largest [`VirtualTime`].
+    ///
+    /// It doesn't depend on [`cut_power_after`](Self::cut_power_after). If the
+    /// power goes after the same Command, the clock moves as well.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use ganzir_ecosystem_sim::{SimHub, VirtualDuration, VirtualTime};
+    ///
+    /// let mut hub = SimHub::<()>::new(VirtualTime(5));
+    /// hub.freeze_after(1, VirtualDuration(60_000));
+    /// // No Command was carried out yet.
+    /// assert_eq!(hub.now(), VirtualTime(5));
+    /// hub.freeze_after(0, VirtualDuration(10));
+    /// assert_eq!(hub.now(), VirtualTime(15));
+    /// ```
+    pub fn freeze_after(&mut self, commands: u64, lasts: VirtualDuration) {
+        let at = self.carried_out.saturating_add(commands);
+        let freeze = self.freezes.entry(at).or_default();
+        freeze.0 = freeze.0.saturating_add(lasts.0);
+        self.thaw();
+    }
+    /// Moves the clock on by the freeze that is planned for now, if one is.
+    fn thaw(&mut self) {
+        if let Some(lasts) = self.freezes.remove(&self.carried_out) {
+            self.now = Sim::after(self.now, lasts);
+        }
     }
     /// The current virtual time.
     #[must_use]
@@ -459,6 +501,29 @@ mod tests {
         assert_eq!(hub.carried_out(), 1);
         hub.advance_to(VirtualTime(5));
         assert_eq!(hub.take_due().len(), 1);
+    }
+
+    #[test]
+    fn a_freeze_moves_the_clock_between_two_commands_of_a_batch() {
+        let mut hub = SimHub::new(VirtualTime(0));
+        hub.freeze_after(1, VirtualDuration(100));
+        hub.freeze_after(2, VirtualDuration(20));
+        hub.freeze_after(2, VirtualDuration(3));
+        assert_eq!(hub.now(), VirtualTime(0));
+        rung(&mut hub);
+        assert_eq!(hub.now(), VirtualTime(123));
+        // The second Bell is asked at 100, so its time to ring has passed.
+        let scheduled: Vec<_> = hub.scheduled().map(|(at, due)| (at, due.command)).collect();
+        assert_eq!(scheduled, [(VirtualTime(5), 0), (VirtualTime(100), 1)]);
+        assert_eq!(hub.take_due().len(), 2);
+
+        // With a power cut after the same Command, the rest is dropped.
+        let mut hub = SimHub::new(VirtualTime(0));
+        hub.freeze_after(1, VirtualDuration(100));
+        hub.cut_power_after(1);
+        rung(&mut hub);
+        assert!(hub.power_is_cut());
+        assert_eq!((hub.carried_out(), hub.now()), (1, VirtualTime(100)));
     }
 
     #[test]

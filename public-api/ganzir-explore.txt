@@ -10,6 +10,8 @@ pub ganzir_explore::FailureKind::Preflight
 pub ganzir_explore::FailureKind::Settings
 pub ganzir_explore::FailureKind::WorldKept
 #[non_exhaustive] pub enum ganzir_explore::Fault
+pub ganzir_explore::Fault::Freeze
+pub ganzir_explore::Fault::Freeze::lasts: ganzir_ecosystem_sim::VirtualDuration
 pub ganzir_explore::Fault::LateOutcome
 pub ganzir_explore::Fault::LateOutcome::clock_moves: u64
 pub ganzir_explore::Fault::PowerLoss
@@ -47,7 +49,6 @@ pub ganzir_explore::PlannedFault::fault: ganzir_explore::Fault
 pub ganzir_explore::PlannedFault::place: u64
 pub struct ganzir_explore::Settings
 impl ganzir_explore::Settings
-pub fn ganzir_explore::Settings::back_within(self, ganzir_ecosystem_sim::VirtualDuration) -> Self
 pub fn ganzir_explore::Settings::faults(self, u32) -> Self
 pub fn ganzir_explore::Settings::max_runs(self, u64) -> Self
 pub fn ganzir_explore::Settings::max_steps(self, u64) -> Self
@@ -55,12 +56,14 @@ pub fn ganzir_explore::Settings::never_stopped(self) -> Self
 pub fn ganzir_explore::Settings::one_instance(self) -> Self
 pub fn ganzir_explore::Settings::orders(self, u64) -> Self
 pub fn ganzir_explore::Settings::outcomes_on_time(self) -> Self
+pub fn ganzir_explore::Settings::power_back_within(self, ganzir_ecosystem_sim::VirtualDuration) -> Self
 pub fn ganzir_explore::Settings::power_stays_on(self) -> Self
 pub fn ganzir_explore::Settings::run_all(self) -> Self
 pub fn ganzir_explore::Settings::sample(self, u64, u64) -> Self
 pub fn ganzir_explore::Settings::start(self, ganzir_ecosystem_sim::VirtualTime) -> Self
 pub fn ganzir_explore::Settings::starting_deadline(self, impl core::convert::Into<core::option::Option<ganzir_ecosystem_sim::VirtualDuration>>) -> Self
 pub fn ganzir_explore::Settings::stopping_deadline(self, impl core::convert::Into<core::option::Option<ganzir_ecosystem_sim::VirtualDuration>>) -> Self
+pub fn ganzir_explore::Settings::thaws_within(self, ganzir_ecosystem_sim::VirtualDuration) -> Self
 pub fn ganzir_explore::Settings::thorough(self) -> Self
 pub fn ganzir_explore::Settings::time_does_not_matter(self) -> Self
 impl core::default::Default for ganzir_explore::Settings

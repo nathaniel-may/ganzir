@@ -216,7 +216,7 @@ A passing check shows the run repeats, not that it is right: Logic that reads a 
 A simulated Adapter must be repeatable: it takes the time from `cx.now()` and random numbers from a seeded generator in its state, and it uses ordered collections such as `BTreeMap`.
 An Adapter around something real, such as a database server or a subprocess, isn't a simulated Adapter. Test it on the Tokio runtime.
 
-**Faults.** A test under `#[ganzir_explore::test]` is an ordinary example test that runs again under every fault: the power goes, an Outcome arrives late, an operator stops the instance, or a second instance is at work.
+**Faults.** A test under `#[ganzir_explore::test]` is an ordinary example test that runs again under every fault: the power goes, the application freezes while time passes, an Outcome arrives late, an operator stops the instance, or a second instance is at work.
 A failure gives the steps to reproduce it and how to rule each fault out, as in [the release-check example's reports](examples/release-check/tests/reports/power_loss.txt).
 A passing test shows what was tried against your model of the outside world, not that the program is right.
 
