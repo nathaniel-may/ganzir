@@ -82,9 +82,9 @@
 //! # Ok::<(), ganzir_explore::Failure>(())
 //! ```
 //!
-//! Assert how things ended, not the steps on the way: a correct retry changes
-//! those. The `release-check` example in Ganzir's repository has this test in
-//! full, and the reports of a service that forgets.
+//! Assert how things ended, not what happened on the way: a correct retry
+//! changes that. The `release-check` example in Ganzir's repository has this
+//! test in full, and the reports of a service that forgets.
 //!
 //! # Faults
 //!
@@ -143,7 +143,7 @@
 //! | `thorough` | | Skips nothing. |
 //! | `start = VirtualTime(5)` | 0 ms | When the first instance starts. The test fails if the clock of a run [reaches the end of virtual time](Settings::start). |
 //! | `starting_deadline = ..`, `stopping_deadline = ..` | as in [`ganzir_sim`] | A `VirtualDuration`, or `None`. |
-//! | `max_steps = 1_000` | as in [`ganzir_sim`] | The most driver steps [one instance may take](Settings::max_steps). |
+//! | `max_steps = 1_000` | as in [`ganzir_sim`] | The most driver steps [one instance may take](Settings::max_steps). One that follows a missed phase deadline with no new fault has only those that are left. |
 //!
 //! One order doesn't replace `ganzir_test::determinism_test!`, which covers
 //! several. Keep both.
@@ -151,18 +151,18 @@
 //! # What fails a test
 //!
 //! - The body panics, or an instance does.
-//! - An instance reaches the step limit, or ends with an error that the
-//!   application reports.
+//! - An instance reaches the [limit of driver steps](Settings::max_steps), or
+//!   ends with an error that the application reports.
 //! - An adapter catches a panic of the world's `Hash` or `Debug`, so the world
 //!   can't be compared.
 //! - The clock of a run would reach the end of virtual time.
 //! - After a fault, an instance waits with nothing left to do, although it
-//!   exits without one.
+//!   exits without one, or although it was stopped.
 //! - A run differs from an earlier one before its new fault. See
 //!   [below](#simulated-adapters-must-be-repeatable).
 //!
 //! An instance that misses a phase deadline after a fault doesn't fail the
-//! test, and neither does a service that waits for a signal.
+//! test, and neither does a service that waits for a signal and wasn't stopped.
 //!
 //! Nothing limits memory. An application that never ends while its world grows
 //! can fill it before the step limit, and the test process then

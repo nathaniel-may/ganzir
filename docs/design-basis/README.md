@@ -58,6 +58,7 @@ A story names a person in a concrete situation, gives real examples, and describ
 - [Add a runtime](stories/add-a-runtime.md)
 - [Compose an application](stories/compose-an-application.md)
 - [Connect a plugin to the outside world](stories/connect-a-plugin-to-the-outside-world.md)
+- [Find a timing bug without a harness](stories/find-a-timing-bug.md)
 - [Implement a distributed protocol](stories/implement-a-distributed-protocol.md)
 - [Record and replay](stories/record-and-replay.md)
 - [Replace a component](stories/replace-a-component.md)
@@ -101,7 +102,7 @@ uses = ["ganzir-time"]
 
 `uses` lists other workspace crates by package name. Each listed crate must have a subtree and can cite its own nodes without a declaration. Citations, links and qualified `parents` or `related` references to those nodes are allowed within the declaring crate's directory. Use repository-relative links to crate nodes. A crate node's `related` link to a top-level node or another crate's node can be one-way. Related links within a crate require a reverse link.
 
-Use the top-level [glossary](glossary.md) and define terms specific to one crate in that crate's leaves. An evidence `at:` path can point anywhere in the repository. A principle that binds every plugin belongs at the top level and requires a maintainer's decision.
+Use the top-level [glossary](glossary.md) and define terms specific to one crate in that crate's leaves. The words of `ganzir-explore` are the exception: they are in the glossary, because authors meet them in its tests and reports. An evidence `at:` path can point anywhere in the repository. A principle that binds every plugin belongs at the top level and requires a maintainer's decision.
 
 ## Evidence
 

@@ -196,7 +196,7 @@ impl<W: Debug + Hash> Opened<W> {
     }
 }
 
-/// What a world was at one moment. Two are equal if they show the same world.
+/// What a world was at one point of a run. Two are equal if they show the same world.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Snapshot {
     /// Everything it gives to a [`Hasher`].

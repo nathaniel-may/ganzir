@@ -342,7 +342,7 @@ fn list<T>(items: &[T], none: &str, told: impl Fn(&T) -> String) -> String {
 #[derive(Debug, Clone)]
 pub(crate) struct Point {
     pub(crate) place: u64,
-    /// Groups the places that belong to one step of one instance.
+    /// Groups the places whose faults are tried in the order of their kinds.
     pub(crate) step: u64,
     /// How many events came before a fault here.
     pub(crate) after: usize,
@@ -400,8 +400,8 @@ pub(crate) struct Restart {
     /// The world's `Debug` text. Two worlds that differ may give a `Hasher`
     /// the same bytes, so a restart is only the same if this is too.
     pub(crate) text: Rc<str>,
-    /// The steps that instances before it used up of the limit it shares with
-    /// them.
+    /// The driver steps that instances before it used up of the limit it shares
+    /// with them.
     pub(crate) spent: u64,
 }
 
@@ -1376,8 +1376,8 @@ fn in_order(
 
 /// The Outcomes that wait although they are due.
 ///
-/// A wait can go on for a hundred thousand steps, so each step looks only
-/// at the late ones, which are never more than the faults.
+/// A wait can go on for a hundred thousand driver steps, so each one looks only
+/// at the late Outcomes, which are never more than the faults.
 struct Held<M> {
     /// The late ones, in the order they were due.
     waiting: VecDeque<Waiting<M>>,

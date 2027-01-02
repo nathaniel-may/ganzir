@@ -1,6 +1,6 @@
 ---
 kind: product
-parents: [write-and-test-a-plugin, connect-a-plugin-to-the-outside-world]
+parents: [find-a-timing-bug, write-and-test-a-plugin, connect-a-plugin-to-the-outside-world]
 related: [simulation-replay, pure-logic]
 evidence:
   - claim: planted-bugs
@@ -85,7 +85,7 @@ evidence:
 
 ## Scope
 
-Covers `ganzir-explore`, its attribute, and the [Faults](../glossary.md#testing) that it can cause in a simulated application. The simulation itself is under [simulation reproduces a run](simulation-replay.md). A run in that page's sense is one instance. A run of an explored test can hold several, one after another or one inside another, that share one [World](../glossary.md#testing).
+Covers `ganzir-explore`, its attribute, and the [Faults](../glossary.md#testing) that it can cause in a simulated application. The simulation itself is under [simulation reproduces a run](simulation-replay.md). A run in that page's sense is one instance. A run of an explored test can hold several, one after another or one inside another, that share one [World](../glossary.md#testing). Why explore is built as it is stands in the records under `crates/ganzir-explore/docs/design-basis/architecture/`.
 
 ## Decision
 
@@ -93,21 +93,21 @@ An author writes one ordinary example test: a World to start from, the applicati
 
 There are four Faults.
 
-- The power goes after a Command was carried out and before its Outcome arrives. The rest of the batch is never carried out. The power is back at once, and in another run ten years later, which is longer than every lease, login and deadline.
+- The power goes after a Command was carried out and before its Outcome arrives. The rest of the batch is never carried out. The power is back at once, and in another run ten years later. That outlasts every lease, login and deadline that ends within ten years. An author who states a longest time off gets that one instead if it is shorter, and the second run is left out if they say that time doesn't matter or that the power is never off for any time.
 - An Outcome arrives late. Every Outcome is tried, because only the run itself shows what the application does while it waits, and so what overtakes it. Every later Outcome of the same adapter waits behind it, because adapters promise their own order. If its instance ends first, it never arrives. The report and the coverage say how late it was, or that it never arrived.
   - **By a count.** It is late by one clock move, and by one more as long as the application still has something to do, up to a largest number: 20, or two more than the clock moves without a Fault if that is more. Without one, an application that polls until the Outcome arrives would never be done. Once its number is reached, it goes in after the work of that moment.
-  - **As late as it can be.** One more run makes it later than every lease, login and deadline, unless the application works on. It waits until nothing else is left to do, and then the clock moves on by ten years before it goes in.
+  - **As late as it can be.** In one more run it waits until nothing else is left to do, and then the clock moves on by ten years before it goes in, unless the application works on. That outlasts every lease, login and deadline that ends within those ten years. If the author says that time doesn't matter, the Outcome goes in without that move of the clock.
   - **While the application works on.** An application that works on by itself, such as one that polls or sends heartbeats, gets a late Outcome after the largest number of clock moves. A later arrival isn't tried on it, and the coverage says so. So a bug that needs a longer wait there, such as a heartbeat that outlives a lease, can stay unseen. An application that works on without any virtual time passing never gets the Outcome. Its test fails at the step limit, also if the application is right, and the report names `assume(OutcomesOnTime)`.
 - The operator stops the instance.
 - A second instance works on the same World, to its end or until its power goes. The first one stands still meanwhile, so a program that polls for a lock with no end fails at the step limit. It goes on at the virtual time at which the second one ended. A second instance that misses a phase deadline has ended, and no fresh one follows it.
 
 The clock never goes back. After a power loss, a stop, or a phase deadline that follows a Fault, a fresh instance with its own instance id starts on the same World, until an instance ends by itself. Only a second instance has no successor.
 
-Virtual time has an end. When the clock of any run would reach or pass it, by a time off, a timer, a late Outcome or the start, the test fails and says so, also if the application is right. A `start` or a timer is too far ahead then. A test that fails for a stated limit is better than one that passes without evidence.
+Virtual time has an end. When the clock of any run would reach or pass it, by a time off, a timer, a late Outcome or the start, the test fails and says so, also if the application is right. A `start` or a timer is too far ahead then.
 
-A test fails when its body or an instance panics, when an instance reaches the step limit or ends with an error that the application reports, when an adapter catches a panic of the World's `Hash` or `Debug`, when it stalls after a Fault although it exits without one, and when a run doesn't repeat what an earlier run did before its new Fault. The last one means that the application or a simulated adapter isn't repeatable, and the report shows the first difference. The plugins and the Messages they handle, deliveries, the Commands that logic gave, the Outcomes that each one reported, virtual times and Worlds are compared, Messages and Commands by their `Debug` text. Each is compared before a Fault can happen at that place, so a Fault isn't blamed for what had already differed. A failure without a Fault is reported as an ordinary failing test.
+A test fails when its body or an instance panics, when an instance reaches the limit of [driver steps](../glossary.md#testing) or ends with an error that the application reports, when an adapter catches a panic of the World's `Hash` or `Debug`, when it stalls after a Fault although it exits without one, when it was stopped and stalls before it exits, and when a run doesn't repeat what an earlier run did before its new Fault. The last one means that the application or a simulated adapter isn't repeatable, and the report shows the first difference. The plugins and the Messages they handle, deliveries, the Commands that logic gave, the Outcomes that each one reported, virtual times and Worlds are compared, Messages and Commands by their `Debug` text. Each is compared before a Fault can happen at that place, so a Fault isn't blamed for what had already differed. A failure without a Fault is reported as an ordinary failing test. An instance that follows one which missed a phase deadline with no new Fault has only the driver steps that are left of the limit.
 
-An [Exploration](../glossary.md#testing) always ends. It leaves out a restart only when a fresh instance would see the same World, virtual time and instance id as one already explored, with as many steps left. The World's `Hash` and `Debug` together must show whatever matters in it. A test states its limit of runs, and fails before the bulk of them when an estimate goes over it. A passing test prints what it covered, and says so when it left something out or drew a sample. Under one release a repeatable test gives the same result and the same report on every machine.
+An [Exploration](../glossary.md#testing) always ends. It leaves out a restart only when a fresh instance would see the same World, virtual time and instance id as one already explored, with as many driver steps left. If the author says that time doesn't matter, the virtual time may differ. The World's `Hash` and `Debug` together must show whatever matters in it. A test states its limit of runs, and fails before the bulk of them when an estimate goes over it. A passing test prints what it covered, and says so when it left something out or drew a sample. Under one release a repeatable test gives the same result and the same report on every machine.
 
 Misuse surfaces as follows. A World that can't be compared, logic that opens the World, a World opened twice at once, and a second application in one test are compile errors. An application that doesn't fit together, one that keeps the World alive, and a body that never runs its application fail the test with what to change.
 
@@ -139,7 +139,7 @@ A release may add a Fault only if a test asks for it or the release is breaking,
 - A World carried by the Ecosystem, `Sim<World>`. An ordinary adapter can't be written for every World (E0207), so each would need a type parameter or a wrapper, and the simulation's public functions would change.
 - Faults that the author lists for each test. A bug hides where the author didn't look.
 - Comparing Worlds by a digest. Two different Worlds could pass for one.
-- Asserts about the steps on the way. A correct retry changes them.
+- Asserts about what happened on the way. A correct retry changes it.
 
 ## Test
 

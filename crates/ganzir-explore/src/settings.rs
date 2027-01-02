@@ -212,9 +212,9 @@ impl Settings {
     /// Sets the most driver steps one instance may take before the test
     /// fails.
     ///
-    /// Instances that miss a phase deadline one after another, with no new
-    /// fault in between, share one limit. So a world on which no instance can
-    /// start ends the run.
+    /// An instance that follows one which missed a phase deadline, with no new
+    /// fault in it, has only the steps that are left, however it ends itself. So a
+    /// world on which no instance can start ends the run.
     ///
     /// An application that works on without any virtual time passing never gets
     /// a late Outcome, and reaches this limit however high it is. Say
