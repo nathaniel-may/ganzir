@@ -54,7 +54,7 @@ fn it_counts_at_least_once(trial: Trial) {
     assert!(end >= 1);
 }
 
-/// Under these statements nothing can go wrong.
+/// Under these assume statements nothing can go wrong.
 #[ganzir_explore::test(assume(
     PowerStaysOn,
     NeverStopped,

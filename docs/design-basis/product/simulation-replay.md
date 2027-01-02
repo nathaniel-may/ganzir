@@ -1,6 +1,6 @@
 ---
 kind: product
-parents: [record-and-replay, connect-a-plugin-to-the-outside-world, replace-a-component, restart-itself, implement-a-distributed-protocol, write-and-test-a-plugin]
+parents: [record-and-replay, connect-a-plugin-to-the-outside-world, replace-a-component, restart-itself, implement-a-distributed-protocol, write-and-test-a-plugin, find-a-timing-bug]
 related: [choice-points, fault-exploration]
 evidence:
   - claim: monotonic-clock

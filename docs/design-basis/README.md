@@ -9,47 +9,61 @@ Apply each node's **Test** to the proposed change and compare it with the passin
 When a task leaves a decision open, consult the documents that answer these three questions.
 
 - **What to build.** Stories describe what someone needs. Product decisions state what Ganzir promises to the people in those stories.
-- **How to build it.** Principles guide the people building Ganzir. Architecture decisions record how Ganzir is built.
-- **How far to go.** The [risk budget](risk-budget.md) ranks risks and says where missing coverage blocks a change. Mitigations record what coverage exists and where gaps remain.
+- **How to build it.** Principles are rules that could guide a wide range of codebases. Architecture decisions record how Ganzir is built by them.
+- **How far to take it.** The [risk budget](risk-budget.md) ranks risks and says where missing coverage blocks a change. Mitigations record what coverage exists and where gaps remain.
 
 Use all three together. Judge the proposed change by the needs and promises it serves, the rules and decisions that govern its construction, and the risks it must cover. The ranked goals guide all three.
 
 ## Shape
 
 ```
-goals.md (ranked; + non-goals)
-├── Principles (ranked; + non-principles)
-│   └── Architecture: how it is built (+ rejected alternatives)
+goals.md (ranked; written only by humans; + non-goals)
+├── Principles: rules that other codebases could use (ranked; + non-principles)
+│   └── Architecture: how this codebase is built (+ rejected alternatives)
 ├── Stories: who needs what (+ unsupported shapes)
 │   └── Product: shape decisions authors design against (+ rejected alternatives)
-└── Risk budget (ranked tiers)
+└── Risk budget: how far to take it (ranked tiers)
     └── Mitigations (present | partial | missing)
 
 Beside the tree: glossary.md, exceptions.md. Outside it are the repository README with the release policy, AGENTS.md with working instructions and where a change belongs, CONTRIBUTING.md with how to reach the maintainer, and the code's API docs and tests.
 ```
 
-Place a new node by what it records. A story records a need. A product leaf records a shape decision that the people in its parent stories rely on. Use [Principle or product decision](#principle-or-product-decision) to classify a rule. A decision about how Ganzir is built belongs in an architecture leaf. A risk belongs to a tier, and what handles it is a mitigation. A node's parents come from the level above it in its own branch. An architecture leaf or a story may also take a goal directly. Use `related` for a link across branches. The design-basis checker enforces these parent kinds.
-
 | Kind | Parents | What it holds |
 | --- | --- | --- |
 | [Goals](goals.md) | none | Ranked outcomes set by the maintainers, each with a statement, Scope, Test and Cases. Evidence supports shipped claims on the leaves. The file also lists Non-goals. |
 | [Principles](principles.md) | goals | Ranked buckets of rules, each with a statement, Scope, Test and Cases. The file also lists Non-principles. |
-| Stories | goals or principles | A need, its Scope, Unsupported shapes, and links to the Product leaves it needs. Top-level stories serve library authors and application authors. A crate story may describe anyone the crate serves, such as someone running an application or configuring a plugin. A product leaf that no story needs is a candidate for deletion. |
-| Architecture | goals or principles | A statement, Scope, Test, Cases, Rejected alternatives worth remembering, and Evidence paired with claims. Record any trade, scoped inversion or pending issue on the affected leaf. |
-| Product | stories | A shape decision for the people in its parent stories, in these sections: Scope; Decision, the shape stated as a promise to the people in its parent stories, saying where a misuse surfaces (a compile error, Preflight, a `Miswired` exit at run time, or a hang); Not promised, what those people can observe but must not rely on; Stability, what a release may not change without a [breaking change](glossary.md) and what any release may change. Every promise a product leaf's Decision makes, including the claims under it, holds across releases, so changing one is a breaking change. Any release may change what Not promised lists. Moving where a misuse surfaces to an earlier failure in the [actionable failures](goals.md#actionable-failures) ranking, such as from a `Miswired` exit to Preflight, is not a breaking change: code that relied on a misuse succeeding relied on something no release promised. A leaf's Stability lists only its particulars; Cost, only when the shape asks something of those people that a rejected alternative wouldn't, accepted for the reasons given; Rejected; Test; Cases; and Evidence paired with claims. Record any trade, scoped inversion or pending issue on the affected leaf. |
+| Stories | goals | A need, its Scope, Unsupported shapes, and links to the Product leaves it needs. Top-level stories serve library authors and application authors. A crate story may describe anyone the crate serves, such as someone running an application or configuring a plugin. A product leaf that no story needs is a candidate for deletion. |
+| Architecture | principles or goals | A statement, Scope, Test, Cases, Rejected alternatives worth remembering, and Evidence paired with claims. Record any trade, scoped inversion or pending issue on the affected leaf. |
+| Product | stories, at least one; goals | A shape decision for the people in its parent stories, in these sections: Scope; Decision, the shape stated as a promise to the people in its parent stories, saying where a misuse surfaces (a compile error, Preflight, a `Miswired` exit at run time, or a hang); Not promised, what those people can observe but must not rely on; Stability, what a release may not change without a [breaking change](glossary.md) and what any release may change. Every promise a product leaf's Decision makes, including the claims under it, holds across releases, so changing one is a breaking change. Any release may change what Not promised lists. Moving where a misuse surfaces to an earlier failure in the [actionable failures](goals.md#actionable-failures) ranking, such as from a `Miswired` exit to Preflight, is not a breaking change: code that relied on a misuse succeeding relied on something no release promised. A leaf's Stability lists only its particulars; Cost, only when the shape asks something of those people that a rejected alternative wouldn't, accepted for the reasons given; Rejected; Test; Cases; and Evidence paired with claims. Record any trade, scoped inversion or pending issue on the affected leaf. |
 | [Risk budget](risk-budget.md) | goals | Ranked tiers, their Scope and assumptions, and whether a missing mitigation blocks. |
-| Mitigations | risk tiers | The risk, Scope and Coverage (present, partial or missing), paired with evidence. Link a planned mitigation with `Pending: #N`. |
+| Mitigations | risk tiers, at least one; goals | The risk, Scope and Coverage (present, partial or missing), paired with evidence. Link a planned mitigation with `Pending: #N`. |
 
 A shape is an interface, what is and isn't expressible, or a runtime characteristic such as a performance bound or minimum hardware. Test every sentence of a product leaf with one question: would someone designing against Ganzir decide differently if it were otherwise? If not, the sentence belongs in rustdoc, a test or a code comment, not in the leaf. Not promised is a decision, not a gap to fill later. A target met with nothing given up has no Cost.
 
 A Scope names where the rule applies and where it stops. A Test asks one question answerable from the proposed change and named evidence, and states which answer fails. A Test works at its own node’s level. Keep the parent’s Test on the parent and use unit test assertions as Evidence. Cases include at least one pass and one fail. Prefer shipped cases and incidents when they illustrate the boundary. Rejections that explain an implementation detail belong at that code.
 
-## Principle or product decision
+## Where a node belongs
 
-Ask who relies on the sentence. Does it guide someone building Ganzir, or does it state what someone using Ganzir can rely on across releases? Put guidance in a principle and the promise in a product decision. An instruction can express either.
+Place a node by two dimensions.
+
+**The arm** is the kind of decision. Product is what we build, architecture is how we build it, and risk is how far we take it.
+
+**The rank** is what the decision serves. Each arm is one path from the root, and a decision serves what stands above it.
+
+- **Goals, stories, product.** A product decision serves the people in its user stories.
+- **Goals, principles, architecture.** A principle could be applied to a wide range of codebases. An architecture decision is about this one, and serves principles.
+- **Goals, risk budget, mitigations.** A mitigation, or a gap, serves the risk budget.
+
+A node may name any of its ancestors as a parent, and none from another arm. A product leaf needs at least one story, and a mitigation at least one risk tier. An architecture leaf needs a principle or a goal. It doesn't have to name a goal, but may where that helps to justify it. Use `related` for a link across arms. The design-basis checker enforces these parent kinds.
+
+Goals say what the project achieves for the world at large. Only humans write them. An agent can't derive one from the codebase, because the information isn't there.
+
+To tell the arms apart, ask who relies on the sentence. Does it guide someone building Ganzir, or does it state what someone using Ganzir can rely on across releases? An instruction can express either.
 
 - **Principle.** “Read time from Messages” tells someone writing logic how to keep it pure and deterministic. [Pure, deterministic logic](principles.md#pure-logic)
 - **Product decision.** “Deliver each sender's Messages in the order it sent them” sounds like an instruction to whoever builds the scheduler. It guarantees delivery order to application and library authors. [Fair delivery](product/fair-delivery.md#decision)
+- **Product decision.** “Explore reads no environment variables” looks like architecture. Authors design against it: what a test does is all in its code. [Fault exploration](product/fault-exploration.md#decision)
+- **Product decision.** “Explore sets no limit on memory” looks like architecture too. Authors design against it: a test that needs a lot of memory may use it, and one that fills the memory is killed. [Fault exploration](product/fault-exploration.md#decision)
 
 ## Stories
 
@@ -58,6 +72,7 @@ A story names a person in a concrete situation, gives real examples, and describ
 - [Add a runtime](stories/add-a-runtime.md)
 - [Compose an application](stories/compose-an-application.md)
 - [Connect a plugin to the outside world](stories/connect-a-plugin-to-the-outside-world.md)
+- [Find a timing bug with an ordinary test](stories/find-a-timing-bug.md)
 - [Implement a distributed protocol](stories/implement-a-distributed-protocol.md)
 - [Record and replay](stories/record-and-replay.md)
 - [Replace a component](stories/replace-a-component.md)
@@ -90,7 +105,7 @@ Cite Markdown with a relative link to the file or heading fragment. In Rust, rus
 
 Use `crates/<crate>/docs/design-basis/` for choices that apply to a crate or its family. The checker discovers these subtrees from tracked files. A crate can record the needs of the people it serves in a flat `stories/` directory alongside its flat `product/` and `architecture/` directories. Each node uses the same required sections as its top-level counterpart. Goals, principles, risks and mitigations live in the top-level tree.
 
-A node's slug is unique within its crate. Cite it as `design-basis:<crate>/<slug>` or `design-basis:<crate>/<slug>#<claim>`. A bare slug in a citation always names a top-level node. In `parents` and `related`, use bare slugs for top-level nodes and qualified identifiers of the form `<crate>/<slug>` for crate nodes. A crate story needs at least one parent and takes its parents from top-level goals or principles. A crate product or architecture leaf needs at least one parent that is a story in its own subtree or a family subtree it lists in `uses`, or a top-level story, product or principle. A crate architecture leaf may also have a top-level goal parent.
+A node's slug is unique within its crate. Cite it as `design-basis:<crate>/<slug>` or `design-basis:<crate>/<slug>#<claim>`. A bare slug in a citation always names a top-level node. In `parents` and `related`, use bare slugs for top-level nodes and qualified identifiers of the form `<crate>/<slug>` for crate nodes. A crate node takes the same kinds of parent as its [top-level counterpart](#where-a-node-belongs). A crate product leaf's story can be top-level, in its own subtree, or in a family subtree it lists in `uses`.
 
 A crate can cite or link to its own nodes and to top-level nodes. A family of crates can use one subtree. Each sibling opts in through its own `Cargo.toml`.
 
@@ -101,7 +116,7 @@ uses = ["ganzir-time"]
 
 `uses` lists other workspace crates by package name. Each listed crate must have a subtree and can cite its own nodes without a declaration. Citations, links and qualified `parents` or `related` references to those nodes are allowed within the declaring crate's directory. Use repository-relative links to crate nodes. A crate node's `related` link to a top-level node or another crate's node can be one-way. Related links within a crate require a reverse link.
 
-Use the top-level [glossary](glossary.md) and define terms specific to one crate in that crate's leaves. An evidence `at:` path can point anywhere in the repository. A principle that binds every plugin belongs at the top level and requires a maintainer's decision.
+Use the top-level [glossary](glossary.md) and define terms specific to one crate in that crate's leaves. The words that `ganzir-explore` uses in a sense of its own are the exception: they are in the glossary, because authors meet them when they write a test and read what it says. An evidence `at:` path can point anywhere in the repository. A principle that binds every plugin belongs at the top level and requires a maintainer's decision.
 
 ## Evidence
 

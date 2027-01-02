@@ -78,11 +78,20 @@ impl Trial<'_> {
     /// }
     /// ```
     ///
-    /// A world is compared through its [`Hash`] and its `Debug` text. A restart
-    /// is skipped only when both are those of an earlier one, so between them
-    /// they must show everything that the adapters or the test's asserts look
-    /// at. Derived ones do. Hand-written ones must also show an equal world the
-    /// same way in every run.
+    /// Two worlds are compared by a digest of what they give to [`Hash`], and
+    /// their `Debug` text is only for reports. So `Hash` must include everything
+    /// that the world's `==` would compare, and whatever else the adapters or
+    /// the test's asserts look at. Both must give the same for the same world in
+    /// every run. If `Debug` doesn't, the report of a failure may differ each
+    /// time.
+    ///
+    /// A derived one does if the `Hash` of every type inside the world does. A
+    /// handwritten one should give each field to that field's own `hash`, to keep
+    /// their boundaries. One that writes raw bytes can give `("a", "bc")` and
+    /// `("ab", "c")` the same digest.
+    ///
+    /// If `Hash` leaves something out, a change of it goes unnoticed. The report
+    /// may not show it, a restart may be left out, and the test can pass.
     ///
     /// A `HashSet` and a `HashMap` have no [`Hash`]. Use a `BTreeSet` or a
     /// `BTreeMap`:
@@ -115,7 +124,7 @@ impl Trial<'_> {
     /// own `execute` panicked, or two adapters' one after the other.
     ///
     /// It can also abort, or be killed, when memory runs out. Nothing limits
-    /// memory, and a run keeps a copy of the world after each Command that
+    /// memory, and a run keeps the world's `Debug` text after each Command that
     /// changes it. So an application that never ends while its world grows can
     /// fill the memory before it reaches [`Settings::max_steps`].
     pub fn run<W, M, P>(
@@ -342,7 +351,8 @@ fn list<T>(items: &[T], none: &str, told: impl Fn(&T) -> String) -> String {
 #[derive(Debug, Clone)]
 pub(crate) struct Point {
     pub(crate) place: u64,
-    /// Groups the places that belong to one step of one instance.
+    /// Groups places. Those of one group are tried in the order of the first
+    /// kind of fault that each can have.
     pub(crate) step: u64,
     /// How many events came before a fault here.
     pub(crate) after: usize,
@@ -406,12 +416,10 @@ pub(crate) struct Restart {
     /// It fixes the instance id, and the instance's order with it.
     pub(crate) instance: u32,
     pub(crate) at: VirtualTime,
-    pub(crate) world: Rc<[u8]>,
-    /// The world's `Debug` text. Two worlds that differ may give a `Hasher`
-    /// the same bytes, so a restart is only the same if this is too.
-    pub(crate) text: Rc<str>,
-    /// The steps that instances before it used up of the limit it shares with
-    /// them.
+    /// The world's [digest](Snapshot::digest).
+    pub(crate) world: u64,
+    /// The driver steps that instances before it used up of the limit it shares
+    /// with them.
     pub(crate) spent: u64,
 }
 
@@ -420,8 +428,7 @@ impl Restart {
         Self {
             instance,
             at,
-            world: Rc::clone(&world.bytes),
-            text: Rc::clone(&world.text),
+            world: world.digest,
             spent,
         }
     }
@@ -1454,8 +1461,8 @@ fn in_order(
 
 /// The Outcomes that wait although they are due.
 ///
-/// A wait can go on for a hundred thousand steps, so each step looks only
-/// at the late ones, which are never more than the faults.
+/// A wait can go on for a hundred thousand driver steps, so each one looks only
+/// at the late Outcomes, which are never more than the faults.
 struct Held<M> {
     /// The late ones, in the order they were due.
     waiting: VecDeque<Waiting<M>>,

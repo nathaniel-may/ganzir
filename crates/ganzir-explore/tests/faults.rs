@@ -7,7 +7,7 @@ extern crate alloc;
 use alloc::borrow::Cow;
 use alloc::collections::BTreeSet;
 use alloc::sync::Arc;
-use core::hash::{Hash, Hasher};
+use core::hash::Hash;
 use core::panic::AssertUnwindSafe;
 use core::sync::atomic::{AtomicU32, Ordering};
 use std::collections::HashSet;
@@ -1113,15 +1113,6 @@ fn an_outcome_that_differs_before_a_fault_is_not_repeatable() {
     );
 }
 
-/// A world whose `Hash` keeps the contract, but tells no two worlds apart.
-#[derive(Debug)]
-struct Last(u32);
-impl Hash for Last {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        state.write_u8(0);
-    }
-}
-
 #[test]
 fn an_outcome_that_goes_to_another_plugin_is_not_repeatable() {
     /// Carries out every Command, and answers if it may.
@@ -1474,72 +1465,6 @@ fn an_adapter_that_panics_when_dropped_hides_no_failure() {
     let failure = result.expect_err("the step limit").to_string();
     assert!(failure.contains("took 1 steps"), "{failure}");
     assert!(!failure.contains("never answered"), "{failure}");
-}
-
-#[test]
-fn a_world_whose_hash_hides_a_change_must_still_repeat() {
-    /// Leaves another number each time, over all runs.
-    struct Counts(Shared<Last>, Arc<AtomicU32>);
-    impl Adapter for Counts {
-        type Ecosystem = Sim;
-        type Command = Write;
-        type Outcome = Wrote;
-        fn execute(&mut self, w: Write, cx: &mut SimCx<Wrote>) {
-            let next = self.1.fetch_add(1, Ordering::Relaxed);
-            self.0.change(cx, |last| last.0 = next);
-            cx.submit_now(Wrote(w.number));
-        }
-    }
-    let count = Arc::new(AtomicU32::new(1));
-    let failure = explore("last", &only_stop(), |trial| {
-        trial.run(Last(0), |w| {
-            App::<Sim, Msg>::builder().add_plugin((write_and_stop(), Counts(w, Arc::clone(&count))))
-        });
-    })
-    .expect_err("the world differs");
-    assert_eq!(failure.kind(), FailureKind::NotRepeatable, "{failure}");
-}
-
-#[test]
-fn a_world_whose_hash_hides_a_change_is_not_skipped() {
-    struct Keeps(Shared<Last>);
-    impl Adapter for Keeps {
-        type Ecosystem = Sim;
-        type Command = Write;
-        type Outcome = Wrote;
-        fn execute(&mut self, w: Write, cx: &mut SimCx<Wrote>) {
-            // A fresh instance finds what the one before it left.
-            self.0.change(cx, |last| {
-                if last.0 == w.number.saturating_sub(1) {
-                    last.0 = w.number;
-                }
-            });
-            cx.submit_now(Wrote(w.number));
-        }
-    }
-    let failure = explore("last", &only_power(), |trial| {
-        let seen = Mutex::new(false);
-        let end = trial.run(Last(0), |w| {
-            // The first instance counts to 3. A fresh one leaves all as it is.
-            let mut seen = seen.lock().expect("one thread");
-            let fresh = core::mem::replace(&mut *seen, true);
-            let count = if fresh {
-                script(|out| out.send(ShutdownRequested), |_, _| {})
-            } else {
-                script(
-                    |out| out.command(write(1, 0)),
-                    |n, out| match n {
-                        3 => out.send(ShutdownRequested),
-                        _ => out.command(write(n + 1, 0)),
-                    },
-                )
-            };
-            App::<Sim, Msg>::builder().add_plugin((count, Keeps(w)))
-        });
-        assert_ne!(end.0, 2, "cut short after 2");
-    })
-    .expect_err("the power can go after 2");
-    assert_eq!(failure.kind(), FailureKind::Body, "{failure}");
 }
 
 #[test]

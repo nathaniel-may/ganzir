@@ -101,7 +101,7 @@ struct Node {
 /// That is a new fault, or a higher count for one that is already there: the
 /// power of a second instance goes, or a late Outcome waits for one more move
 /// of the clock, or, from a count of one, for as long as it can. A count is
-/// raised only at the moment when the run could go either way. So each plan is
+/// raised only where the run could go either way. So each plan is
 /// reached once, through runs that are already done, also when another fault is
 /// what makes the higher count possible.
 struct Child {

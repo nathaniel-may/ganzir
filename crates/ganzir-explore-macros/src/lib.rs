@@ -114,7 +114,7 @@ fn over_limit(input: ParseStream<'_>) -> syn::Result<Tokens> {
     ))
 }
 
-/// One statement of `assume(..)`, as its method call.
+/// One assume statement, as its method call.
 struct Assumption(Tokens);
 
 impl Parse for Assumption {
@@ -142,7 +142,7 @@ impl Parse for Assumption {
     }
 }
 
-/// A statement with the longest time in parentheses, as a call of `method`.
+/// An assume statement with the longest time in parentheses, as a call of `method`.
 fn longest(name: &Ident, method: &str, input: ParseStream<'_>) -> syn::Result<Assumption> {
     let value;
     parenthesized!(value in input);

@@ -7,6 +7,7 @@ use alloc::vec::Vec;
 use core::fmt::{self, Debug};
 use core::hash::{Hash, Hasher};
 use core::panic::AssertUnwindSafe;
+use std::hash::DefaultHasher;
 use std::panic::{catch_unwind, resume_unwind};
 
 use ganzir_ecosystem_sim::SimCx;
@@ -187,8 +188,8 @@ impl<W: Debug + Hash> Opened<W> {
             self.changes.push((command, world));
         }
     }
-    /// The world as it is now. One that hasn't changed shares its text and
-    /// bytes with the last one.
+    /// The world as it is now. One that hasn't changed, by its digest, shares
+    /// the last snapshot.
     fn snapshot(&mut self) -> Snapshot {
         let now = Snapshot::of(&self.world);
         match &self.last {
@@ -198,39 +199,35 @@ impl<W: Debug + Hash> Opened<W> {
     }
 }
 
-/// What a world was at one moment. Two are equal if they show the same world.
-#[derive(Debug, Clone, PartialEq)]
+/// What a world was at one point of a run. Two are equal if their digests are.
+#[derive(Debug, Clone)]
 pub(crate) struct Snapshot {
-    /// Everything it gives to a [`Hasher`].
-    pub(crate) bytes: Rc<[u8]>,
-    /// Its `Debug` text, for reports. It also tells worlds apart that give a
-    /// [`Hasher`] the same bytes.
+    /// A digest of everything it gives to a [`Hasher`].
+    ///
+    /// 64 bits are enough. Only the restarts of one test are each compared with
+    /// every other, so they set the chance that two different worlds share a
+    /// digest. With n = 100,000 of them it is about 1 in 4 billion (n² / 2⁶⁵).
+    /// Every other comparison is of two worlds.
+    pub(crate) digest: u64,
+    /// Its `Debug` text, for reports. It never decides whether two worlds are
+    /// the same.
     pub(crate) text: Rc<str>,
+}
+
+impl PartialEq for Snapshot {
+    fn eq(&self, other: &Self) -> bool {
+        self.digest == other.digest
+    }
 }
 
 impl Snapshot {
     fn of<W: Debug + Hash>(world: &W) -> Self {
-        let mut bytes = Collect(Vec::new());
-        world.hash(&mut bytes);
+        let mut hasher = DefaultHasher::new();
+        world.hash(&mut hasher);
         Self {
-            bytes: bytes.0.into(),
+            digest: hasher.finish(),
             text: format!("{world:?}").into(),
         }
-    }
-}
-
-/// A [`Hasher`] that keeps every byte it is given, where a digest would lose
-/// some. Comparing two [`Snapshot`]s compares the worlds.
-struct Collect(Vec<u8>);
-
-impl Hasher for Collect {
-    fn finish(&self) -> u64 {
-        0
-    }
-    fn write(&mut self, bytes: &[u8]) {
-        // Each write keeps its length, so writes can't run into each other.
-        self.0.extend_from_slice(&bytes.len().to_le_bytes());
-        self.0.extend_from_slice(bytes);
     }
 }
 
@@ -263,6 +260,7 @@ impl<W: Debug + Hash> Kept<W> {
     pub(crate) fn missed(&self) -> Option<u64> {
         self.0.borrow().missed
     }
+    /// Each new world that a Command made, after the Command's number.
     pub(crate) fn take_changes(&self) -> Vec<(u64, Snapshot)> {
         core::mem::take(&mut self.0.borrow_mut().changes)
     }
@@ -271,22 +269,5 @@ impl<W: Debug + Hash> Kept<W> {
         Rc::try_unwrap(self.0)
             .ok()
             .map(|cell| cell.into_inner().world)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn writes_never_run_into_each_other() {
-        let bytes = |world: &(&[u8], &[u8])| {
-            let mut all = Collect(Vec::new());
-            all.write(world.0);
-            all.write(world.1);
-            all.0
-        };
-        assert_ne!(bytes(&(&[1], &[2, 3])), bytes(&(&[1, 2], &[3])));
-        assert_eq!(bytes(&(&[1], &[2, 3])), bytes(&(&[1], &[2, 3])));
     }
 }

@@ -217,3 +217,15 @@ _Avoid_: failure (which is a failing test), error, chaos, crash (when meaning a 
 **Exploration**:
 All the runs of one example test: one without a Fault, then one for each combination of Faults in each place. Each run builds the World anew.
 _Avoid_: fuzzing, model checking, replay
+
+**Moment**:
+The work that an instance does at one reading of the clock, until it is idle. It has no length.
+_Avoid_: instant, tick, step
+
+**Late Outcome**:
+An Outcome that explore holds back on purpose in a test, or never delivers. It is an injected Fault, not a feature of production code. Reports call an Outcome an answer, for readers who don't know Ganzir.
+_Avoid_: late answer (a provider's answer to a Request that was already settled), delayed Message, timeout
+
+**Step**:
+One pass of the driver, which delivers at most one Message. `max_steps` limits how many an instance may take.
+_Avoid_: step (when meaning a numbered line of a report), tick, iteration

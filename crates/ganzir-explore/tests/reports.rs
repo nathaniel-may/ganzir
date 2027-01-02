@@ -162,8 +162,8 @@ fn one(world: Shared<u32>, adder: Adder) -> AppBuilder<Sim, Msg, impl Plugins<Si
     App::builder().add_plugin((adder, Rows(world)))
 }
 
-/// The report of each run with a fault, up to its last step and what rules the
-/// faults out: a body that fails only in one run gets that run's report.
+/// The report of each run with a fault, up to its last numbered line and what
+/// rules the faults out: a body that fails only in one run gets that run's report.
 fn told<M: Messages + Debug, P: Plugins<Sim, M>>(
     settings: &Settings,
     application: impl Fn(Shared<u32>) -> AppBuilder<Sim, M, P>,
@@ -191,7 +191,8 @@ fn told<M: Messages + Debug, P: Plugins<Sim, M>>(
     all
 }
 
-/// Whether one of the reports has exactly these steps, and these last lines.
+/// Whether one of the reports has exactly these numbered lines, and ends with
+/// these rules.
 fn assert_told(all: &[String], when: &str, steps: &[&str], rules: &str) {
     let steps: String = (steps.iter().enumerate())
         .map(|(i, step)| format!("  {}. {step}.\n", i + 1))
