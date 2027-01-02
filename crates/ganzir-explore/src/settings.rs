@@ -155,8 +155,8 @@ impl Settings {
     ///
     /// A `longest` above [`TEN_YEARS`] changes nothing.
     ///
-    /// For a program that rightly gives up after a while. It is only about the
-    /// power. The application can still stand still for ten years, unless
+    /// Use it only if something refuses to start the application after a longer
+    /// outage. It is only about the power. The application can still stand still for ten years, unless
     /// [`thaws_within`](Self::thaws_within) says otherwise, and an Outcome can
     /// still be ten years late, unless
     /// [`outcomes_on_time`](Self::outcomes_on_time) rules that out.
@@ -183,9 +183,12 @@ impl Settings {
         self.longest_freeze = longest.min(TEN_YEARS);
         self
     }
-    /// Rules out late Outcomes (`assume(OutcomesOnTime)`).
+    /// Rules out late Outcomes of every adapter (`assume(OutcomesOnTime)`).
     ///
-    /// An application that polls without any virtual time passing needs it.
+    /// Without it, an application that polls until the Outcome arrives, with no
+    /// virtual time passing, fails at the step limit, also if it is right. Use it
+    /// there only if no adapter's Outcome can be late. Otherwise let virtual time
+    /// pass between two polls.
     ///
     /// See [when that holds](crate#when-each-assumption-holds).
     #[must_use]
@@ -215,7 +218,7 @@ impl Settings {
     ///
     /// The clock also stays where it is before a late Outcome that nothing else
     /// is left to wait for. Off by default, because it hides bugs with leases
-    /// and deadlines.
+    /// and deadlines, and with whatever else depends on the time or the date.
     ///
     /// See [when that holds](crate#when-each-assumption-holds).
     #[must_use]
@@ -255,9 +258,10 @@ impl Settings {
     /// fault in between, share one limit. So a world on which no instance can
     /// start ends the run.
     ///
-    /// An application that works on without any virtual time passing never gets
-    /// a late Outcome, and reaches this limit however high it is. Say
-    /// `assume(OutcomesOnTime)` then.
+    /// An application that polls until an Outcome arrives, without any virtual
+    /// time passing, never gets a late one, and reaches this limit however high
+    /// it is. Let virtual time pass between two polls then, or say
+    /// `assume(OutcomesOnTime)` if [that holds](crate#when-each-assumption-holds).
     #[must_use]
     pub fn max_steps(mut self, steps: u64) -> Self {
         self.max_steps = steps;

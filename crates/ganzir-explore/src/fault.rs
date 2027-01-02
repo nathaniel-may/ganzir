@@ -41,9 +41,11 @@ pub enum Fault {
     /// It is the same instance, with everything it had in memory. That happens
     /// in a long garbage collection, when a virtual machine is moved, or while
     /// a laptop sleeps. The rest of the batch is carried out afterwards. The Outcomes
-    /// that came due meanwhile are all due at once then, in the order in which
-    /// they were due. If a phase deadline has passed by then, a fresh instance starts.
-    /// After a second instance none does.
+    /// that came due meanwhile are all due at once then. Those of one adapter
+    /// arrive in the order in which they were due. Between adapters, Ganzir's
+    /// usual fair delivery decides, so a later one can go first. If a phase
+    /// deadline has passed by then, a fresh instance starts. After a second
+    /// instance none does.
     ///
     /// So a lease can run out between the application's last look at it and its
     /// write, and no check in the application prevents that. The store has to
